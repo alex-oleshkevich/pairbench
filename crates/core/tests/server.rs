@@ -1,0 +1,506 @@
+//! A window without a window: what it asks the server, and what its copy looks like then.
+//! Everything runs twice, inside the process and over lines of JSON, as to another computer.
+
+use debil_core::config::{Agent, Backend};
+use debil_core::event::{Answer, Body, Level, Mode, TurnEnd};
+use debil_core::rules::RuleStore;
+use debil_core::runtime::Runtime;
+use debil_core::server::{
+    Ask, Back, Client, Do, NewSession, News, Parts, Place, Queued, Sessions, Setup, Tally, Told,
+};
+use debil_core::session::{Remember, Session, When};
+use debil_core::store::Store;
+use std::collections::{HashMap, HashSet};
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tokio::sync::mpsc::UnboundedReceiver;
+
+fn main() {
+    // The servers and hooks of whoever runs this must not take part.
+    let home = tempfile::tempdir().unwrap();
+    // SAFETY: nothing else runs yet.
+    unsafe {
+        std::env::set_var("HOME", home.path());
+        for name in ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME"] {
+            std::env::remove_var(name);
+        }
+    }
+    the_list_knows_who_is_where();
+    let filter = std::env::args().skip(1).find(|a| !a.starts_with('-'));
+    let filter = filter.unwrap_or_default();
+    type Test = (&'static str, fn(Desk));
+    let tests: &[Test] = &[
+        ("a_conversation_and_what_is_left_of_it", a_conversation_and_what_is_left_of_it),
+        ("the_queue_goes_on_without_a_window", the_queue_goes_on_without_a_window),
+        ("a_question_is_answered_by_the_copy", a_question_is_answered_by_the_copy),
+        ("copies_side_chats_and_the_end_of_them", copies_side_chats_and_the_end_of_them),
+        ("a_worktree_comes_and_goes", a_worktree_comes_and_goes),
+        ("what_cannot_be_sent_comes_back", what_cannot_be_sent_comes_back),
+    ];
+    let runs = tests.iter().flat_map(|test| [(test, false), (test, true)]);
+    let runs = runs.filter(|((name, _), _)| name.contains(&filter));
+    let runs = runs.map(|((name, test), lines)| {
+        let test = *test;
+        (name, lines, std::thread::spawn(move || test(desk(lines))))
+    });
+    let failed = runs.collect::<Vec<_>>().into_iter().filter_map(|(name, lines, run)| {
+        let (way, failed) = (if lines { "over lines" } else { "inside" }, run.join().is_err());
+        println!("test {name} {way} ... {}", if failed { "FAILED" } else { "ok" });
+        failed.then_some(())
+    });
+    let failed = failed.count();
+    assert_eq!(failed, 0, "tests that failed");
+}
+
+/// A model that says what it is told to, when it is told to.
+struct Mock {
+    url: String,
+    say: Sender<&'static str>,
+    asked: Receiver<String>,
+}
+
+fn mock() -> Mock {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/v1", listener.local_addr().unwrap());
+    let ((say, says), (tell, asked)) = (channel::<&str>(), channel());
+    let says = Arc::new(Mutex::new(says));
+    std::thread::spawn(move || {
+        for stream in listener.incoming().map_while(Result::ok) {
+            let (says, tell) = (says.clone(), tell.clone());
+            std::thread::spawn(move || talk(stream, &says, &tell));
+        }
+    });
+    Mock { url, say, asked }
+}
+
+fn talk(mut stream: TcpStream, says: &Mutex<Receiver<&str>>, tell: &Sender<String>) {
+    let mut reader = BufReader::new(stream.try_clone().unwrap());
+    let (mut line, mut size, mut post) = (String::new(), 0, None);
+    while reader.read_line(&mut line).unwrap_or(0) > 2 {
+        post.get_or_insert(line.starts_with("POST"));
+        if let Some(n) = line.to_lowercase().strip_prefix("content-length:") {
+            size = n.trim().parse().unwrap();
+        }
+        line.clear();
+    }
+    if post != Some(true) {
+        let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n");
+        return;
+    }
+    let mut body = vec![0; size];
+    reader.read_exact(&mut body).unwrap();
+    let _ = tell.send(String::from_utf8(body).unwrap());
+    let head = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n";
+    let _ = stream.write_all(head.as_bytes());
+    let Ok(answer) = says.lock().unwrap().recv() else { return };
+    let mut chunk = |delta: serde_json::Value, end: Option<&str>| {
+        let chunk = serde_json::json!({"choices": [{"index": 0, "delta": delta, "finish_reason": end}]});
+        let _ = write!(stream, "data: {chunk}\n\n");
+    };
+    match answer.strip_prefix("$ ") {
+        Some(command) => {
+            let args = serde_json::json!({"command": command}).to_string();
+            let call = serde_json::json!({"index": 0, "id": "c1", "type": "function",
+                "function": {"name": "bash", "arguments": args}});
+            chunk(serde_json::json!({"tool_calls": [call]}), Some("tool_calls"));
+        }
+        None => {
+            // Bit by bit, as a model does.
+            for part in answer.split_inclusive(' ') {
+                chunk(serde_json::json!({"content": part}), None);
+            }
+            chunk(serde_json::json!({}), Some("stop"));
+        }
+    }
+    let _ = write!(stream, "data: [DONE]\n\n");
+}
+
+/// The part of a window that this is about.
+struct Desk {
+    client: Client,
+    told: UnboundedReceiver<Told>,
+    sessions: HashMap<String, Session>,
+    /// The newest one is the first.
+    order: Vec<String>,
+    news: Vec<News>,
+    tallies: HashMap<String, Tally>,
+    answers: HashMap<u64, Result<String, String>>,
+    mock: Mock,
+    dir: PathBuf,
+    root: PathBuf,
+    runtime: Arc<Runtime>,
+    lines: bool,
+    _folder: Option<tempfile::TempDir>,
+}
+
+const PATIENCE: Duration = Duration::from_secs(10);
+
+fn git(dir: &Path, args: &[&str]) {
+    let run = std::process::Command::new("git").args(args).current_dir(dir).output();
+    let run = run.unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+}
+
+fn open(root: &Path, lines: bool) -> (Client, UnboundedReceiver<Told>, Arc<Runtime>) {
+    let runtime = Arc::new(Runtime::new());
+    let parts = Parts {
+        store: Arc::new(Store::open(root.join("data")).unwrap()),
+        rules: Arc::new(RuleStore::load(root.join("rules.json"))),
+        runtime: runtime.clone(),
+    };
+    let (client, told) = Client::here(parts, lines);
+    (client, told, runtime)
+}
+
+fn desk(lines: bool) -> Desk {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    let dir = root.join("work");
+    std::fs::create_dir(&dir).unwrap();
+    git(&dir, &["init", "-q", "-b", "main"]);
+    git(&dir, &["config", "user.name", "a"]);
+    git(&dir, &["config", "user.email", "a@b"]);
+    std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-qm", "first"]);
+    let (client, told, runtime) = open(&root, lines);
+    let mut desk = Desk {
+        client,
+        told,
+        sessions: HashMap::new(),
+        order: vec![],
+        news: vec![],
+        tallies: HashMap::new(),
+        answers: HashMap::new(),
+        mock: mock(),
+        dir,
+        root,
+        runtime,
+        lines,
+        _folder: Some(folder),
+    };
+    desk.setup();
+    desk
+}
+
+impl Desk {
+    fn setup(&mut self) {
+        let agent = Agent {
+            id: "mock".into(),
+            name: "Mock".into(),
+            backend: Backend::OpenAi,
+            base_url: self.mock.url.clone(),
+            model: Some("m".into()),
+            enabled: true,
+            ..Agent::default()
+        };
+        self.client.tell(Ask::Setup(Setup {
+            agents: vec![agent],
+            keys: [("mock".to_string(), "secret".to_string())].into(),
+            spend_limit: None,
+            tell_edits: true,
+        }));
+    }
+
+    fn hear(&mut self, told: Told) {
+        match told {
+            Told::Start(start) => {
+                for update in start.sessions {
+                    self.order.push(update.session.clone());
+                    self.sessions.insert(update.session.clone(), Session::copy(update));
+                }
+            }
+            Told::Session { update, .. } => match self.sessions.get_mut(&update.session) {
+                Some(copy) => assert!(copy.follow(*update), "nothing gets lost on the way"),
+                None => {
+                    self.order.insert(0, update.session.clone());
+                    self.sessions.insert(update.session.clone(), Session::copy(*update));
+                }
+            },
+            Told::Gone(id) => {
+                self.sessions.remove(&id);
+                self.order.retain(|known| *known != id);
+            }
+            Told::Tally { session, tally, .. } => drop(self.tallies.insert(session, tally)),
+            Told::News(news) => self.news.push(news),
+            Told::Answer(number, answer) => {
+                self.client.settle(number, answer.clone());
+                self.answers.insert(number, answer);
+            }
+            Told::Spaces(_) | Told::Automations(_) => {}
+        }
+    }
+
+    /// Listens until something is so.
+    #[track_caller]
+    fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
+        let start = Instant::now();
+        while !done(self) {
+            match self.told.try_recv() {
+                Ok(told) => self.hear(told),
+                Err(_) if start.elapsed() < PATIENCE => {
+                    std::thread::sleep(Duration::from_millis(2))
+                }
+                Err(_) => panic!(
+                    "{what} did not happen (lines: {}): {:?} {:?}",
+                    self.lines,
+                    self.news,
+                    self.sessions.values().map(|s| &s.items).collect::<Vec<_>>()
+                ),
+            }
+        }
+    }
+
+    #[track_caller]
+    fn ask(&mut self, ask: Ask) -> Result<String, String> {
+        let mut answer = self.client.ask(ask);
+        let start = Instant::now();
+        loop {
+            if let Ok(answer) = answer.try_recv() {
+                return answer;
+            }
+            assert!(start.elapsed() < PATIENCE, "no answer");
+            match self.told.try_recv() {
+                Ok(told) => self.hear(told),
+                Err(_) => std::thread::sleep(Duration::from_millis(2)),
+            }
+        }
+    }
+
+    fn to(&self, id: &str, what: Do) {
+        self.client.tell(Ask::To(id.into(), what));
+    }
+
+    fn submit(&self, id: &str, text: &str, when: When) {
+        let prompt = text.into();
+        self.to(id, Do::Submit { prompt, when, terminal: None });
+    }
+
+    fn draft(&self) -> NewSession {
+        NewSession {
+            dir: self.dir.clone(),
+            agent: "mock".into(),
+            ..NewSession::default()
+        }
+    }
+
+    #[track_caller]
+    fn create(&mut self, text: &str) -> String {
+        let new = Box::new(self.draft());
+        let id = self.ask(Ask::Create(new, text.into())).unwrap();
+        assert!(self.sessions.contains_key(&id), "the copy is there before the answer");
+        id
+    }
+
+    fn ended(&self, id: &str) -> usize {
+        let ended = |n: &&News| matches!(n, News::Ended(own) if own == id);
+        self.news.iter().filter(ended).count()
+    }
+
+    fn said(&self, id: &str) -> Vec<String> {
+        let items = self.sessions[id].items.iter();
+        let said = items.filter_map(|i| match &i.body {
+            Body::User(prompt) => Some(format!("> {}", prompt.text)),
+            Body::Assistant { text } => Some(text.clone()),
+            _ => None,
+        });
+        said.collect()
+    }
+
+    fn messages(&self) -> Vec<String> {
+        let texts = self.news.iter().filter_map(|n| match n {
+            News::Message(_, text) => Some(text.clone()),
+            _ => None,
+        });
+        texts.collect()
+    }
+
+    /// Quits, and starts again with what was saved.
+    fn restart(self) -> Self {
+        self.client.quit();
+        self.runtime.shutdown();
+        drop((self.client, self.told, self.runtime));
+        let (client, told, runtime) = open(&self.root, self.lines);
+        let mut desk = Desk {
+            client,
+            told,
+            runtime,
+            sessions: HashMap::new(),
+            order: vec![],
+            news: vec![],
+            tallies: HashMap::new(),
+            answers: HashMap::new(),
+            ..self
+        };
+        desk.setup();
+        let first = desk.told.blocking_recv().expect("it begins with everything");
+        assert!(matches!(first, Told::Start(_)));
+        desk.hear(first);
+        desk
+    }
+}
+
+fn a_conversation_and_what_is_left_of_it(mut desk: Desk) {
+    let id = desk.create("Say hello");
+    desk.until("the turn", |d| d.sessions[&id].is_running());
+    desk.until("the news", |d| d.news.contains(&News::Began(id.clone())));
+    let asked = desk.mock.asked.recv_timeout(PATIENCE).unwrap();
+    assert!(asked.contains("Say hello"));
+    std::fs::write(desk.dir.join("a.txt"), "one\ntwo\n").unwrap();
+    desk.mock.say.send("Hello to all of you").unwrap();
+    desk.until("the end", |d| d.ended(&id) == 1);
+    assert_eq!(desk.said(&id), ["> Say hello", "Hello to all of you"]);
+    let meta = desk.sessions[&id].meta.clone();
+    assert_eq!(meta.last_end, Some(TurnEnd::Completed));
+    // Nobody was looking at it.
+    assert!(meta.unread && desk.news.contains(&News::Attention(id.clone())));
+    desk.until("the count", |d| d.tallies.get(&id).is_some_and(|t| t.added == 1));
+    desk.until("the note of the files", |d| {
+        let turns = &d.sessions[&id].meta.turns.list;
+        turns.len() == 1 && format!("{turns:?}").matches("Some").count() == 2
+    });
+    desk.client.tell(Ask::Looking(HashSet::from([id.clone()])));
+    desk.to(&id, Do::Unread(false));
+    desk.submit(&id, "Again", When::Next);
+    desk.mock.say.send("Hello again").unwrap();
+    desk.until("the second end", |d| d.ended(&id) == 2);
+    assert!(!desk.sessions[&id].meta.unread);
+    desk.to(&id, Do::Rename("Greetings".into()));
+    desk.until("the name", |d| d.sessions[&id].title() == "Greetings");
+
+    let mut desk = desk.restart();
+    assert_eq!(desk.order, std::slice::from_ref(&id));
+    // The transcript only comes once somebody looks.
+    assert_eq!(desk.sessions[&id].items.len(), 0);
+    assert_eq!(desk.sessions[&id].preview().as_deref(), Some("Hello again"));
+    desk.to(&id, Do::Open);
+    desk.until("the transcript", |d| d.said(&id).len() == 4);
+    assert_eq!(desk.sessions[&id].title(), "Greetings");
+}
+
+fn the_queue_goes_on_without_a_window(mut desk: Desk) {
+    let id = desk.create("one");
+    for text in ["two", "three", "four"] {
+        desk.submit(&id, text, When::Next);
+    }
+    desk.until("the queue", |d| d.sessions[&id].meta.queue.len() == 3);
+    let queued = |at: usize, text: &str| Queued { at, text: text.into() };
+    // The person saw it at another place, but means this one.
+    desk.to(&id, Do::Unqueue(queued(0, "three")));
+    desk.to(&id, Do::Edit(Some(queued(1, "four"))));
+    desk.until("the edit", |d| d.sessions[&id].editing() == Some(1));
+    desk.mock.say.send("1").unwrap();
+    // While it is edited, others move up.
+    desk.until("the next message", |d| d.sessions[&id].editing() == Some(0));
+    desk.submit(&id, "4", When::Place(1));
+    desk.until("the change", |d| d.sessions[&id].editing().is_none());
+    desk.mock.say.send("2").unwrap();
+    desk.mock.say.send("3").unwrap();
+    desk.until("the end", |d| d.ended(&id) == 1);
+    assert_eq!(desk.said(&id), ["> one", "1", "> two", "2", "> 4", "3"]);
+    // One is stopped, and the rest waits.
+    desk.submit(&id, "five", When::Next);
+    desk.submit(&id, "six", When::Next);
+    desk.until("the queue", |d| d.sessions[&id].meta.queue.len() == 1);
+    while !desk.mock.asked.recv_timeout(PATIENCE).unwrap().contains("five") {}
+    desk.to(&id, Do::Stop);
+    desk.until("the stop", |d| !d.sessions[&id].is_running());
+    assert!(desk.sessions[&id].meta.queue_paused);
+    desk.until("the news", |d| d.news.contains(&News::Halted(id.clone())));
+    // The answer to the one that was stopped goes nowhere.
+    desk.mock.say.send("late").unwrap();
+    desk.to(&id, Do::ResumeQueue);
+    desk.mock.say.send("6").unwrap();
+    desk.until("the end", |d| d.said(&id).last().is_some_and(|t| t == "6"));
+}
+
+fn a_question_is_answered_by_the_copy(mut desk: Desk) {
+    let id = desk.create("Run it");
+    desk.mock.say.send("$ touch made").unwrap();
+    desk.until("the question", |d| !d.sessions[&id].requests.is_empty());
+    desk.until("the news", |d| d.news.contains(&News::Attention(id.clone())));
+    assert!(!desk.dir.join("made").exists());
+    let request = desk.sessions[&id].requests[0].id.clone();
+    desk.to(&id, Do::Answer {
+        request,
+        answer: Answer::Allow { command: None },
+        remember: Remember::Session,
+    });
+    desk.until("the answer", |d| d.sessions[&id].requests.is_empty());
+    desk.mock.say.send("Done").unwrap();
+    desk.until("the end", |d| d.ended(&id) == 1);
+    assert!(desk.dir.join("made").exists());
+    // What the person takes back is as it was before the message.
+    let snapshots = desk.sessions[&id].meta.snapshots.clone();
+    let tree = snapshots.values().next().unwrap().clone();
+    desk.to(&id, Do::PutBack(Back::Folders(vec![(desk.dir.clone(), tree)])));
+    let put = |n: &News| matches!(n, News::PutBack(_, Level::Info, text, undo, false)
+        if text == "1 file was put back." && undo.len() == 1);
+    desk.until("the way back", |d| d.news.iter().any(put));
+    assert!(!desk.dir.join("made").exists());
+}
+
+fn copies_side_chats_and_the_end_of_them(mut desk: Desk) {
+    let id = desk.create("Say hello");
+    desk.mock.say.send("Hello").unwrap();
+    desk.until("the end", |d| d.ended(&id) == 1);
+    let copy = desk.ask(Ask::To(id.clone(), Do::Duplicate)).unwrap();
+    let side = desk.ask(Ask::To(id.clone(), Do::SideChat)).unwrap();
+    assert_eq!(desk.order, [side.clone(), copy.clone(), id.clone()]);
+    assert_eq!(desk.said(&copy), desk.said(&id));
+    assert_eq!(desk.sessions[&copy].title(), "Say hello (copy)");
+    let meta = &desk.sessions[&side].meta;
+    assert!(meta.side && meta.mode == Mode::Ask && meta.parent.as_ref() == Some(&id));
+    // The side chat goes with it, the copy does not.
+    desk.to(&id, Do::Delete);
+    desk.until("the end of both", |d| d.order == [copy.clone()]);
+    let gone = desk.root.join("data/sessions").join(&id);
+    desk.until("the files", |_| !gone.exists());
+    assert!(desk.ask(Ask::To("nobody".into(), Do::Duplicate)).is_err());
+}
+
+fn a_worktree_comes_and_goes(mut desk: Desk) {
+    std::fs::write(desk.dir.join("b.txt"), "new\n").unwrap();
+    let new = NewSession { place: Place::NewWorktree, ..desk.draft() };
+    let id = desk.ask(Ask::Create(Box::new(new), "Fix it".into())).unwrap();
+    desk.mock.say.send("Fixed").unwrap();
+    desk.until("the end", |d| d.ended(&id) == 1);
+    let meta = desk.sessions[&id].meta.clone();
+    let tree = meta.worktree.unwrap();
+    assert!(tree.path.exists() && meta.cwd == tree.path && tree.origin == desk.dir);
+    let notice = |i: &debil_core::event::Item| matches!(&i.body, Body::Notice { text, .. }
+        if text.contains("without 1 uncommitted change"));
+    assert!(desk.sessions[&id].items.iter().any(notice));
+    desk.client.tell(Ask::TakeWorktree(tree.clone(), None, true));
+    desk.until("the way back", |d| d.sessions[&id].meta.cwd == d.dir);
+    assert!(!tree.path.exists() && desk.sessions[&id].meta.worktree.is_none());
+    desk.until("the visit", |d| d.news.contains(&News::Visit(d.dir.clone())));
+    desk.until("the message", |d| d.messages().iter().any(|t| t.starts_with("Worktree removed.")));
+}
+
+fn what_cannot_be_sent_comes_back(mut desk: Desk) {
+    let id = desk.create("Say hello");
+    desk.mock.say.send("Hello").unwrap();
+    desk.until("the end", |d| d.ended(&id) == 1);
+    desk.client.tell(Ask::Setup(Setup::default()));
+    desk.submit(&id, "Are you there?", When::Next);
+    let back = News::Unsent(id.clone(), "Are you there?".into());
+    desk.until("the message", |d| d.news.contains(&back));
+    assert!(desk.messages()[0].contains("is no longer set up"));
+    assert!(!desk.sessions[&id].is_running());
+    let new = NewSession { dir: desk.dir.join("missing"), ..desk.draft() };
+    desk.setup();
+    let error = desk.ask(Ask::Create(Box::new(new), "x".into())).unwrap_err();
+    assert!(error.contains("missing"), "{error}");
+    assert_eq!(desk.order.len(), 1);
+}
+
+fn the_list_knows_who_is_where() {
+    let empty = Sessions::default();
+    assert_eq!(empty.busy("a", &["/x".into()]), None);
+    assert!(empty.rivals("a").is_empty() && empty.is_empty());
+}
