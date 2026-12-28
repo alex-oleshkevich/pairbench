@@ -37,7 +37,6 @@
 {/if}
 
 <style>
-  .item { content-visibility: auto; contain-intrinsic-size: auto 40px; }
   .me { align-self: flex-end; max-width: 84%; padding: 7px 10px; border-radius: 7px; background: var(--bg); }
   .me, .text { white-space: pre-wrap; overflow-wrap: anywhere; }
   .tool { border: 1px solid var(--ln); border-radius: 7px; }

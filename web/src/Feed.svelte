@@ -1,17 +1,21 @@
 <script lang="ts">
   import type { Copy } from "./copy.svelte";
-  import FeedItem from "./FeedItem.svelte";
+  import FeedPart from "./FeedPart.svelte";
   import { link } from "./link.svelte";
   import RequestCard from "./RequestCard.svelte";
 
   interface Props { copy: Copy; session: string }
   let { copy, session }: Props = $props();
 
+  /** Only the parts near the screen are drawn. */
+  const PART = 30;
+
   let box: HTMLElement;
   let inner: HTMLElement;
   /** The feed follows the answer only while the person is at its end. */
   let atEnd = $state(true);
 
+  const parts = $derived(Math.ceil(copy.entries.length / PART));
   const head = $derived(copy.head);
   const sending = $derived(link.commands.filter((c) => c.message?.session === session));
 
@@ -24,8 +28,15 @@
     return () => follow.disconnect();
   });
 
+  let size = "";
+
   function scrolled() {
-    atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    // The browser scrolls as well when something grows or goes. Only a person leaves the end.
+    const now = `${box.scrollHeight} ${box.clientHeight}`;
+    const byHand = now === size;
+    size = now;
+    if (box.scrollHeight - box.scrollTop - box.clientHeight < 40) atEnd = true;
+    else if (byHand) atEnd = false;
   }
 
   function toEnd() {
@@ -37,8 +48,8 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <section class="feed" aria-label="Разговор" tabindex="0" bind:this={box} onscroll={scrolled}>
   <div class="inner" bind:this={inner}>
-    {#each copy.entries as entry (entry.item.id)}
-      <FeedItem item={entry.item} />
+    {#each { length: parts }, n (n)}
+      <FeedPart entries={copy.entries} first={n * PART} count={Math.min(PART, copy.entries.length - n * PART)} last={n === parts - 1} />
     {/each}
     {#each sending as command (command.id)}
       <div class="me sending">
@@ -55,7 +66,7 @@
   </div>
 </section>
 {#if !atEnd}
-  <button class="btn2 end" onclick={toEnd}>К концу</button>
+  <button class="btn2 end" onclick={toEnd}>{head?.requests.length ? "Агент ждёт ответа" : "К концу"}</button>
 {/if}
 
 <style>
