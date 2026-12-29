@@ -304,7 +304,10 @@ async fn own(
         "initialize" => axum::Json(say(json!({
             "protocolVersion": params["protocolVersion"].as_str().unwrap_or("2025-06-18"),
             "capabilities": { "tools": {} },
-            "serverInfo": { "name": HOST, "version": env!("CARGO_PKG_VERSION") }
+            "serverInfo": { "name": HOST, "version": env!("CARGO_PKG_VERSION") },
+            "instructions": "The user may be on another device, often a phone, and cannot open paths or \
+                links to files on this machine. When they ask for a file, hand it over with the tool \
+                `artifact`, if you have it."
         })))
         .into_response(),
         "ping" => axum::Json(say(json!({}))).into_response(),
