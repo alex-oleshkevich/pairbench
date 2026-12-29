@@ -22,7 +22,7 @@ Projects are small git repositories in `$D`. Set `XDG_CONFIG_HOME` to a folder i
 
 - **Web:** Playwright with Chromium, by roles and names. `web/dist` comes from `npx vite build`; use `--outDir` of your own when others work in the repository.
 - **Desktop:** build with `--features pairbench-desktop/driver`. `scripts/desk.py` starts it on Xvfb and drives it: `do`, `click`, `find`, `until`, `shot`; `REPO`, `BIN` and `DESK_ENV` name the repository, the program and a file with the environment. Xvfb needs `-extension Composite`, otherwise the picture is black. Without a graphics card point `VK_DRIVER_FILES` to lavapipe.
-- **Android:** without `/dev/kvm` there is no emulator. `LiveTest.kt` runs the real interface in Robolectric against a real host. What only a phone can show (camera, microphone, notifications in sleep, real 120 Hz) is named in the report.
+- **Android:** without `/dev/kvm` there is no emulator. `LiveTest.kt` runs the real interface in Robolectric against a real host. The Linux runners of GitHub have `/dev/kvm`: a workflow on a branch of your own starts an emulator there, with the host beside it at `10.0.2.2`. What only a phone can show (camera, microphone, notifications in sleep, real 120 Hz) is named in the report.
 
 ## What to try
 
