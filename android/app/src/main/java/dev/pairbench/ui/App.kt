@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import dev.pairbench.R
 import dev.pairbench.Row
 import dev.pairbench.Status
+import dev.pairbench.titled
 import kotlinx.coroutines.CancellationException
 
 @Composable
@@ -154,7 +155,7 @@ private fun Single(state: State, row: Row, back: (() -> Unit)?, modifier: Modifi
 private fun AgentHeader(state: State, row: Row, back: (() -> Unit)?, on: Boolean, toggle: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
-    Header(row.title.ifEmpty { stringResource(R.string.new_session) }, back, listOfNotNull(folderName(row.project), row.branch).joinToString(", ")) {
+    Header(androidx.compose.ui.platform.LocalContext.current.titled(row.title).ifEmpty { stringResource(R.string.new_session) }, back, listOfNotNull(folderName(row.project), row.branch).joinToString(", ")) {
         Tap(Glyph.Search, stringResource(R.string.search)) { state.palette = true }
         Tap(Glyph.Panel, stringResource(R.string.work_area), tint = if (on) colors.ac else colors.ink, onClick = toggle)
         Box {

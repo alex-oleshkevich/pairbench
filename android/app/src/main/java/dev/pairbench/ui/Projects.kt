@@ -181,7 +181,7 @@ fun Trees(state: State, worker: String) {
             for (id in tree.sessions) {
                 val row = state.link.rows[id]
                 if (row == null) Muted(id)
-                else TextButton({ state.go(id) }) { Text(row.title.ifEmpty { stringResource(R.string.new_session) }) }
+                else TextButton({ state.go(id) }) { Text(context.titled(row.title).ifEmpty { stringResource(R.string.new_session) }) }
             }
             tree.kept?.let { Text(whyKept(it).text(context), color = colors.wa, style = MaterialTheme.typography.bodySmall) }
             if (tree.kept == null) Secondary(stringResource(if (removing == tree.path) R.string.removing else R.string.remove_now), enabled = removing.isEmpty()) {

@@ -129,7 +129,13 @@ private fun Devices(state: State) {
                     Column(Modifier.weight(1f)) {
                         Text(key.name, maxLines = 1)
                         val seen = ago(key.seen, now)
-                        Muted(if (now - key.seen < 60) stringResource(R.string.online_now) else stringResource(R.string.seen, seen))
+                        Muted(
+                            when {
+                                key.own -> stringResource(R.string.this_device)
+                                now - key.seen < 60 -> stringResource(R.string.online_now)
+                                else -> stringResource(R.string.seen, seen)
+                            },
+                        )
                     }
                     Revoke(state, key, key.name) { version++ }
                 }
@@ -167,11 +173,26 @@ private fun Workers(state: State) {
                 }
                 for (key in own) Revoke(state, key, name) { version++ }
             }
+            if (worker?.online != true) Forget(state, name) { version++ }
             }
             if (state.link.workers[name]?.online == true) Trees(state, name)
         }
     }
     if (adding) Connect(state, "worker") { adding = false; version++ }
+}
+
+@Composable
+private fun Forget(state: State, name: String, done: () -> Unit) {
+    var sure by remember { mutableStateOf(false) }
+    TextButton({ sure = true }, Modifier.padding(horizontal = 4.dp)) { Text(stringResource(R.string.forget), color = colors.er) }
+    if (sure) Sheet(stringResource(R.string.forget_title, name), { sure = false }, stringResource(R.string.forget), onConfirm = {
+        sure = false
+        state.run {
+            state.api.host<JsonElement>("forget", name)
+            state.link.workers.remove(name)
+            done()
+        }
+    }) { Text(stringResource(R.string.forget_text)) }
 }
 
 @Composable

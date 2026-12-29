@@ -18,11 +18,11 @@ import kotlinx.coroutines.delay
 
 data class Offered(val glyph: Glyph, val label: String, val about: String, val run: () -> Unit)
 
-fun search(text: String, commands: List<Offered>, sessions: List<Offered>, files: List<Offered>, said: List<Offered>): List<Offered> {
+fun search(text: String, commands: List<Offered>, sessions: List<Offered>, files: List<Offered>, said: List<Offered>, project: List<Offered> = emptyList()): List<Offered> {
     val words = text.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
     if (words.isEmpty()) return commands.take(9) + sessions.take(6)
     fun fits(entry: Offered) = words.all { it in "${entry.label} ${entry.about}".lowercase() }
-    return commands.filter(::fits).take(9) + sessions.filter(::fits).take(8) + files.filter(::fits).take(12) + said
+    return commands.filter(::fits).take(9) + sessions.filter(::fits).take(8) + files.filter(::fits).take(12) + project.filter(::fits).take(8) + said
 }
 
 @Composable
@@ -34,11 +34,20 @@ fun Palette(state: State) {
     var files by remember { mutableStateOf(emptyList<String>()) }
     var said by remember { mutableStateOf(emptyList<Pair<String, Hit>>()) }
     var problem by remember { mutableStateOf("") }
+    var issues by remember { mutableStateOf(emptyList<Issue>()) }
+    var docs by remember { mutableStateOf(emptyList<String>()) }
+    val spot = row?.takeIf { it.project in link.workers[it.worker]?.projects.orEmpty() }?.let { Spot(it.worker, it.project, true) }
     val focus = remember { FocusRequester() }
     val close = { state.palette = false }
 
     LaunchedEffect(row?.id) {
         if (row != null) attempt { state.api.session<List<String>>(row, "files") }.onSuccess { files = it }
+    }
+    LaunchedEffect(spot?.key) {
+        if (spot != null) attempt { state.api.project<List<Issue>>(spot.worker, spot.dir, "issues") }.onSuccess { issues = it }
+    }
+    LaunchedEffect(spot?.key) {
+        if (spot != null) attempt { state.api.project<List<String>>(spot.worker, spot.dir, "docs") }.onSuccess { docs = it }
     }
     LaunchedEffect(text.trim()) {
         val wanted = text.trim()
@@ -81,16 +90,26 @@ fun Palette(state: State) {
         add(command(Glyph.Flow, R.string.flows) { state.open(null); state.screen = "flows" })
     }
     val untitled = stringResource(R.string.new_session)
+    fun place(screen: String, id: String) {
+        val at = spot ?: return
+        state.open(null)
+        state.spot(at.key)
+        state.chosen["$screen\n${at.key}"] = id
+        state.screen = screen
+    }
+    val project = issues.map { Offered(Glyph.Issue, it.title, it.name) { place("issues", it.id) } } +
+        docs.map { Offered(Glyph.Docs, folderName(it), it) { place("docs", it) } }
+    val context = androidx.compose.ui.platform.LocalContext.current
     val sessions = link.rows.values.filter { it.beside == null }.sortedByDescending { it.updated }
-        .map { Offered(Glyph.Chat, it.title.ifEmpty { untitled }, folderName(it.project)) { state.go(it.id) } }
+        .map { Offered(Glyph.Chat, context.titled(it.title).ifEmpty { untitled }, folderName(it.project)) { state.go(it.id) } }
     val names = files.map { path -> Offered(Glyph.File, folderName(path), path) { state.show(path) } }
     val hits = said.map { (session, hit) ->
-        Offered(Glyph.Chat, hit.text, link.rows[session]?.title?.ifEmpty { null } ?: untitled) {
+        Offered(Glyph.Chat, hit.text, link.rows[session]?.title?.let(context::titled)?.ifEmpty { null } ?: untitled) {
             state.go(session)
             state.jump = session to hit.item
         }
     }
-    val found = search(text, commands, sessions, names, hits)
+    val found = search(text, commands, sessions, names, hits, project)
 
     Dialog(close, DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.widthIn(max = 640.dp).fillMaxSize(), color = colors.sf) {

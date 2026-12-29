@@ -93,8 +93,8 @@
     <string name="effort_high">high</string>
     <string name="effort_xhigh">very high</string>
     <string name="effort_max">maximum</string>
-    <string name="mode_ask">Asks</string>
-    <string name="mode_ask_about">Before each command and edit</string>
+    <string name="mode_ask">Answers only</string>
+    <string name="mode_ask_about">Changes no files and runs no commands</string>
     <string name="mode_plan">Plans</string>
     <string name="mode_plan_about">Only reads and proposes a plan</string>
     <string name="mode_code">Edits</string>
@@ -250,6 +250,7 @@
     <string name="keep_connection_about">Notifications arrive while the app is closed. Android shows a permanent notification.</string>
     <string name="connect_device">Connect device</string>
     <string name="connect_worker">Connect worker</string>
+    <string name="this_device">This device</string>
     <string name="online_now">Online now</string>
     <string name="seen">Last seen: %1$s</string>
     <string name="offline_since">Offline, last seen: %1$s</string>
@@ -457,7 +458,7 @@
     <string name="unpriced_part">The price of some models is unknown, so the sum is incomplete</string>
     <string name="stop_at">Stop at $</string>
     <string name="not_set">not set</string>
-    <string name="limit_hit">The session reached its limit of $%1$s</string>
+    <string name="limit_hit">The session reached its limit of %1$s</string>
     <string name="without_limit">Continue without a limit</string>
     <string name="turn_failed">The turn did not finish</string>
     <string name="goes_on_at">Continues at %1$s</string>
@@ -614,4 +615,14 @@
     <string name="size_gb">%1$s GB</string>
     <string name="picture_not_shown">picture not shown</string>
     <string name="picture_named">picture not shown: %1$s</string>
+    <string name="lang">en</string>
+    <string name="held">Waiting for a free place on the worker</string>
+    <string name="model">Model</string>
+    <string name="model_usual">As the agent has it</string>
+    <string name="not_git">The folder is not a git repository</string>
+    <string name="show_all">Show all</string>
+    <string name="show_less">Show less</string>
+    <string name="forget">Remove from the list</string>
+    <string name="forget_title">Remove “%1$s” from the list?</string>
+    <string name="forget_text">Its sessions leave the list here and stay on that computer.</string>
 </resources>

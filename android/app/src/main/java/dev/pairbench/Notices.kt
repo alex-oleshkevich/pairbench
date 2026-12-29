@@ -43,7 +43,7 @@ class Notices(private val context: Context, private val link: Link) {
 
     private fun builder(row: Row, text: String) = Notification.Builder(context, "sessions")
         .setSmallIcon(R.drawable.ic_notice)
-        .setContentTitle(row.title.ifEmpty { context.getString(R.string.new_session) })
+        .setContentTitle(context.titled(row.title).ifEmpty { context.getString(R.string.new_session) })
         .setContentText(text)
         .setAutoCancel(true)
         .setContentIntent(
@@ -80,8 +80,9 @@ class Notices(private val context: Context, private val link: Link) {
         } else {
             listOfNotNull(request.options.find { it.allows }, request.options.find { !it.allows }).map { it.label to "option:${it.id}" }
         }
-        val text = (if (secret != null) request.reason else request.kind.shown).ifEmpty { request.title }.take(500)
-        val notice = builder(row, text).setSubText(request.title).setStyle(Notification.BigTextStyle().bigText(text))
+        val title = context.said(request.title)
+        val text = (if (secret != null) context.said(request.reason) else request.kind.shown).ifEmpty { title }.take(500)
+        val notice = builder(row, text).setSubText(title).setStyle(Notification.BigTextStyle().bigText(text))
         for ((label, answer) in choices) {
             val intent = Intent(context, Answering::class.java).putExtra(SESSION, session).putExtra(WORKER, row.worker)
                 .putExtra(REQUEST, request.id).putExtra(ANSWER, answer)

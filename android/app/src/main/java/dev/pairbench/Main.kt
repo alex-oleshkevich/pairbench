@@ -33,6 +33,8 @@ class Pairbench : Application() {
         val store = Prefs(this)
         val link = Link(scope, client, store, ::getString)
         val api = Api(client, link, ::getString)
+        link.word = ::said
+        api.word = ::said
         state = State(link, api, store, client, scope)
         val notices = Notices(this, link)
         link.onRow = notices::row

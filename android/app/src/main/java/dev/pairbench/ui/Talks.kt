@@ -160,7 +160,7 @@ fun UsageSheet(state: State, row: Row, close: () -> Unit) {
     val context = LocalContext.current
     val now = now()
     var limit by remember { mutableStateOf(meta.limit?.toString()?.removeSuffix(".0").orEmpty()) }
-    val number = java.text.NumberFormat.getIntegerInstance(java.util.Locale.forLanguageTag("ru"))
+    val number = java.text.NumberFormat.getIntegerInstance(context.language)
     val value = limit.trim().replace(',', '.').toDoubleOrNull()
 
     @Composable
@@ -185,7 +185,7 @@ fun UsageSheet(state: State, row: Row, close: () -> Unit) {
         pair(stringResource(R.string.tokens_cached), number.format(usage.cached))
         pair(stringResource(R.string.tokens_out), number.format(usage.output))
         Rule()
-        pair(stringResource(R.string.this_session), usage.cost?.let { "%.2f $".format(java.util.Locale.forLanguageTag("ru"), it) } ?: stringResource(R.string.unknown))
+        pair(stringResource(R.string.this_session), usage.cost?.let { money(it, context.language) } ?: stringResource(R.string.unknown))
         if (usage.estimated) Muted(stringResource(R.string.estimated))
         if (usage.unpriced) Muted(stringResource(if (usage.cost == null) R.string.unpriced else R.string.unpriced_part))
         meta.lastTurn?.takeIf { it.seconds > 0 }?.let { pair(stringResource(R.string.span_last), duration(it.seconds).text(context)) }

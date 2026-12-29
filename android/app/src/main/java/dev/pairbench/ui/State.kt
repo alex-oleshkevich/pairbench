@@ -7,6 +7,7 @@ import androidx.compose.runtime.*
 import dev.pairbench.Api
 import dev.pairbench.Entrance
 import dev.pairbench.Link
+import dev.pairbench.Model
 import dev.pairbench.Row
 import dev.pairbench.Sources
 import dev.pairbench.Store
@@ -49,6 +50,11 @@ class State(val link: Link, val api: Api, val store: Store, val client: OkHttpCl
     var usage by mutableStateOf<Row?>(null)
     var folder by mutableStateOf<String?>(null)
     val planned = mutableStateMapOf<String, Plan>()
+    val models = mutableStateMapOf<String, List<Model>>()
+
+    suspend fun models(worker: String, agent: String) {
+        attempt { api.worker<List<Model>>(worker, "models", agent) }.onSuccess { models["$worker\n$agent"] = it }
+    }
     private val asked = HashMap<String, Int>()
 
     fun spot(key: String) {

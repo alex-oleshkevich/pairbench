@@ -2,6 +2,13 @@ package dev.pairbench
 
 import kotlinx.coroutines.*
 import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
+import okio.ByteString.Companion.toByteString
+import java.io.ByteArrayOutputStream
+import java.util.zip.GZIPOutputStream
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -145,5 +152,33 @@ class LinkTest {
             host.close()
             client.dispatcher.executorService.shutdown()
         }
+    }
+}
+
+class FramesTest {
+    @Test fun `a compressed frame is unpacked in its place between text frames`() {
+        lateinit var listener: WebSocketListener
+        val socket = object : WebSocket {
+            override fun request() = Request.Builder().url("http://host").build()
+            override fun queueSize() = 0L
+            override fun send(text: String) = true
+            override fun send(bytes: ByteString) = true
+            override fun close(code: Int, reason: String?) = true
+            override fun cancel() {}
+        }
+        val scope = CoroutineScope(Job() + Dispatchers.Unconfined)
+        val link = Link(scope, { _, heard -> listener = heard; socket }, Memory()) { "#$it" }
+        fun row(title: String) = """{"row":{"id":"s","title":"$title"}}"""
+        val packed = ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(row("второе").toByteArray()) } }.toByteArray()
+        val seen = mutableListOf<String>()
+        link.onRow = { _, now -> seen += now.title }
+        link.enter("http://host", "k")
+        listener.onMessage(socket, row("первое"))
+        listener.onMessage(socket, packed.toByteString())
+        listener.onMessage(socket, row("третье"))
+        link.stop()
+        scope.cancel()
+        assertEquals(listOf("первое", "второе", "третье"), seen)
+        assertNull(link.problem)
     }
 }

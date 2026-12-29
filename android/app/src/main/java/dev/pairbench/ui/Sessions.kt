@@ -23,13 +23,15 @@ import androidx.compose.ui.unit.dp
 import dev.pairbench.Do
 import dev.pairbench.R
 import dev.pairbench.Row
+import dev.pairbench.language
+import dev.pairbench.titled
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-data class Groups(val pinned: List<Row>, val projects: List<Pair<String, List<Row>>>, val later: List<Row>, val done: List<Row>)
+data class Groups(val pinned: List<Row>, val projects: List<Pair<String, List<Row>>>, val later: List<Row>, val done: List<Row>, val depth: Map<String, Int>)
 
 fun isLater(row: Row, now: Long) =
     row.folder?.startsWith("later:") == true && (row.folder.drop(6).toLongOrNull() ?: 0) > now && row.state != "waiting"
@@ -38,11 +40,23 @@ fun groups(rows: Collection<Row>, now: Long): Groups {
     val all = rows.filter { it.beside == null }
         .sortedByDescending { it.updated }
     val open = all.filter { !it.archived }
+    val depth = HashMap<String, Int>()
+    fun nested(list: List<Row>): List<Row> {
+        val ids = list.mapTo(HashSet()) { it.id }
+        val children = list.filter { it.parent in ids }.groupBy { it.parent }
+        fun newest(row: Row): Long = maxOf(row.updated, children[row.id]?.maxOf(::newest) ?: 0)
+        fun family(row: Row, level: Int): List<Row> {
+            depth[row.id] = level
+            return listOf(row) + children[row.id].orEmpty().flatMap { family(it, level + 1) }
+        }
+        return list.filter { it.parent !in ids }.sortedByDescending(::newest).flatMap { family(it, 0) }
+    }
     return Groups(
-        open.filter { it.folder == "pinned" },
-        open.filter { it.folder != "pinned" && !isLater(it, now) }.groupBy { it.project }.toList(),
-        open.filter { it.folder != "pinned" && isLater(it, now) },
-        all.filter { it.archived },
+        nested(open.filter { it.folder == "pinned" }),
+        open.filter { it.folder != "pinned" && !isLater(it, now) }.groupBy { it.project }.map { it.key to nested(it.value) },
+        nested(open.filter { it.folder != "pinned" && isLater(it, now) }),
+        nested(all.filter { it.archived }),
+        depth,
     )
 }
 
@@ -51,7 +65,7 @@ fun folderName(path: String) = path.trimEnd('/').substringAfterLast('/').ifEmpty
 @Composable
 fun ago(time: Long, now: Long): String {
     val seconds = maxOf(0, now - time)
-    val locale = Locale.forLanguageTag("ru")
+    val locale = LocalContext.current.language
     return when {
         seconds < 60 -> stringResource(R.string.now)
         seconds < 3600 -> stringResource(R.string.minutes, seconds / 60)
@@ -79,7 +93,7 @@ fun SessionList(state: State, modifier: Modifier = Modifier) {
         ConnectionNote(state)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
             @Composable
-            fun row(row: Row) = SessionRow(state, row, now) { renamed = row }
+            fun row(row: Row) = SessionRow(state, row, now, groups.depth[row.id] ?: 0) { renamed = row }
             if (groups.pinned.isNotEmpty()) {
                 item("h-pinned") { Group(stringResource(R.string.pinned)) }
                 items(groups.pinned, { it.id }) { row(it) }
@@ -122,7 +136,7 @@ private fun Group(name: String, count: Int? = null, open: Boolean = false, onCli
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SessionRow(state: State, row: Row, now: Long, rename: () -> Unit) {
+private fun SessionRow(state: State, row: Row, now: Long, depth: Int, rename: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val current = state.link.current == row.id
     val swipe = rememberSwipeToDismissBoxState()
@@ -148,7 +162,7 @@ private fun SessionRow(state: State, row: Row, now: Long, rename: () -> Unit) {
     ) {
         Box(Modifier.background(colors.sf)) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 6.dp).clip(RoundedCornerShape(10.dp))
+                Modifier.fillMaxWidth().padding(start = (6 + depth * 16).dp, end = 6.dp).clip(RoundedCornerShape(10.dp))
                     .background(if (current) colors.acs else Color.Transparent)
                     .combinedClickable(onLongClick = { menu = true }) { state.open(row.id) }
                     .heightIn(min = 56.dp).padding(horizontal = 10.dp, vertical = 8.dp),
@@ -164,7 +178,7 @@ private fun SessionRow(state: State, row: Row, now: Long, rename: () -> Unit) {
                 }
                 Column(Modifier.weight(1f)) {
                     Text(
-                        row.title.ifEmpty { stringResource(R.string.new_session) },
+                        LocalContext.current.titled(row.title).ifEmpty { stringResource(R.string.new_session) },
                         style = MaterialTheme.typography.bodyLarge, fontWeight = if (row.unread) FontWeight.SemiBold else FontWeight.Medium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )

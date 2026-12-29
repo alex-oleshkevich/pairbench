@@ -1,6 +1,7 @@
 package dev.pairbench
 
 import dev.pairbench.ui.answers
+import java.util.Locale
 import dev.pairbench.ui.groups
 import dev.pairbench.ui.parts
 import dev.pairbench.ui.slug
@@ -256,5 +257,47 @@ class TermTest {
         term.resize(12, 4)
         term.write("\r\n4")
         assertEquals(listOf("2", "3", "4", ""), term.all())
+    }
+}
+
+class SidebarTest {
+    @Test fun `a child stands below its parent, and its news lifts the family`() {
+        val rows = listOf(
+            Row("old", project = "/p", updated = 1),
+            Row("other", project = "/p", updated = 5),
+            Row("child", project = "/p", updated = 9, parent = "old"),
+            Row("grand", project = "/p", updated = 2, parent = "child"),
+            Row("elsewhere", project = "/q", updated = 7, parent = "old"),
+            Row("orphan", project = "/p", updated = 3, parent = "gone"),
+        )
+        val groups = groups(rows, 100)
+        assertEquals(listOf("/p", "/q"), groups.projects.map { it.first })
+        assertEquals(listOf("old", "child", "grand", "other", "orphan"), groups.projects[0].second.map { it.id })
+        assertEquals(listOf("elsewhere"), groups.projects[1].second.map { it.id })
+        assertEquals(listOf(0, 1, 2, 0, 0), groups.projects[0].second.map { groups.depth[it.id] })
+        assertEquals(0, groups.depth["elsewhere"])
+    }
+}
+
+class SaidTest {
+    private val said = Said(listOf("Stopped" to "Остановлено", "Side chat: {0}" to "Боковой чат: {0}", "{0} of {1} (x)" to "{1} и {0}"))
+
+    @Test fun `exact entries, then the ones with places, else the text as it is`() {
+        assertEquals("Остановлено", said.tr("Stopped"))
+        assertEquals("Боковой чат: a $1 b\nc", said.tr("Side chat: a $1 b\nc"))
+        assertEquals("2 и 1", said.tr("1 of 2 (x)"))
+        assertEquals("Not stopped", said.tr("Not stopped"))
+        assertEquals("A side chat: x", said.tr("A side chat: x"))
+    }
+
+    @Test fun `mentions and money`() {
+        assertEquals(
+            listOf("""@terminal="terminal"""", """@pr={"pull":null}""", """@pr:12={"pull":12}"""),
+            mentions("see @terminal, @pr and @pr:12. Not @prisma, @pr.md, a@pr or @terminal/x").map { "${it.first}=${it.second}" },
+        )
+        val russian = Locale.forLanguageTag("ru")
+        assertEquals("< 0,01 $", money(0.0, russian))
+        assertEquals("0,50 $", money(0.5, russian))
+        assertEquals("< 0.01 $", money(0.004, Locale.ENGLISH))
     }
 }

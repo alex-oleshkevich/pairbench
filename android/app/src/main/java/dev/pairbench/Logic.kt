@@ -3,6 +3,7 @@ package dev.pairbench
 import android.content.Context
 import androidx.annotation.StringRes
 import kotlinx.serialization.json.*
+import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -10,8 +11,57 @@ import java.util.Locale
 
 data class Words(@StringRes val id: Int, val args: List<Any> = emptyList())
 
-fun Words.text(context: Context): String =
-    context.getString(id, *args.map { if (it is Words) it.text(context) else if (it is List<*>) it.joinToString(", ") { w -> (w as Words).text(context) } else it }.toTypedArray())
+val Context.language: Locale get() = Locale.forLanguageTag(getString(R.string.lang))
+
+fun Words.text(context: Context): String = context.getString(
+    id,
+    *args.map {
+        when (it) {
+            is Words -> it.text(context)
+            is List<*> -> it.joinToString(", ") { w -> (w as Words).text(context) }
+            is Double -> NumberFormat.getInstance(context.language).apply { minimumFractionDigits = 1; maximumFractionDigits = 1 }.format(it)
+            else -> it
+        }
+    }.toTypedArray(),
+)
+
+fun money(dollars: Double, language: Locale): String {
+    val format = NumberFormat.getInstance(language).apply { minimumFractionDigits = 2; maximumFractionDigits = 2 }
+    return (if (dollars < 0.01) "< " + format.format(0.01) else format.format(dollars)) + " $"
+}
+
+private val HOLE = Regex("""\{(\d+)\}""")
+
+class Said(pairs: List<Pair<String, String>>) {
+    private val exact = pairs.toMap()
+    private val patterns = pairs.filter { HOLE.containsMatchIn(it.first) }.map { (english, russian) ->
+        val pattern = Regex(english.split(HOLE).joinToString("(.*?)") { Regex.escape(it) }, RegexOption.DOT_MATCHES_ALL)
+        Triple(pattern, HOLE.findAll(english).map { it.value }.toList(), russian)
+    }
+
+    fun tr(text: String): String = exact[text] ?: patterns.firstNotNullOfOrNull { (pattern, holes, russian) ->
+        pattern.matchEntire(text)?.let { found -> HOLE.replace(russian) { found.groupValues[holes.indexOf(it.value) + 1] } }
+    } ?: text
+}
+
+private var dictionary: Said? = null
+
+fun Context.said(text: String): String {
+    if (getString(R.string.lang) != "ru") return text
+    val known = dictionary ?: Said(
+        JSON.parseToJsonElement(assets.open("said.ru.json").reader().use { it.readText() }).jsonArray
+            .map { it.jsonArray[0].jsonPrimitive.content to it.jsonArray[1].jsonPrimitive.content },
+    ).also { dictionary = it }
+    return known.tr(text)
+}
+
+fun Context.titled(title: String) = if (title.endsWith(" (copy)") || title.startsWith("Side chat: ")) said(title) else title
+
+private val MENTION = Regex("""(?<!\S)@(terminal|pr(?::(\d+))?)(?![\w/:-]|\.\w)""")
+
+fun mentions(text: String): List<Pair<String, JsonElement>> = MENTION.findAll(text).map {
+    it.value to if (it.groupValues[1] == "terminal") JsonPrimitive("terminal") else obj("pull" to it.groupValues[2].toLongOrNull())
+}.distinctBy { it.first }.toList()
 
 fun moment(second: Long, now: Long, day: Boolean = false): String {
     fun date(at: Long) = SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date(at * 1000))
@@ -62,7 +112,7 @@ fun took(from: Long, to: Long): Words {
     return when {
         s < 60 -> Words(R.string.seconds, listOf(s))
         s < 3600 -> Words(R.string.minutes, listOf(Math.round(s / 60.0)))
-        else -> Words(R.string.hours_exact, listOf("%.1f".format(Locale.ROOT, s / 3600.0)))
+        else -> Words(R.string.hours_exact, listOf(s / 3600.0))
     }
 }
 
@@ -112,7 +162,7 @@ fun about(step: FlowStep) = when {
 }
 
 fun stateOf(run: FlowRun, at: Int): String {
-    if (at < run.done.size) return if (run.state == "failed" && at == run.done.size - 1) "failed" else "done"
+    if (at < run.done.size) return if (run.done[at].failed) "failed" else "done"
     return if (at == run.done.size && run.state != "done" && run.state != "failed") run.state else "pending"
 }
 
@@ -206,7 +256,7 @@ fun size(count: Long): Words {
         shown /= 1000
         at++
     }
-    return Words(units[at], listOf(if (shown >= 10 || at == 0) "${Math.round(shown)}" else "%.1f".format(Locale.ROOT, shown)))
+    return Words(units[at], listOf(if (shown >= 10 || at == 0) "${Math.round(shown)}" else shown))
 }
 
 @kotlinx.serialization.Serializable

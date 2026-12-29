@@ -79,6 +79,7 @@ fun Docs(state: State, spot: Spot, phone: Boolean) {
                 val draft = state.store.get("new").orEmpty()
                 state.store.put("new", draft + (if (draft.isNotEmpty() && !draft.last().isWhitespace()) " " else "") + "@$path ")
                 state.store.put("dir", spot.dir)
+                state.store.put("worker", spot.worker)
                 state.open(null)
                 state.creating = true
             }) { Text(stringResource(R.string.ask_agent)) }

@@ -34,6 +34,7 @@ fun Issues(state: State, spot: Spot, phone: Boolean) {
     val draft = "issue.${spot.key}.$id"
     var comment by remember(id) { mutableStateOf(state.store.get(draft).orEmpty()) }
     val uri = LocalUriHandler.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     val now = now()
     val noAgent = stringResource(R.string.no_installed_agent)
     val intro = stringResource(R.string.issue_context)
@@ -122,7 +123,7 @@ fun Issues(state: State, spot: Spot, phone: Boolean) {
                 .sortedByDescending { it.updated }
             if (sessions.isNotEmpty()) {
                 Text(stringResource(R.string.issue_sessions), style = MaterialTheme.typography.titleSmall)
-                Column { for (row in sessions) ListLine(row.title, false, ago(row.updated, now)) { state.go(row.id) } }
+                Column { for (row in sessions) ListLine(context.titled(row.title), false, ago(row.updated, now)) { state.go(row.id) } }
             }
         }
     }

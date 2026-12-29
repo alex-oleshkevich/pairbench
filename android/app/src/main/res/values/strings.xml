@@ -94,8 +94,8 @@
     <string name="effort_high">много</string>
     <string name="effort_xhigh">очень много</string>
     <string name="effort_max">максимум</string>
-    <string name="mode_ask">Спрашивает</string>
-    <string name="mode_ask_about">Перед каждой командой и правкой</string>
+    <string name="mode_ask">Только отвечает</string>
+    <string name="mode_ask_about">Файлы не меняет, команды не запускает</string>
     <string name="mode_plan">Планирует</string>
     <string name="mode_plan_about">Только читает и предлагает план</string>
     <string name="mode_code">Правит сам</string>
@@ -251,6 +251,7 @@
     <string name="keep_connection_about">Уведомления приходят, пока приложение закрыто. Android покажет постоянное уведомление.</string>
     <string name="connect_device">Подключить устройство</string>
     <string name="connect_worker">Подключить воркер</string>
+    <string name="this_device">Это устройство</string>
     <string name="online_now">На связи сейчас</string>
     <string name="seen">Было на связи: %1$s</string>
     <string name="offline_since">Не на связи, был: %1$s</string>
@@ -472,7 +473,7 @@
     <string name="unpriced_part">Цена части моделей неизвестна, сумма неполная</string>
     <string name="stop_at">Остановить на $</string>
     <string name="not_set">не задано</string>
-    <string name="limit_hit">Сессия дошла до предела $%1$s</string>
+    <string name="limit_hit">Сессия дошла до предела %1$s</string>
     <string name="without_limit">Продолжить без предела</string>
     <string name="turn_failed">Ход не закончился</string>
     <string name="goes_on_at">Продолжит в %1$s</string>
@@ -637,4 +638,14 @@
     <string name="size_gb">%1$s ГБ</string>
     <string name="picture_not_shown">картинка не показана</string>
     <string name="picture_named">картинка не показана: %1$s</string>
+    <string name="lang">ru</string>
+    <string name="held">Ждёт свободного места на воркере</string>
+    <string name="model">Модель</string>
+    <string name="model_usual">Как у агента</string>
+    <string name="not_git">Папка не git-репозиторий</string>
+    <string name="show_all">Показать всё</string>
+    <string name="show_less">Свернуть</string>
+    <string name="forget">Убрать из списка</string>
+    <string name="forget_title">Убрать «%1$s» из списка?</string>
+    <string name="forget_text">Его сессии уйдут из списка здесь и останутся на том компьютере.</string>
 </resources>

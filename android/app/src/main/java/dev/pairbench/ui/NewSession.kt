@@ -25,7 +25,7 @@ fun NewSession(state: State, back: (() -> Unit)? = null, modifier: Modifier = Mo
     val last = remember { state.store.get("dir").orEmpty() }
     var chosenWorker by rememberSaveable { mutableStateOf("") }
     var chosenAgent by rememberSaveable { mutableStateOf("") }
-    var picked by rememberSaveable { mutableStateOf(last) }
+    var picked by rememberSaveable { mutableStateOf("") }
     var mode by rememberSaveable { mutableStateOf("smart") }
     var worktree by rememberSaveable { mutableStateOf(state.store.get("worktree") != "false") }
     var text by rememberSaveable { mutableStateOf(state.store.get("new").orEmpty()) }
@@ -36,14 +36,29 @@ fun NewSession(state: State, back: (() -> Unit)? = null, modifier: Modifier = Mo
     var more by rememberSaveable { mutableStateOf(emptyList<String>()) }
 
     val workers = link.workers.values.sortedBy { it.name }
+    val used = remember { state.store.get("worker").orEmpty() }
     val worker = link.workers[chosenWorker]
-        ?: workers.find { it.online && last in it.projects } ?: workers.find { it.online } ?: workers.firstOrNull()
-    val dir = picked.ifEmpty { worker?.projects?.firstOrNull().orEmpty() }
+        ?: link.workers[used]?.takeIf { it.online } ?: workers.find { it.online } ?: workers.firstOrNull()
+    val dir = picked.ifEmpty { last.takeIf { it in worker?.projects.orEmpty() } ?: worker?.projects?.firstOrNull().orEmpty() }
     val dirs = (worker?.projects.orEmpty() + listOfNotNull(dir.ifEmpty { null })).distinct()
     val others = worker?.projects.orEmpty().filter { it != dir }
     val extra = others.filter { it in more }
     val installed = worker?.agents.orEmpty().filter { it.installed }
     val agent = installed.find { it.id == chosenAgent } ?: installed.find { it.id == "claude" } ?: installed.firstOrNull()
+
+    var git by remember(worker?.name, dir) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(worker?.name, dir, worker?.online) {
+        if (worker?.online == true && dir.isNotEmpty()) attempt { state.api.worker<Folders>(worker.name, "folders", dir) }.onSuccess { git = it.git }
+    }
+    val models = state.models["${worker?.name}\n${agent?.id}"]
+    LaunchedEffect(worker?.name, agent?.id, worker?.online) {
+        if (worker?.online == true && agent != null) state.models(worker.name, agent.id)
+    }
+    var chosenModel by remember(agent?.id) { mutableStateOf(state.store.get("model.${agent?.id}")) }
+    var chosenEffort by remember(agent?.id) { mutableStateOf(state.store.get("effort.${agent?.id}")) }
+    val model = models?.find { it.id == chosenModel }
+    val modelId = if (models == null) chosenModel else model?.id
+    val effort = chosenEffort?.takeIf { models == null || it in model?.efforts.orEmpty() }
 
     fun start() {
         if (worker == null || agent == null) return
@@ -51,8 +66,9 @@ fun NewSession(state: State, back: (() -> Unit)? = null, modifier: Modifier = Mo
         error = ""
         val sent = text
         state.store.put("dir", dir)
+        state.store.put("worker", worker.name)
         state.run {
-            attempt { link.create(worker.name, Out.newSession(dir, agent.id, mode, worktree, extra), Out.prompt(sent)) }
+            attempt { link.create(worker.name, Out.newSession(dir, agent.id, mode, worktree && git != false, extra, modelId, effort), Out.prompt(sent)) }
                 .onSuccess {
                     state.store.put("new", null)
                     if (state.creating || link.current == null) state.open(it)
@@ -88,6 +104,25 @@ fun NewSession(state: State, back: (() -> Unit)? = null, modifier: Modifier = Mo
                         close()
                     }
                 }
+                Pick(stringResource(R.string.model), model?.name ?: modelId ?: stringResource(R.string.model_usual)) { close ->
+                    fun choose(id: String?) {
+                        chosenModel = id
+                        state.store.put("model.${agent?.id}", id)
+                        close()
+                    }
+                    if (agent != null) LaunchedEffect(Unit) { state.models(worker.name, agent.id) }
+                    Choice(stringResource(R.string.model_usual), on = modelId == null) { choose(null) }
+                    for (m in models.orEmpty()) Choice(m.name, m.description, m.id == modelId) { choose(m.id) }
+                }
+                if (!model?.efforts.isNullOrEmpty()) Pick(stringResource(R.string.reasoning), effort?.let { effortName(it) } ?: stringResource(R.string.effort_usual)) { close ->
+                    fun choose(value: String?) {
+                        chosenEffort = value
+                        state.store.put("effort.${agent?.id}", value)
+                        close()
+                    }
+                    Choice(stringResource(R.string.effort_usual), on = effort == null) { choose(null) }
+                    for (e in model.efforts) Choice(effortName(e), on = effort == e) { choose(e) }
+                }
                 Pick(stringResource(R.string.worker), worker.name) { close ->
                     for (w in workers) Choice(w.name, if (w.online) null else stringResource(R.string.offline), w.name == worker.name) {
                         if (dir !in w.projects) picked = ""
@@ -102,9 +137,13 @@ fun NewSession(state: State, back: (() -> Unit)? = null, modifier: Modifier = Mo
                         close()
                     }
                 }
-                Row(Modifier.fillMaxWidth().clickable { worktree = !worktree; state.store.put("worktree", worktree.toString()) }.heightIn(min = 56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.worktree), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    Switch(worktree, null)
+                val plain = git == false
+                Row(Modifier.fillMaxWidth().clickable(enabled = !plain) { worktree = !worktree; state.store.put("worktree", worktree.toString()) }.heightIn(min = 56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.worktree), color = if (plain) colors.mu else colors.ink, style = MaterialTheme.typography.bodyLarge)
+                        if (plain) Muted(stringResource(R.string.not_git))
+                    }
+                    Switch(worktree && !plain, null, enabled = !plain)
                 }
                 Rule()
                 if (dir.isNotEmpty() && worker.online) Secondary(stringResource(R.string.continue_talk), Modifier.fillMaxWidth().padding(16.dp, 12.dp)) { importing = true }

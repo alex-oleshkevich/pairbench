@@ -111,6 +111,7 @@ val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
     val extra: List<Extra> = emptyList(),
     val limit: Double? = null,
     @SerialName("limit_hit") val limitHit: Boolean = false,
+    val held: Boolean = false,
     @SerialName("last_turn") val lastTurn: LastTurn? = null,
     @SerialName("last_end") val lastEnd: JsonElement? = null,
 ) {
@@ -146,7 +147,10 @@ val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
     val updated: Long = 0,
     val folder: String? = null,
     val beside: String? = null,
+    val parent: String? = null,
+    val pull: Badge? = null,
 )
+@Serializable data class Badge(val number: Long)
 
 @Serializable data class AgentInfo(val id: String, val name: String = id, val installed: Boolean = true)
 @Serializable data class Worker(
@@ -168,6 +172,7 @@ val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
 @Serializable data class Pull(
     val number: Long,
     val title: String = "",
+    val body: String = "",
     val url: String = "",
     val state: String = "open",
     val base: String = "",
@@ -180,7 +185,7 @@ val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
     val remarks: List<Remark> = emptyList(),
 )
 @Serializable data class PullInfo(val remote: Boolean = false, val branch: String? = null, val base: String? = null, val dirty: Int = 0, val pull: Pull? = null)
-@Serializable data class DeviceKey(val id: String, val kind: String = "client", val name: String = "", val created: Long = 0, val seen: Long = 0)
+@Serializable data class DeviceKey(val id: String, val kind: String = "client", val name: String = "", val created: Long = 0, val seen: Long = 0, val own: Boolean = false)
 @Serializable data class Offer(val pin: String, val code: String, val until: Long, val url: String, val link: String)
 @Serializable data class Ticket(val path: String)
 @Serializable data class Folders(val dir: String, val git: Boolean = false, val folders: List<JsonArray> = emptyList())
@@ -219,7 +224,7 @@ val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
     val error: String? = null,
     val flow: Flow? = null,
 )
-@Serializable data class StepDone(val output: String = "", val session: String? = null, val from: Long = 0, val to: Long = 0)
+@Serializable data class StepDone(val output: String = "", val session: String? = null, val from: Long = 0, val to: Long = 0, val failed: Boolean = false)
 @Serializable data class FlowRun(
     val id: String,
     val project: String,
@@ -286,9 +291,9 @@ object Out {
 
     fun import(session: String, file: String) = obj("own" to obj("import" to obj("session" to session, "file" to file)))
 
-    fun newSession(dir: String, agent: String, mode: String, worktree: Boolean, extra: List<String> = emptyList()) = obj(
-        "dir" to dir, "extra" to extra, "agent" to agent, "mode" to mode, "model" to null,
-        "team" to obj("kind" to "single"), "tuning" to obj("effort" to null, "fast" to false),
+    fun newSession(dir: String, agent: String, mode: String, worktree: Boolean, extra: List<String> = emptyList(), model: String? = null, effort: String? = null) = obj(
+        "dir" to dir, "extra" to extra, "agent" to agent, "mode" to mode, "model" to model,
+        "team" to obj("kind" to "single"), "tuning" to obj("effort" to effort, "fast" to false),
         "place" to if (worktree) "new_worktree" else "local",
     )
 

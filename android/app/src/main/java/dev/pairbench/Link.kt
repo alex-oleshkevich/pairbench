@@ -12,11 +12,12 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.*
-import okhttp3.OkHttpClient
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import java.util.UUID
+import java.util.zip.GZIPInputStream
+import okio.ByteString
 
 interface Store {
     fun get(name: String): String?
@@ -30,7 +31,7 @@ const val BEAT = 10_000L
 const val LONGEST_PAUSE = 10_000L
 
 /** Everything here runs on the thread of [scope]. */
-class Link(private val scope: CoroutineScope, private val client: OkHttpClient, private val store: Store, private val say: (Int) -> String) {
+class Link(private val scope: CoroutineScope, private val client: WebSocket.Factory, private val store: Store, private val say: (Int) -> String) {
     var host = store.get("host").orEmpty()
         private set
     var key = store.get("key").orEmpty()
@@ -61,6 +62,7 @@ class Link(private val scope: CoroutineScope, private val client: OkHttpClient, 
             field = value
             watch()
         }
+    var word: (String) -> String = { it }
     var onRow: (Row?, Row) -> Unit = { _, _ -> }
     var onRequests: (String, List<Request>) -> Unit = { _, _ -> }
 
@@ -228,11 +230,10 @@ class Link(private val scope: CoroutineScope, private val client: OkHttpClient, 
         val url = host.replaceFirst("http", "ws") + "/ws/client"
         val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) = on(webSocket) { send(Out.hello(key)) }
-            override fun onMessage(webSocket: WebSocket, text: String) = on(webSocket) {
-                listen()
-                runCatching { hear(JSON.parseToJsonElement(text)) }
-                    .onFailure { problem = "${say(R.string.bad_message)} ${it.message}" }
-            }
+            override fun onMessage(webSocket: WebSocket, text: String) = take(webSocket, Result.success(text))
+            // Unpacked on the socket's own thread, so the order is the one of arrival.
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) =
+                take(webSocket, runCatching { GZIPInputStream(bytes.toByteArray().inputStream()).reader().readText() })
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) = on(webSocket) { lost() }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = on(webSocket) {
                 if (response?.code == 403) problem = say(R.string.wrong_address)
@@ -241,6 +242,12 @@ class Link(private val scope: CoroutineScope, private val client: OkHttpClient, 
         }
         socket = client.newWebSocket(okhttp3.Request.Builder().url(url).build(), listener)
         listen()
+    }
+
+    private fun take(from: WebSocket, text: Result<String>) = on(from) {
+        listen()
+        runCatching { hear(JSON.parseToJsonElement(text.getOrThrow())) }
+            .onFailure { problem = "${say(R.string.bad_message)} ${it.message}" }
     }
 
     private fun on(from: WebSocket, work: () -> Unit) {
@@ -280,7 +287,9 @@ class Link(private val scope: CoroutineScope, private val client: OkHttpClient, 
                 val ids = sessions.map { it.id }.toSet()
                 rows.keys.filter { it !in ids }.forEach(::forget)
                 sessions.forEach(::took)
-                list.getValue("workers").jsonObject.values.forEach(::worker)
+                val known = list.getValue("workers").jsonObject
+                workers.keys.filter { it !in known }.forEach(workers::remove)
+                known.values.forEach(::worker)
                 if (!first) return
                 watch()
                 commands.filter { !it.done }.forEach { send(Out.command(it)) }
@@ -303,6 +312,7 @@ class Link(private val scope: CoroutineScope, private val client: OkHttpClient, 
                 if (notify && (was == "waiting") != (row.state == "waiting")) watch()
             }
             "worker" -> worker(body)
+            "no_worker" -> workers.remove(body.jsonPrimitive.content)
             "gone" -> forget(body.jsonPrimitive.content)
             "accepted" -> {
                 val id = body.jsonPrimitive.content
@@ -311,7 +321,7 @@ class Link(private val scope: CoroutineScope, private val client: OkHttpClient, 
             "done" -> done(body.jsonObject.getValue("id").jsonPrimitive.content, body.jsonObject.getValue("answer").jsonObject)
             "news" -> {
                 val said = body.jsonObject["news"]?.jsonObject?.get("message") as? JsonArray
-                if (said != null && said[0].jsonPrimitive.content != "info") problem = said[1].jsonPrimitive.content
+                if (said != null && said[0].jsonPrimitive.content != "info") problem = word(said[1].jsonPrimitive.content)
             }
             "refused" -> {
                 status = Status.Refused
@@ -334,7 +344,7 @@ class Link(private val scope: CoroutineScope, private val client: OkHttpClient, 
     }
 
     private fun done(id: String, answer: JsonObject) {
-        val error = answer["Err"]?.jsonPrimitive?.content
+        val error = answer["Err"]?.jsonPrimitive?.content?.let(word)
         val waiting = answers.remove(id)
         if (error != null) {
             if (waiting != null) waiting.completeExceptionally(RuntimeException(error)) else problem = error

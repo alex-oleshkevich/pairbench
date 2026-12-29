@@ -67,6 +67,9 @@ fun typed(before: String): String {
 }
 
 @Composable
+fun effortName(effort: String) = EFFORTS[effort]?.let { stringResource(it) } ?: effort
+
+@Composable
 fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) {
     val link = state.link
     val head = copy.head
@@ -102,20 +105,31 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
     LaunchedEffect(word.startsWith("@"), row.id) {
         if (word.startsWith("@") && names == null) names = attempt { state.api.session<List<String>>(row, "files") }.getOrNull()
     }
+    var terminal by remember(row.id) { mutableStateOf(false) }
+    LaunchedEffect(word.startsWith("@"), row.id) {
+        if (word.startsWith("@")) attempt { state.api.worker<List<Live>>(row.worker, "terminals", row.id) }.onSuccess { terminal = it.isNotEmpty() }
+    }
     val goalAbout = stringResource(R.string.goal_about)
+    val terminalName = stringResource(R.string.tab_terminal)
+    val pullName = stringResource(R.string.pull_request)
     val sessionAbout = stringResource(R.string.session)
     val hints = if (word.isEmpty()) emptyList() else {
         val find = word.drop(1).lowercase()
         if (word.startsWith("/")) {
             (listOf(Model("goal", description = goalAbout)) + head?.agentCommands.orEmpty())
-                .filter { find in it.id.lowercase() }.take(12)
+                .filter { find in it.id.lowercase() }
+                .sortedBy { listOf("goal", "compact", "clear").indexOf(it.id).let { at -> if (at < 0) 3 else at } }.take(12)
                 .map { Hint("/${it.id}", it.description, "/${it.id} ") }
         } else {
             val found = names.orEmpty().filter { find in it.lowercase() }
                 .sortedWith(compareBy({ !it.substringAfterLast('/').lowercase().startsWith(find) }, { it.length }))
-            found.take(9).map { Hint(it.substringAfterLast('/'), it, "@$it ") } +
-                link.rows.values.filter { it.id != row.id && it.worker == row.worker && find in it.title.lowercase() }.take(4)
-                    .map { Hint(it.title, sessionAbout, "@session:${it.id} ") }
+            val own = listOfNotNull(
+                Hint(terminalName, "@terminal", "@terminal ").takeIf { terminal },
+                row.pull?.let { Hint(pullName, "#${it.number}", "@pr ") },
+            ).filter { find in it.label.lowercase() || find in it.insert }
+            own + found.take(9).map { Hint(it.substringAfterLast('/'), it, "@$it ") } +
+                link.rows.values.filter { it.id != row.id && it.worker == row.worker && find in context.titled(it.title).lowercase() }.take(4)
+                    .map { Hint(context.titled(it.title), sessionAbout, "@session:${it.id} ") }
         }
     }
 
@@ -168,9 +182,11 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
 
     suspend fun context(text: String, kept: List<Upload>): String {
         val others = kept.filter { !it.image }.map { attached.format(it.name, it.path) }
-        val about = Regex("""@session:([\w-]+)""").findAll(text).map { it.groupValues[1] }.toList()
-            .mapNotNull { attempt { state.api.worker<String>(row.worker, "history", it) }.getOrNull() }
-        return (others + about).joinToString("\n\n")
+        suspend fun asked(mention: String, name: String, about: Any) = attempt { state.api.worker<String>(row.worker, name, about) }
+            .onFailure { link.problem = "$mention: ${it.message}" }.getOrNull()
+        val sessions = Regex("""@session:([\w-]+)""").findAll(text).toList().mapNotNull { asked(it.value, "history", it.groupValues[1]) }
+        val named = mentions(text).mapNotNull { (mention, what) -> asked(mention, "mention", mapOf("session" to row.id, "what" to what)) }
+        return (others + sessions + named).joinToString("\n\n")
     }
 
     fun defer(second: Long) {
@@ -238,7 +254,7 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
                 }
                 Rule()
             }
-            if (meta?.queuePaused == true && meta.queue.isNotEmpty()) TextButton({ link.to(row.id, Do.resumeQueue) }) { Text(stringResource(R.string.resume_queue)) }
+            if (meta?.queuePaused == true && !meta.held && meta.queue.isNotEmpty()) TextButton({ link.to(row.id, Do.resumeQueue) }) { Text(stringResource(R.string.resume_queue)) }
             meta?.goal?.let { Note(stringResource(R.string.goal, it), stringResource(R.string.drop)) { link.to(row.id, Do.dropGoal) } }
             meta?.switch?.let { switch ->
                 val name = worker?.agents?.find { it.id == switch.agent }?.name ?: switch.agent
@@ -357,15 +373,19 @@ private fun Agent(state: State, row: Row, head: Head, modifier: Modifier) {
     val meta = head.meta
     val agents = link.workers[row.worker]?.agents.orEmpty()
     val next = meta.switch?.agent ?: row.agent
-    val model = head.models.find { it.id == (head.currentModel ?: meta.model) }
+    val models = head.models.ifEmpty { state.models["${row.worker}\n$next"].orEmpty() }
+    val wanted = head.currentModel ?: meta.model
+    val model = models.find { it.id == wanted }
+    if (head.models.isEmpty() && wanted != null) LaunchedEffect(row.worker, next) { state.models(row.worker, next) }
     fun tune(model: String?, tuning: Tuning) = link.to(row.id, Do.models(model, tuning))
     Drop(model?.name ?: agents.find { it.id == next }?.name ?: next, modifier) { close ->
+        if (head.models.isEmpty()) LaunchedEffect(next) { state.models(row.worker, next) }
         for (agent in agents) Choice(agent.name, if (agent.installed) null else stringResource(R.string.not_installed), agent.id == next, enabled = agent.installed) {
             close()
             link.switchTo(row.id, agent.id)
         }
-        if (head.models.isNotEmpty()) Rule()
-        for (m in head.models) Choice(m.name, m.description, m.id == model?.id) {
+        if (models.isNotEmpty()) Rule()
+        for (m in models) Choice(m.name, m.description, m.id == model?.id) {
             close()
             tune(m.id, meta.tuning)
         }
@@ -373,7 +393,7 @@ private fun Agent(state: State, row: Row, head: Head, modifier: Modifier) {
             Rule()
             Muted(stringResource(R.string.reasoning), Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
             Choice(stringResource(R.string.effort_usual), on = meta.tuning.effort == null) { close(); tune(meta.model, meta.tuning.copy(effort = null)) }
-            for (effort in model.efforts) Choice(EFFORTS[effort]?.let { stringResource(it) } ?: effort, on = meta.tuning.effort == effort) {
+            for (effort in model.efforts) Choice(effortName(effort), on = meta.tuning.effort == effort) {
                 close()
                 tune(meta.model, meta.tuning.copy(effort = effort))
             }

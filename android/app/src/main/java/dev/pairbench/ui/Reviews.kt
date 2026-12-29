@@ -128,6 +128,7 @@ fun Reviews(state: State, spot: Spot, phone: Boolean) {
                         Text(of.title, style = MaterialTheme.typography.titleMedium)
                         val review = pullReview(of.review)
                         Muted(listOf(stringResource(pullState(of.state)), "${of.head} → ${of.base}", review).filter { it.isNotEmpty() }.joinToString(", "))
+                        Description(state, of.body, null)
                         if (of.conflicts) Problem(stringResource(R.string.conflicts, of.base))
                         if (of.checks.isNotEmpty()) {
                             Text(stringResource(R.string.checks), style = MaterialTheme.typography.titleSmall)

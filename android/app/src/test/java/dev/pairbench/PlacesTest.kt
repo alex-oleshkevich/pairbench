@@ -64,7 +64,8 @@ class PlacesTest {
         assertEquals(Words(R.string.by_hand), cause(""))
         val run = FlowRun("r", "/p", "a", state = "waiting", done = listOf(StepDone()))
         assertEquals(listOf("done", "waiting", "pending"), (0..2).map { stateOf(run, it) })
-        assertEquals("failed", stateOf(run.copy(state = "failed"), 0))
+        assertEquals("failed", stateOf(run.copy(state = "failed", done = listOf(StepDone(failed = true))), 0))
+        assertEquals("done", stateOf(run.copy(state = "failed"), 0))
         assertEquals(Words(R.string.minutes, listOf(2L)), took(0, 100))
     }
 
@@ -115,7 +116,7 @@ class PlacesTest {
     @Test fun `small things of settings`() {
         assertEquals(Words(R.string.dirty, listOf(3L)), whyKept("3 files are not committed."))
         assertEquals(Words(R.string.as_is, listOf("как есть")), whyKept("как есть"))
-        assertEquals(Words(R.string.size_kb, listOf("1.5")), size(1500))
+        assertEquals(Words(R.string.size_kb, listOf(1.5)), size(1500))
         assertEquals(Words(R.string.size_b, listOf("999")), size(999))
         assertEquals(Words(R.string.duration_hours_minutes, listOf(1L, 1L)), duration(3660))
     }

@@ -83,7 +83,8 @@ fun Feed(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) {
         failed != null && part === blocks.firstOrNull() && part.entries[0].kind == "notice" && part.entries[0].item.text == failed
     }
     val limited = head?.meta?.limitHit == true
-    val working = head?.meta?.inTurn == true && head.requests.isEmpty()
+    val held = head?.meta?.held == true
+    val working = (head?.meta?.inTurn == true || held) && head?.requests.isNullOrEmpty()
     var found by remember(copy) { mutableStateOf<String?>(null) }
     val jump = state.jump?.takeIf { it.first == row.id }?.second
     LaunchedEffect(jump, shown.size) {
@@ -113,7 +114,8 @@ fun Feed(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) {
             if (limited) item("limit") {
                 Card(border = colors.wa, fill = colors.was) {
                     Column(Modifier.padding(12.dp), Arrangement.spacedBy(10.dp)) {
-                        Text(stringResource(R.string.limit_hit, head?.meta?.limit?.toString()?.removeSuffix(".0").orEmpty()), style = MaterialTheme.typography.titleMedium)
+                        val language = LocalContext.current.language
+                        Text(stringResource(R.string.limit_hit, head?.meta?.limit?.let { money(it, language) }.orEmpty()), style = MaterialTheme.typography.titleMedium)
                         Primary(stringResource(R.string.without_limit), Modifier.fillMaxWidth()) { link.to(row.id, Do.limit(null)) }
                     }
                 }
@@ -123,7 +125,13 @@ fun Feed(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(12.dp), colors.ac, 1.5.dp)
                     Spacer(Modifier.width(8.dp))
-                    Muted(if (head?.interrupting == true) stringResource(R.string.stopping) else head.statusLine.ifEmpty { stringResource(R.string.state_running) })
+                    Muted(
+                        when {
+                            head?.interrupting == true -> stringResource(R.string.stopping)
+                            held -> stringResource(R.string.held)
+                            else -> head?.statusLine.orEmpty().ifEmpty { stringResource(R.string.state_running) }
+                        },
+                    )
                 }
             }
             items(head?.requests.orEmpty().asReversed(), { "r-${it.id}" }) { RequestCard(state, row.id, it) }
@@ -194,7 +202,7 @@ private fun FeedItem(state: State, row: Row, copy: Copy, entry: Entry) {
                 Rule(Modifier.weight(1f))
             }
         } else {
-            Text(item.text, color = when (item.level) { "error" -> colors.er; "warning" -> colors.wa; else -> colors.mu }, style = MaterialTheme.typography.bodySmall)
+            Text(LocalContext.current.said(item.text), color = when (item.level) { "error" -> colors.er; "warning" -> colors.wa; else -> colors.mu }, style = MaterialTheme.typography.bodySmall)
         }
         else -> Unit
     }
@@ -298,8 +306,9 @@ fun RequestCard(state: State, session: String, request: Request) {
     val secret = remember(kind) { secretAsk(kind) }
     Card(border = colors.wa, fill = colors.was) {
         Column(Modifier.padding(12.dp), Arrangement.spacedBy(10.dp)) {
-            Text(request.title, style = MaterialTheme.typography.titleMedium)
-            if (request.reason.isNotEmpty()) Text(request.reason, style = MaterialTheme.typography.bodyMedium)
+            val context = LocalContext.current
+            Text(context.said(request.title), style = MaterialTheme.typography.titleMedium)
+            if (request.reason.isNotEmpty()) Text(context.said(request.reason), style = MaterialTheme.typography.bodyMedium)
             if (secret != null) {
                 if (secret.fresh) NewSecret(state, session, request.id, secret)
                 else {
@@ -383,7 +392,7 @@ private fun Failed(state: State, row: Row, copy: Copy, why: String, sending: Boo
     Card(border = colors.wa, fill = colors.was) {
         Column(Modifier.padding(12.dp), Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.turn_failed), style = MaterialTheme.typography.titleMedium)
-            Text(why, style = MaterialTheme.typography.bodyMedium)
+            Text(LocalContext.current.said(why), style = MaterialTheme.typography.bodyMedium)
             if (due != null) Muted(stringResource(R.string.goes_on_at, moment(due.first, now)), style = MaterialTheme.typography.bodyMedium)
             plan?.problem?.let { Problem(it) }
             if (due != null) Secondary(stringResource(R.string.cancel), Modifier.fillMaxWidth()) { state.run { state.later(row, 0L to "") } }

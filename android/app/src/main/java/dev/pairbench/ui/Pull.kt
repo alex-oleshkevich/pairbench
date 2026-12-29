@@ -126,6 +126,20 @@ private fun NewPullForm(state: State, row: Row, dir: String?, info: PullInfo, bu
 }
 
 @Composable
+fun Description(state: State, body: String, dir: String?) {
+    if (body.isBlank()) return
+    var all by remember(body) { mutableStateOf(false) }
+    val lines = body.trim().lines()
+    val long = lines.size > 12 || body.length > 900
+    val context = LocalContext.current
+    Column {
+        val shown = if (all || !long) body else lines.take(12).joinToString("\n").take(900) + "\n…"
+        Markdown(unpictured(shown) { picture(it).text(context) }, { path, line -> state.show(path, line, dir) })
+        if (long) TextButton({ all = !all }) { Text(stringResource(if (all) R.string.show_less else R.string.show_all)) }
+    }
+}
+
+@Composable
 fun Toggle(label: String, value: Boolean, change: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().clickable { change(!value) }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
@@ -154,6 +168,7 @@ private fun PullShown(state: State, row: Row, dir: String?, info: PullInfo, pull
         else -> pull.review
     }
     Muted(listOf(stringResource(word), "${pull.base} ← ${pull.head}", review).filter { it.isNotEmpty() }.joinToString(", "))
+    Description(state, pull.body, dir)
     if (pull.conflicts && live) Text(stringResource(R.string.conflicts, pull.base), color = colors.er)
     if (info.dirty > 0 && live) Text(stringResource(R.string.dirty, info.dirty), color = colors.wa)
     if (pull.unpushed > 0 && live) Secondary(pluralStringResource(R.plurals.push, pull.unpushed, pull.unpushed), enabled = !busy) {
@@ -183,7 +198,7 @@ private fun PullShown(state: State, row: Row, dir: String?, info: PullInfo, pull
                         if (id in logs) logs.remove(id)
                         else state.run { logs[id] = state.api.session<String>(row, "pull_log", about, dir) }
                     }) { Text(stringResource(if (id in logs) R.string.hide_log else R.string.show_log)) }
-                    TextButton({
+                    if (live) TextButton({
                         state.run {
                             val log = logs[id] ?: state.api.session<String>(row, "pull_log", about, dir)
                             val tail = log.trimEnd().lines().takeLast(60).joinToString("\n").takeLast(4000)

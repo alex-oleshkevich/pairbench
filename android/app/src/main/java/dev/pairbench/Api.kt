@@ -15,6 +15,8 @@ open class Api(client: OkHttpClient, private val link: Link, private val say: (I
     // A clone or a long command of the worker answers after minutes.
     private val patient = client.newBuilder().readTimeout(10, TimeUnit.MINUTES).build()
 
+    var word: (String) -> String = { it }
+
     open suspend fun post(path: String, body: JsonElement, host: String = link.host, key: String = link.key): JsonElement = withContext(Dispatchers.IO) {
         val request = Request.Builder().url(host + path)
             .post(body.toString().toRequestBody("application/json".toMediaType()))
@@ -27,7 +29,7 @@ open class Api(client: OkHttpClient, private val link: Link, private val say: (I
         }
         if (code == 403) error(say(if (key.isEmpty()) R.string.wrong_address else R.string.refused))
         val said = runCatching { JSON.parseToJsonElement(text).jsonObject }.getOrElse { error("${say(R.string.bad_message)} $code") }
-        said["Err"]?.let { error(it.jsonPrimitive.content) }
+        said["Err"]?.let { error(word(it.jsonPrimitive.content)) }
         said["Ok"] ?: JsonNull
     }
 
