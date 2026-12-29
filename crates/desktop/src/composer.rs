@@ -1,5 +1,6 @@
 use crate::doing::Doing;
-use crate::hub::{Hub, Told};
+use crate::hub::{Hub, Told, Want};
+use crate::session_menu::two_lines;
 use crate::theme::palette;
 use crate::ui::{self, bytes, icon, muted, plain, quiet, solid, visible};
 use crate::words::{fill, t};
@@ -21,7 +22,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use pairbench::look::{Mention, Of, Query};
 use pairbench::tidy;
-use pairbench::wire::AgentInfo;
+use pairbench::wire::{AgentInfo, What};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -61,7 +62,24 @@ pub fn effort_name(effort: &str) -> &str {
         "high" => t("много"),
         "xhigh" => t("очень много"),
         "max" => t("максимум"),
+        "ultra" => t("предельно"),
+        "persistent" => t("пока не получится"),
         other => other,
+    }
+}
+
+fn fast_name(fast: &str) -> String {
+    match fast {
+        "fast" => t("Быстрый режим, дороже").into(),
+        "priority" => t("Вне очереди, дороже").into(),
+        other => other.into(),
+    }
+}
+
+pub fn model_name(model: &ModelInfo) -> String {
+    match model.description.split_once('·') {
+        Some((first, _)) if model.id == "default" => fill("{0} (по умолчанию)", &[&first.trim()]),
+        _ => model.name.clone(),
     }
 }
 
@@ -69,7 +87,16 @@ pub fn effort_name(effort: &str) -> &str {
 struct Draft {
     text: String,
     editing: Option<Queued>,
+    was: (String, Vec<Attached>),
     files: Vec<Attached>,
+    rewriting: Option<Rewriting>,
+}
+
+#[derive(Clone)]
+struct Rewriting {
+    item: String,
+    files: bool,
+    was: (String, Vec<Attached>),
 }
 
 #[derive(Default)]
@@ -190,6 +217,23 @@ fn carried(prompt: &Prompt) -> Vec<Attached> {
     // The files come first in the context; what follows is read anew from the text.
     let others = prompt.context.split("\n\n").map_while(kept_file);
     images.chain(others.map(|path| file(path, false))).collect()
+}
+
+pub fn unplan(hub: &Entity<Hub>, session: &str, cx: &mut App) {
+    let was = waiting(session, cx).map(|(_, text)| text);
+    let done = later(hub, session, Some((0, String::new())), cx);
+    let (hub, session) = (hub.clone(), session.to_owned());
+    cx.spawn(async move |cx| {
+        if done.await
+            && let Some(text) = was.filter(|text| text != "Continue.")
+        {
+            cx.update(|cx| {
+                give_back(&session, &text.into(), cx);
+                hub.update(cx, |_, cx| cx.emit(Told::Back(session)));
+            });
+        }
+    })
+    .detach();
 }
 
 /// Puts a message that was not sent into the draft of its session.
@@ -351,6 +395,8 @@ pub struct Composer {
     time_problem: bool,
     /// A cold conversation goes on as it is, not compacted.
     whole: bool,
+    rewinding: bool,
+    reached: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -418,7 +464,15 @@ impl Composer {
                     |this, _, told: &Told, window, cx| match told {
                         Told::Head(session) if *session == this.session => cx.notify(),
                         Told::Back(session) if *session == this.session => this.restore(window, cx),
-                        Told::List => cx.notify(),
+                        Told::List => this.listed(cx),
+                        Told::Want(Want::Rewrite {
+                            session,
+                            item,
+                            files,
+                            prompt,
+                        }) if *session == this.session => {
+                            this.rewrite(item.clone(), *files, prompt, window, cx)
+                        }
                         _ => {}
                     },
                 ),
@@ -442,8 +496,80 @@ impl Composer {
             terminal: None,
             time_problem: false,
             whole: false,
+            rewinding: false,
+            reached: true,
             _subscriptions: subscriptions,
         }
+    }
+
+    fn listed(&mut self, cx: &mut Context<Self>) {
+        let hub = self.hub.read(cx);
+        let worker = hub.worker_of(&self.session);
+        let reached = hub.online && worker.is_some_and(|worker| worker.online);
+        if reached && !self.reached {
+            later(&self.hub, &self.session, None, cx).detach();
+        }
+        self.reached = reached;
+        cx.notify();
+    }
+
+    fn rewriting(&self, cx: &App) -> Option<Rewriting> {
+        let drafts = cx.try_global::<Drafts>()?;
+        drafts.0.get(&self.session)?.rewriting.clone()
+    }
+
+    fn set_rewriting(&mut self, rewriting: Option<Rewriting>, cx: &mut Context<Self>) {
+        let drafts = cx.default_global::<Drafts>();
+        drafts.0.entry(self.session.clone()).or_default().rewriting = rewriting;
+    }
+
+    fn rewrite(
+        &mut self,
+        item: String,
+        files: bool,
+        prompt: &Prompt,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.leave_queued(window, cx);
+        let was = match self.rewriting(cx) {
+            Some(old) => old.was,
+            None => (self.input.read(cx).value().to_string(), self.files.clone()),
+        };
+        self.set_rewriting(Some(Rewriting { item, files, was }), cx);
+        self.files = carried(prompt);
+        self.write(prompt.text.clone(), window, cx);
+        self.input.focus_handle(cx).focus(window, cx);
+    }
+
+    fn keep_as_it_was(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(rewriting) = self.rewriting(cx) else {
+            return;
+        };
+        self.set_rewriting(None, cx);
+        let (text, files) = rewriting.was;
+        self.files = files;
+        self.write(text, window, cx);
+        self.input.focus_handle(cx).focus(window, cx);
+    }
+
+    fn queued(&self, cx: &App) -> Option<Queued> {
+        let drafts = cx.try_global::<Drafts>()?;
+        drafts.0.get(&self.session)?.editing.clone()
+    }
+
+    fn leave_queued(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.queued(cx).is_none() {
+            return;
+        }
+        self.tell(Do::Edit(None), cx);
+        self.editing(None, cx);
+        let drafts = cx.default_global::<Drafts>();
+        let draft = drafts.0.entry(self.session.clone()).or_default();
+        let (text, files) = std::mem::take(&mut draft.was);
+        self.files = files;
+        self.write(text, window, cx);
+        self.input.focus_handle(cx).focus(window, cx);
     }
 
     pub fn insert(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -509,7 +635,14 @@ impl Composer {
             let goal = ("goal", t("Работать, пока условие не выполнено"));
             let head = hub.head(&self.session);
             let agents = head.into_iter().flat_map(|head| &head.agent_commands);
-            let agents = agents.map(|c| (c.id.as_str(), c.description.as_str()));
+            let agents = agents.map(|c| {
+                let about = match c.id.as_str() {
+                    "clear" => t("Начать разговор заново"),
+                    "compact" => t("Сжать разговор: останется пересказ"),
+                    _ => c.description.as_str(),
+                };
+                (c.id.as_str(), about)
+            });
             let agents = agents.filter(|(id, _)| *id != goal.0);
             let all = std::iter::once(goal).chain(agents);
             let found = all.filter(|(id, _)| id.to_lowercase().contains(&wanted));
@@ -696,21 +829,58 @@ impl Composer {
     }
 
     pub fn send(&mut self, now: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.can_send(cx) {
+        if !self.can_send(cx) || self.rewinding {
             return;
         }
+        let Some(rewriting) = self.rewriting(cx) else {
+            return self.deliver(now, false, window, cx);
+        };
+        let items = self.hub.read(cx).items(&self.session);
+        if !items.iter().any(|(item, _)| item.id == rewriting.item) {
+            return self.deliver(now, true, window, cx);
+        }
+        let Some(row) = self.hub.read(cx).rows.get(&self.session) else {
+            return;
+        };
+        let worker = row.worker.clone();
+        let what = What::Own(Own::Rewind {
+            session: self.session.clone(),
+            item: rewriting.item,
+            files: rewriting.files,
+        });
+        self.rewinding = true;
+        let answer = self.hub.update(cx, |hub, _| hub.ask(&worker, what));
+        cx.spawn_in(window, async move |this, cx| {
+            let answer = answer.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.rewinding = false;
+                match answer {
+                    Ok(Ok(_)) => this.deliver(now, true, window, cx),
+                    Ok(Err(problem)) => this.hub.update(cx, |hub, cx| hub.problem(problem, cx)),
+                    Err(_) => {}
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn deliver(&mut self, now: bool, rewritten: bool, window: &mut Window, cx: &mut Context<Self>) {
         let prompt = self.prompt(cx);
-        let editing = cx
-            .default_global::<Drafts>()
-            .0
-            .get(&self.session)
-            .and_then(|d| d.editing.clone());
+        let editing = self.queued(cx);
+        let drafts = cx.default_global::<Drafts>();
+        let draft = drafts.0.entry(self.session.clone()).or_default();
+        let was = std::mem::take(&mut draft.was);
+        let rewriting = self.rewriting(cx).map(|rewriting| rewriting.was);
+        let (text, files) = rewriting.unwrap_or(was);
         self.editing(None, cx);
-        self.files.clear();
+        self.set_rewriting(None, cx);
+        self.files = files;
         self.hints.clear();
-        self.write(String::new(), window, cx);
+        self.write(text, window, cx);
         let (hub, session) = (self.hub.clone(), self.session.clone());
-        let compacts = !self.whole && self.cold(cx).is_some();
+        let compacts = !rewritten && !self.whole && self.cold(cx).is_some();
         cx.spawn(async move |_, cx| {
             let (prompt, missing) = prompt.await;
             hub.update(cx, |hub, cx| {
@@ -746,7 +916,9 @@ impl Composer {
     }
 
     fn deferrable(&self, cx: &App) -> bool {
-        !self.input.read(cx).value().trim().is_empty() && self.files.is_empty()
+        !self.input.read(cx).value().trim().is_empty()
+            && self.files.is_empty()
+            && self.rewriting(cx).is_none()
     }
 
     fn defer(&mut self, at: u64, window: &mut Window, cx: &mut Context<Self>) {
@@ -938,6 +1110,8 @@ impl Composer {
 
     fn queue(&self, queue: &[Prompt], paused: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let p = palette(cx);
+        let head = self.hub.read(cx).head(&self.session);
+        let spent = head.is_some_and(|head| head.meta.limit_hit);
         let mut rows: Vec<AnyElement> = queue
             .iter()
             .enumerate()
@@ -959,16 +1133,27 @@ impl Composer {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .child(visible(&prompt.text)),
+                            .child(visible(&ui::named(&prompt.text, &self.hub.read(cx).rows))),
                     )
-                    .child(plain(("send-now", at), t("Отправить сейчас")).on_click(
-                        cx.listener(move |this, _, _, cx| this.tell(Do::SendNow(now.clone()), cx)),
-                    ))
+                    .child(
+                        plain(("send-now", at), t("Отправить сейчас"))
+                            .disabled(spent)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.tell(Do::SendNow(now.clone()), cx)
+                            })),
+                    )
                     .child(
                         icon(("edit", at), IconName::Pencil, t("Изменить"), cx).on_click(
                             cx.listener(move |this, _, window, cx| {
+                                if this.queued(cx).is_none() {
+                                    let text = this.input.read(cx).value().to_string();
+                                    let was = (text, this.files.clone());
+                                    let drafts = cx.default_global::<Drafts>();
+                                    let draft = drafts.0.entry(this.session.clone()).or_default();
+                                    draft.was = was;
+                                }
                                 this.editing(Some(edit.clone()), cx);
-                                this.files.extend(carried(&kept));
+                                this.files = carried(&kept);
                                 let text = match &kept.goal {
                                     Some(goal) => format!("/goal {goal}"),
                                     None => kept.text.clone(),
@@ -989,10 +1174,28 @@ impl Composer {
                     .into_any_element()
             })
             .collect();
+        if spent && !queue.is_empty() {
+            let words = muted(t("Сначала поднимите предел расходов"), cx);
+            rows.push(words.text_color(p.warning).into_any_element());
+        }
         if paused && !queue.is_empty() {
-            let resume = plain("resume", t("Продолжить очередь"))
+            let words = fill(
+                "Очередь остановлена. {0}",
+                &[&ui::many(
+                    queue.len(),
+                    "сообщение ждёт",
+                    "сообщения ждут",
+                    "сообщений ждут",
+                )],
+            );
+            let resume = plain("resume", t("Продолжить"))
                 .on_click(cx.listener(|this, _, _, cx| this.tell(Do::ResumeQueue, cx)));
-            rows.push(h_flex().child(resume).into_any_element());
+            let line = h_flex()
+                .w_full()
+                .gap(px(8.))
+                .child(muted(words, cx).flex_1().text_color(p.warning))
+                .child(resume);
+            rows.push(line.into_any_element());
         }
         rows
     }
@@ -1191,10 +1394,10 @@ impl Composer {
         let (Some(head), Some(row)) = (head, row) else {
             return;
         };
-        if !head.models.is_empty() {
+        let switch = head.meta.switch.as_ref();
+        if switch.is_none() && !head.models.is_empty() {
             return;
         }
-        let switch = head.meta.switch.as_ref();
         let agent = switch.map_or(&row.agent, |switch| &switch.agent).clone();
         let worker = row.worker.clone();
         self.hub
@@ -1216,12 +1419,21 @@ impl Composer {
             .as_ref()
             .map_or(&row.agent, |switch| &switch.agent)
             .clone();
-        let models = match head.models.is_empty() {
+        let switch = head.meta.switch.clone();
+        let models = match switch.is_some() || head.models.is_empty() {
             true => hub.offered(&row.worker, &next),
             false => &head.models,
         };
+        let current = match &switch {
+            Some(switch) => switch.model.as_ref(),
+            None => current,
+        };
         let model = models.iter().find(|m| Some(&m.id) == current);
-        let label = model.map_or_else(|| agent_name(&agents, &next), |model| model.name.clone());
+        let kept = switch.is_none().then(|| head.meta.model.clone()).flatten();
+        let label = model.map_or_else(
+            || kept.unwrap_or_else(|| agent_name(&agents, &next)),
+            model_name,
+        );
         let choices = Choices {
             hub: self.hub.clone(),
             session: self.session.clone(),
@@ -1232,19 +1444,23 @@ impl Composer {
             chosen: head.meta.model.clone(),
             tuning: head.meta.tuning.clone(),
             worker: row.worker.clone(),
-            options: head.agent_options.clone(),
+            switching: switch.is_some(),
+            options: match switch {
+                Some(_) => vec![],
+                None => head.agent_options.clone(),
+            },
         };
         let button = quiet("model", cx)
             .label(label.clone())
             .accessibility_label(format!("{}: {label}", t("Агент и модель")))
             .text_color(palette(cx).accent)
             .dropdown_caret(true)
-            .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, cx| {
+            .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, window, cx| {
                 let loading = choices.models.is_empty()
                     && choices.hub.update(cx, |hub, cx| {
                         hub.reopen_offered(&choices.worker, &choices.next, cx)
                     });
-                choices.fill(menu, loading)
+                choices.fill(menu, loading, window, cx)
             });
         Some(button.into_any_element())
     }
@@ -1270,7 +1486,11 @@ impl Composer {
                     (_, false) => t("Отправить позже"),
                     _ => t("Отправить позже: сначала напишите"),
                 };
-                let problem = this.time_problem;
+                let past = parse_time(&own_time.read(cx).value(), Local::now().naive_local());
+                let problem = this.time_problem.then(|| match past {
+                    Some(_) => t("Это время уже прошло"),
+                    None => t("Нужно время в будущем, например 31.12 18:00"),
+                });
                 let rows: Vec<_> = times()
                     .into_iter()
                     .map(|(label, at)| {
@@ -1306,22 +1526,10 @@ impl Composer {
                             .child(Input::new(&own_time).aria_label(t("Своё время")))
                             .child(assign),
                     )
-                    .when(problem, |this| {
-                        this.child(ui::problem(
-                            t("Нужно время в будущем, например 31.12 18:00"),
-                            cx,
-                        ))
-                    })
+                    .children(problem.map(|words| ui::problem(words, cx)))
                     .into_any_element()
             })
     }
-}
-
-fn two_lines(label: impl Into<SharedString>, about: impl Into<SharedString>, cx: &App) -> Div {
-    v_flex()
-        .py(px(2.))
-        .child(label.into())
-        .child(muted(about, cx))
 }
 
 fn agent_name(agents: &[AgentInfo], id: &str) -> String {
@@ -1340,7 +1548,63 @@ struct Choices {
     chosen: Option<String>,
     tuning: Tuning,
     worker: String,
+    switching: bool,
     options: Vec<AgentOption>,
+}
+
+fn switch_to(
+    label: PopupMenuItem,
+    hub: &Entity<Hub>,
+    session: &str,
+    agent: &str,
+    model: Option<String>,
+) -> PopupMenuItem {
+    let (hub, session) = (hub.clone(), session.to_owned());
+    let to = Switch {
+        agent: agent.into(),
+        model,
+    };
+    label.on_click(move |_, _, cx| {
+        let what = Own::Switch {
+            session: session.clone(),
+            to: to.clone(),
+        };
+        hub.update(cx, |hub, cx| hub.tell_own(&session, what, cx));
+    })
+}
+
+fn other_models(
+    mut menu: PopupMenu,
+    hub: &Entity<Hub>,
+    session: &str,
+    worker: &str,
+    agent: &str,
+    cx: &App,
+) -> PopupMenu {
+    let state = hub.read(cx);
+    let models = state.offered(worker, agent).to_vec();
+    let failed = state.failed_offered(worker, agent);
+    menu = menu.max_h(px(420.)).scrollable(true);
+    if !models.iter().any(|model| model.id == "default") {
+        let item = PopupMenuItem::new(t("Как у агента"));
+        menu = menu.item(switch_to(item, hub, session, agent, None));
+    }
+    for model in &models {
+        let (name, about) = (model_name(model), model.description.clone());
+        let item = PopupMenuItem::element(move |_, cx| two_lines(name.clone(), about.clone(), cx));
+        menu = menu.item(switch_to(item, hub, session, agent, Some(model.id.clone())));
+    }
+    if !models.is_empty() {
+        return menu;
+    }
+    if !failed {
+        return menu.item(PopupMenuItem::new(t("Загружаю…")).disabled(true));
+    }
+    let (hub, worker, agent) = (hub.clone(), worker.to_owned(), agent.to_owned());
+    let again = PopupMenuItem::new(t("Повторить")).on_click(move |_, _, cx| {
+        hub.update(cx, |hub, cx| hub.reopen_offered(&worker, &agent, cx));
+    });
+    menu.label(t("Список моделей не пришёл")).item(again)
 }
 
 impl Choices {
@@ -1361,45 +1625,47 @@ impl Choices {
         })
     }
 
-    fn fill(&self, mut menu: PopupMenu, loading: bool) -> PopupMenu {
+    fn fill(
+        &self,
+        mut menu: PopupMenu,
+        loading: bool,
+        window: &mut Window,
+        cx: &mut Context<PopupMenu>,
+    ) -> PopupMenu {
         menu = menu.max_h(px(420.)).scrollable(true);
         for agent in &self.agents {
+            if !agent.installed {
+                let label = format!("{} ({})", agent.name, t("не установлен"));
+                menu = menu.item(PopupMenuItem::new(label).disabled(true));
+                continue;
+            }
+            if agent.id == self.next {
+                menu = menu.item(PopupMenuItem::new(agent.name.clone()).checked(true));
+                continue;
+            }
             let (hub, session) = (self.hub.clone(), self.session.clone());
-            let to = Switch {
-                agent: agent.id.clone(),
-                model: None,
-            };
-            let label = match agent.installed {
-                true => agent.name.clone(),
-                false => format!("{} ({})", agent.name, t("не установлен")),
-            };
-            let item = PopupMenuItem::new(label)
-                .checked(agent.id == self.next)
-                .disabled(!agent.installed);
-            menu = menu.item(item.on_click(move |_, _, cx| {
-                let what = Own::Switch {
-                    session: session.clone(),
-                    to: to.clone(),
-                };
-                hub.update(cx, |hub, cx| hub.tell_own(&session, what, cx));
-            }));
+            let (worker, id) = (self.worker.clone(), agent.id.clone());
+            let label = SharedString::from(agent.name.clone());
+            menu = menu.submenu(label, window, cx, move |menu, window, cx| {
+                hub.update(cx, |hub, cx| {
+                    hub.reopen_offered(&worker, &id, cx);
+                    hub.ask_offered(&worker, &id, cx);
+                });
+                let (own, session, worker, id) =
+                    (hub.clone(), session.clone(), worker.clone(), id.clone());
+                let filled = other_models(menu, &own, &session, &worker, &id, cx);
+                cx.subscribe_in(&hub, window, move |menu, _, told, window, cx| {
+                    if matches!(told, Told::List) {
+                        menu.rebuild(window, cx, |menu, _, cx| {
+                            other_models(menu, &own, &session, &worker, &id, cx)
+                        });
+                    }
+                })
+                .detach();
+                filled
+            });
         }
-        if loading {
-            let item = PopupMenuItem::new(t("Загружаю…")).disabled(true);
-            menu = menu.separator().item(item);
-        }
-        if !self.models.is_empty() {
-            menu = menu.separator();
-        }
-        for model in &self.models {
-            let (name, about) = (model.name.clone(), model.description.clone());
-            let item =
-                PopupMenuItem::element(move |_, cx| two_lines(name.clone(), about.clone(), cx));
-            let on = self.model.as_ref().is_some_and(|own| own.id == model.id);
-            let click = self.tune(Some(model.id.clone()), self.tuning.clone());
-            menu = menu.item(item.checked(on).on_click(click));
-        }
-        if let Some(model) = &self.model {
+        if let Some(model) = self.model.as_ref().filter(|_| !self.switching) {
             if !model.efforts.is_empty() {
                 menu = menu.separator().label(t("Рассуждения"));
                 let efforts = model.efforts.iter().map(|e| Some(e.clone()));
@@ -1423,9 +1689,28 @@ impl Choices {
                     ..self.tuning.clone()
                 };
                 let click = self.tune(self.chosen.clone(), tuning);
-                let item = PopupMenuItem::new(fast.clone()).checked(self.tuning.fast);
+                let item = PopupMenuItem::new(fast_name(fast)).checked(self.tuning.fast);
                 menu = menu.separator().item(item.on_click(click));
             }
+        }
+        if loading {
+            let item = PopupMenuItem::new(t("Загружаю…")).disabled(true);
+            menu = menu.separator().item(item);
+        }
+        if !self.models.is_empty() {
+            menu = menu.separator();
+        }
+        for model in &self.models {
+            let (name, about) = (model_name(model), model.description.clone());
+            let item =
+                PopupMenuItem::element(move |_, cx| two_lines(name.clone(), about.clone(), cx));
+            let on = self.model.as_ref().is_some_and(|own| own.id == model.id);
+            let id = Some(model.id.clone());
+            let item = item.checked(on);
+            menu = menu.item(match self.switching {
+                true => switch_to(item, &self.hub, &self.session, &self.next, id),
+                false => item.on_click(self.tune(id, self.tuning.clone())),
+            });
         }
         for option in &self.options {
             menu = menu.separator();
@@ -1468,6 +1753,8 @@ impl Render for Composer {
             .unwrap_or_default();
         let mode = meta.map(|meta| meta.mode);
         let in_turn = meta.is_some_and(|meta| meta.in_turn);
+        let rewriting = self.rewriting(cx);
+        let queues = in_turn && rewriting.is_none();
         let stops = in_turn || meta.is_some_and(|meta| meta.held);
         let interrupting = head.is_some_and(|head| head.interrupting);
         let plan = waiting(&self.session, cx);
@@ -1503,31 +1790,62 @@ impl Render for Composer {
                     .update(cx, |hub, cx| hub.tell_own(&session, what, cx));
             })))
         });
+        let queued_line = self.queued(cx).map(|_| {
+            let words = t("Вы меняете сообщение из очереди.").into();
+            let (row, button) = Self::note(words, "keep-queued", t("Отменить"), cx);
+            let back = cx.listener(|this, _, window, cx| this.leave_queued(window, cx));
+            row.child(button.on_click(back))
+        });
         let plan = plan.map(|(at, text)| {
             let words = fill(
                 "Отправится {0}: {1}",
                 &[&ui::when(at, false), &visible(&text)],
             );
             let (row, button) = Self::note(words, "drop-later", t("Отменить"), cx);
-            row.child(button.on_click(cx.listener(|this, _, _, cx| {
-                later(&this.hub, &this.session, Some((0, String::new())), cx).detach();
-            })))
+            row.child(
+                button.on_click(cx.listener(|this, _, _, cx| unplan(&this.hub, &this.session, cx))),
+            )
+        });
+        let rewrite_line = rewriting.as_ref().map(|rewriting| {
+            let words = match rewriting.files {
+                true => t(
+                    "Вы меняете сообщение. После отправки всё, что ниже, исчезнет, файлы вернутся к тому времени.",
+                ),
+                false => t("Вы меняете сообщение. После отправки всё, что ниже, исчезнет."),
+            };
+            h_flex()
+                .w_full()
+                .gap(px(8.))
+                .child(muted(words, cx).flex_1().min_w_0().text_color(p.accent))
+                .child(
+                    quiet("keep-message", cx)
+                        .label(t("Отменить"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.keep_as_it_was(window, cx)
+                        })),
+                )
         });
         let chips = (!self.files.is_empty()).then(|| self.chips(cx));
         let hints = open.then(|| self.suggestions(cx));
-        let cold = self.cold(cx).filter(|_| can_send).map(|tokens| {
-            Checkbox::new("compact-first")
-                .label(fill(
-                    "Сначала сжать разговор, {0} тыс. токенов",
-                    &[&((tokens + 500) / 1000)],
-                ))
-                .checked(!self.whole)
-                .tooltip(t("Claude давно не читал этот разговор и возьмёт за него полную цену. После сжатия он помнит пересказ, без подробностей."))
-                .on_click(cx.listener(|this, on: &bool, _, cx| {
-                    this.whole = !on;
-                    cx.notify();
-                }))
-        });
+        let cold = self
+            .cold(cx)
+            .filter(|_| can_send && rewriting.is_none())
+            .map(|tokens| {
+                let check = Checkbox::new("compact-first")
+                    .label(fill(
+                        "Сначала сжать разговор ({0} тыс. токенов)",
+                        &[&((tokens + 500) / 1000)],
+                    ))
+                    .checked(!self.whole)
+                    .on_click(cx.listener(|this, on: &bool, _, cx| {
+                        this.whole = !on;
+                        cx.notify();
+                    }));
+                v_flex()
+                    .w_full()
+                    .child(check)
+                    .child(muted(t("Дешевле, но подробности агент забудет"), cx).pl(px(24.)))
+            });
 
         let choices = h_flex()
             .flex_1()
@@ -1555,7 +1873,7 @@ impl Render for Composer {
             .child(
                 solid(
                     "send",
-                    if in_turn {
+                    if queues {
                         t("В очередь")
                     } else {
                         t("Отправить")
@@ -1587,6 +1905,8 @@ impl Render for Composer {
             .children(goal)
             .children(switch)
             .children(plan)
+            .children(queued_line)
+            .children(rewrite_line)
             .children(problem.map(|text| ui::problem(text, cx).text_size(ui::SMALL)))
             .children(chips)
             .children(cold)

@@ -86,7 +86,16 @@ fn sheet(meta: &SessionMeta, limits: &[Limit], compact: Option<Button>, cx: &App
                     .value(filled)
                     .accessibility_label(t("Заполнен контекст")),
             )
-            .children(compact)
+            .children(compact.map(|button| {
+                v_flex()
+                    .gap(px(2.))
+                    .items_start()
+                    .child(button)
+                    .child(muted(
+                        t("Останется пересказ, подробности агент забудет"),
+                        cx,
+                    ))
+            }))
             .child(rule());
     }
     for (n, limit) in limits.iter().enumerate() {
@@ -113,9 +122,9 @@ fn sheet(meta: &SessionMeta, limits: &[Limit], compact: Option<Button>, cx: &App
         .map(|turn| turn.seconds)
         .filter(|seconds| *seconds > 0);
     sheet
-        .child(line(t("Вход"), count(usage.input)))
+        .child(line(t("Прочитано токенов"), count(usage.input)))
         .child(line(t("из них из кэша"), count(usage.cached)).text_color(p.muted))
-        .child(line(t("Выход"), count(usage.output)))
+        .child(line(t("Написано токенов"), count(usage.output)))
         .child(rule())
         .child(line(t("Эта сессия"), cost))
         .when(usage.estimated, |this| {
@@ -182,13 +191,16 @@ pub fn chip(session: &str, hub: &Entity<Hub>, cx: &App) -> Option<AnyElement> {
             });
             let compact = compacts.then(|| {
                 let (hub, session) = (hub.clone(), session.clone());
-                plain("compact", t("Сжать разговор"))
-                    .tooltip(t("Агент перескажет разговор себе и продолжит с пересказом"))
-                    .on_click(cx.listener(move |popover, _, window, cx| {
+                plain("compact", t("Сжать разговор")).on_click(cx.listener(
+                    move |popover, _, window, cx| {
                         hub.update(cx, |hub, cx| hub.tell(&session, composer::compact(), cx));
                         popover.dismiss(window, cx);
-                    }))
+                    },
+                ))
             });
+            let key = SharedString::from(format!("usage-wrong-{session}"));
+            let wrong = window.use_keyed_state(key, cx, |_, _| false);
+            let failed = *wrong.read(cx);
             let (hub, session, typed) = (hub.clone(), session.clone(), input.clone());
             let set = plain("set-limit", t("Задать")).on_click(cx.listener(
                 move |popover, _, window, cx| {
@@ -197,9 +209,14 @@ pub fn chip(session: &str, hub: &Entity<Hub>, cx: &App) -> Option<AnyElement> {
                         true => None,
                         false => match text.parse::<f64>() {
                             Ok(limit) if limit > 0. => Some(limit),
-                            _ => return,
+                            _ => {
+                                wrong.update(cx, |wrong, _| *wrong = true);
+                                cx.notify();
+                                return;
+                            }
                         },
                     };
+                    wrong.update(cx, |wrong, _| *wrong = false);
                     hub.update(cx, |hub, cx| hub.tell(&session, Do::Limit(limit), cx));
                     popover.dismiss(window, cx);
                 },
@@ -209,14 +226,16 @@ pub fn chip(session: &str, hub: &Entity<Hub>, cx: &App) -> Option<AnyElement> {
                     h_flex()
                         .w_full()
                         .gap(px(6.))
-                        .child(t("Остановить на $"))
+                        .child(t("Остановить на сумме"))
                         .child(
                             div()
                                 .flex_1()
-                                .child(Input::new(&input).aria_label(t("Остановить на $"))),
+                                .child(Input::new(&input).aria_label(t("Остановить на сумме"))),
                         )
+                        .child("$")
                         .child(set),
                 )
+                .children(failed.then(|| ui::problem(t("Введите сумму больше нуля"), cx)))
                 .into_any_element()
         });
     Some(popover.into_any_element())

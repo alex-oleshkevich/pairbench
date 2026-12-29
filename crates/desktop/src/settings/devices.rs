@@ -1,6 +1,6 @@
 use super::{connect, line, list};
 use crate::hub::{Hub, when_done};
-use crate::ui::{self, ago, muted};
+use crate::ui::{self, ago, muted, since};
 use crate::words::{fill, t};
 use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{Disableable as _, h_flex, v_flex};
@@ -152,7 +152,7 @@ impl Render for Devices {
                         let seen = match ago(key.seen).as_str() {
                             _ if key.own => t("Это устройство").to_owned(),
                             seen if seen == t("сейчас") => t("На связи сейчас").to_owned(),
-                            seen => fill("Было на связи: {0}", &[&seen]),
+                            _ => fill("Было на связи: {0}", &[&since(key.seen)]),
                         };
                         line()
                             .child(
@@ -167,7 +167,7 @@ impl Render for Devices {
                     .collect();
                 Some(list(rows, cx))
             }
-            Some(_) => Some(muted(t("Подключённых устройств нет."), cx)),
+            Some(_) => Some(muted(t("Других устройств нет"), cx)),
             None => keys.error.is_empty().then(|| muted(t("Загружаю"), cx)),
         };
         v_flex()

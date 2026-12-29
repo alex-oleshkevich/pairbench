@@ -1,5 +1,5 @@
 use crate::hub::Hub;
-use crate::ui::{folder_name, plain, solid};
+use crate::ui::{folder_name, muted, plain, solid, visible};
 use crate::words::t;
 use crate::{move_session, side};
 use chrono::{Local, NaiveTime};
@@ -9,10 +9,22 @@ use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::component::v_flex;
 use gpui_kit::*;
+use pairbench::look::{Of, Query};
 use pairbench::wire::{Row, State};
+use serde_json::Value;
 use std::path::PathBuf;
 use std::rc::Rc;
+
+pub fn done_label(row: &Row) -> &'static str {
+    let works = matches!(row.state, State::Running | State::Waiting) || row.commands > 0;
+    match (row.archived, works) {
+        (true, _) => t("Вернуть в работу"),
+        (false, true) => t("Остановить и завершить"),
+        (false, false) => t("Убрать в завершённые"),
+    }
+}
 
 pub fn in_hours(hours: u64) -> String {
     format!("later:{}", debil_core::store::now() + hours * 3600)
@@ -119,7 +131,10 @@ pub fn fill(
     menu = menu
         .item(tell(t("Отметить непрочитанной").into(), Do::Unread(true)))
         .item(
-            PopupMenuItem::new(t("Сделать копию")).on_click(move |_, _, cx| {
+            PopupMenuItem::element(|_, cx| {
+                two_lines(t("Копия разговора"), t("Файлы общие с этой сессией"), cx)
+            })
+            .on_click(move |_, _, cx| {
                 forked.update(cx, |hub, cx| hub.copy_of(&fork_id, Do::Duplicate, cx))
             }),
         );
@@ -167,32 +182,95 @@ pub fn fill(
         );
     }
     let (doomed, doomed_id) = (hub.clone(), row.id.clone());
-    menu.item(tell(
-        if row.archived {
-            t("Вернуть в работу")
-        } else {
-            t("Завершить")
-        }
-        .into(),
-        Do::Done(!row.archived),
-    ))
-    .separator()
-    .item(
-        PopupMenuItem::new(t("Удалить"))
-            .danger()
-            .on_click(move |_, window, cx| {
-                let (hub, id) = (doomed.clone(), doomed_id.clone());
-                window.defer(cx, move |window, cx| delete(hub, id, window, cx));
-            }),
-    )
+    menu.item(tell(done_label(row).into(), Do::Done(!row.archived)))
+        .separator()
+        .item(
+            PopupMenuItem::new(t("Удалить"))
+                .danger()
+                .on_click(move |_, window, cx| {
+                    let (hub, id) = (doomed.clone(), doomed_id.clone());
+                    window.defer(cx, move |window, cx| delete(hub, id, window, cx));
+                }),
+        )
+}
+
+struct Left(Option<(usize, PathBuf)>);
+
+impl Left {
+    fn new(hub: &Entity<Hub>, id: &str, cx: &mut Context<Self>) -> Self {
+        let state = hub.read(cx);
+        let Some(row) = state.rows.get(id).cloned() else {
+            return Self(None);
+        };
+        let meta = state.head(id).map(|head| &head.meta);
+        let own = meta.map(|meta| {
+            let tree = meta.worktree.as_ref().map(|tree| tree.path.clone());
+            tree.unwrap_or_else(|| meta.cwd.clone())
+        });
+        let api = state.api.clone();
+        let info = api.session::<Value>(&row.worker, &row.id, None, Of::Pull);
+        cx.spawn(async move |this, cx| {
+            let dirty = info
+                .await
+                .ok()
+                .and_then(|info| info["dirty"].as_u64())
+                .unwrap_or(0);
+            if dirty == 0 {
+                return;
+            }
+            let path = match own {
+                Some(path) => path,
+                None => {
+                    let trees = api.worker::<Value>(&row.worker, Query::Trees);
+                    let trees = match row.branch {
+                        Some(_) => trees.await.ok(),
+                        None => None,
+                    };
+                    tree_of(trees.unwrap_or_default(), &row.id).unwrap_or(row.project)
+                }
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.0 = Some((dirty as usize, path));
+                cx.notify();
+            });
+        })
+        .detach();
+        Self(None)
+    }
+}
+
+fn tree_of(trees: Value, session: &str) -> Option<PathBuf> {
+    let has = |tree: &&Value| {
+        let sessions = tree["sessions"].as_array();
+        sessions.is_some_and(|all| all.iter().any(|id| id.as_str() == Some(session)))
+    };
+    let tree = trees.as_array()?.iter().find(has)?;
+    tree["path"].as_str().map(PathBuf::from)
+}
+
+impl Render for Left {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div().children(self.0.as_ref().map(|(count, path)| {
+            let path = visible(&path.display().to_string());
+            let words = crate::words::fill(
+                "Не закоммичено файлов: {0}. Они останутся в папке сессии: {1}",
+                &[count, &path],
+            );
+            div()
+                .text_color(crate::theme::palette(cx).warning)
+                .child(words)
+        }))
+    }
 }
 
 pub fn delete(hub: Entity<Hub>, id: String, window: &mut Window, cx: &mut App) {
+    let left = cx.new(|cx| Left::new(&hub, &id, cx));
     window.open_alert_dialog(cx, move |dialog, _, _| {
         let (hub, id) = (hub.clone(), id.clone());
         dialog
             .title(t("Удалить сессию и разговор?"))
             .description(t("Коммиты останутся в ветке."))
+            .child(left.clone())
             .ok_text(t("Удалить"))
             .ok_variant(ButtonVariant::Danger)
             .cancel_text(t("Отмена"))
@@ -202,6 +280,13 @@ pub fn delete(hub: Entity<Hub>, id: String, window: &mut Window, cx: &mut App) {
                 true
             })
     });
+}
+
+pub fn two_lines(label: impl Into<SharedString>, about: impl Into<SharedString>, cx: &App) -> Div {
+    v_flex()
+        .py(px(2.))
+        .child(label.into())
+        .child(muted(about, cx))
 }
 
 pub fn rename(hub: Entity<Hub>, row: &Row, window: &mut Window, cx: &mut App) {

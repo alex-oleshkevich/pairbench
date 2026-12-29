@@ -1258,7 +1258,7 @@ impl Browser {
             cx.notify();
         }));
         let picture = quiet("picture", cx)
-            .label(t("Снимок"))
+            .label(t("Снимок в сообщение"))
             .disabled(none)
             .on_click(cx.listener(|this, _, _, cx| this.send(Act::Picture, cx)));
         h_flex()
@@ -1286,7 +1286,7 @@ impl Browser {
             .child(picture)
             .when_some(here, |this, url| {
                 this.child(
-                    ui::plain("open-here", t("Открыть у себя"))
+                    ui::plain("open-here", t("Открыть на этом устройстве"))
                         .icon(IconName::ExternalLink)
                         .on_click(
                             cx.listener(move |this, _, _, cx| this.open_here(url.clone(), cx)),
@@ -1440,7 +1440,7 @@ impl Browser {
                                 ),
                             )
                             .child(
-                                ui::solid("describe", t("Отдать агенту"))
+                                ui::solid("describe", t("Вставить в сообщение"))
                                     .on_click(cx.listener(|this, _, _, cx| this.describe(cx))),
                             )
                             .child(icon("unpick", IconName::X, t("Отменить"), cx).on_click(
@@ -1717,7 +1717,7 @@ impl Browser {
                     .on_click(cx.listener(|this, _, _, cx| this.send(Act::Record, cx))),
             )
             .child(
-                ui::plain("hand-errors", t("Отдать агенту"))
+                ui::plain("hand-errors", t("Вставить в сообщение"))
                     .disabled(!failed)
                     .on_click(cx.listener(|this, _, _, cx| this.hand_errors(cx))),
             )

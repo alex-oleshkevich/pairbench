@@ -25,9 +25,16 @@
 <script lang="ts">
   import Composer from "./Composer.svelte";
   import Feed from "./Feed.svelte";
+  import { view } from "./view.svelte";
 
   const row = $derived(link.beside ? link.rows.get(link.beside) : undefined);
   const worker = $derived(row && link.workers.get(row.worker));
+
+  const answer = $derived.by(() => {
+    const born = (link.besideCopy.head?.meta.created ?? Infinity) * 1000;
+    const last = link.besideCopy.entries.findLast(({ item }) => item.kind === "assistant" && !item.parent && (item.started ?? 0) >= born);
+    return last?.item.kind === "assistant" ? last.item.text : "";
+  });
 
   let panel = $state<HTMLElement>();
 
@@ -36,6 +43,12 @@
   $effect(() => {
     if (shown) panel?.querySelector("textarea")?.focus();
   });
+
+  function bringBack() {
+    if (!row?.beside) return;
+    view.insert = { session: row.beside, text: answer };
+    view.part = "agent";
+  }
 
   function pressed(event: KeyboardEvent) {
     if (event.key === "Escape" && !event.defaultPrevented) link.openBeside(null);
@@ -47,6 +60,9 @@
   <div class="side-chat" role="tabpanel" tabindex="-1" bind:this={panel} aria-label={t("Боковой чат")} onkeydown={pressed}>
     <div class="bar">
       <span class="grow el" title={t("Боковой чат: основной агент его не видит")}><b>{t("Боковой чат:")}</b> <span class="mu">{t("основной агент его не видит")}</span></span>
+      {#if answer}
+        <button class="btn2" title={t("Добавить последний ответ в поле сообщения основной сессии")} onclick={bringBack}>{t("В основной разговор")}</button>
+      {/if}
     </div>
     {#key row.id}
       <Feed copy={link.besideCopy} session={row.id} />

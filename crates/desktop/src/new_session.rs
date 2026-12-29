@@ -1,9 +1,11 @@
-use crate::composer::effort_name;
+use crate::composer::{effort_name, model_name, modes};
 use crate::hub::{Hub, Told, when_done};
+use crate::session_menu::two_lines;
+use crate::settings::connect::Connect;
 use crate::theme::palette;
 use crate::ui::{self, folder_name, muted, plain, quiet, solid};
 use crate::words::{fill, t};
-use crate::{import, settings};
+use crate::{import, pull, settings};
 use debil_core::event::{Mode, Prompt};
 use debil_core::server::{Ask, NewSession as Order, Place};
 use debil_core::store::Tuning;
@@ -14,23 +16,12 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{Disableable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use pairbench::look::Query;
-use pairbench::wire::{AgentInfo, What, WorkerInfo};
+use pairbench::look::{Of, Query};
+use pairbench::wire::{AgentInfo, Kind, What, WorkerInfo};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
-
-fn modes() -> [(Mode, &'static str); 5] {
-    [
-        (Mode::Ask, t("Только отвечает")),
-        (Mode::Plan, t("Планирует")),
-        (Mode::Code, t("Правит сам")),
-        (Mode::Smart, t("Работает сам")),
-        (Mode::Bypass, t("Полный доступ")),
-    ]
-}
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -80,13 +71,6 @@ struct Folder {
     git: bool,
 }
 
-#[derive(Deserialize)]
-struct Offer {
-    code: String,
-    url: String,
-    until: u64,
-}
-
 pub struct NewSession {
     hub: Entity<Hub>,
     input: Entity<TextareaState>,
@@ -104,11 +88,9 @@ pub struct NewSession {
     error: Option<String>,
     busy: bool,
     adding: Option<(String, Vec<PathBuf>)>,
-    offer: Option<Result<Offer, String>>,
-    asking: bool,
-    copied: bool,
+    connect: Option<Entity<Connect>>,
+    from: Option<String>,
     _seen: [Subscription; 2],
-    _tick: Option<Task<()>>,
 }
 
 impl NewSession {
@@ -159,11 +141,9 @@ impl NewSession {
             error: None,
             busy: false,
             adding: None,
-            offer: None,
-            asking: false,
-            copied: false,
+            connect: None,
+            from: None,
             _seen,
-            _tick: None,
         };
         this.listed(cx);
         this
@@ -184,29 +164,11 @@ impl NewSession {
                 self.adding = None;
             }
         }
-        if hub.online && hub.workers.is_empty() && self.offer.is_none() && !self.asking {
-            self.get_offer(cx);
+        if hub.online && hub.workers.is_empty() && self.connect.is_none() {
+            let own = self.hub.clone();
+            self.connect = Some(cx.new(|cx| Connect::new(own, Kind::Worker, cx)));
         }
         cx.notify();
-    }
-
-    fn get_offer(&mut self, cx: &mut Context<Self>) {
-        self.asking = true;
-        self.copied = false;
-        let api = self.hub.read(cx).api.clone();
-        let answer = api.host(json!({ "offer": "worker" }));
-        when_done(answer, cx, |this, offer: anyhow::Result<Offer>, _| {
-            this.asking = false;
-            this.offer = Some(offer.map_err(|error| error.to_string()));
-        });
-        self._tick = Some(cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(Duration::from_secs(1)).await;
-                if this.update(cx, |_, cx| cx.notify()).is_err() {
-                    return;
-                }
-            }
-        }));
     }
 
     fn worker(&self, cx: &App) -> Option<WorkerInfo> {
@@ -261,8 +223,21 @@ impl NewSession {
             return;
         }
         self.git = Some((worker.name.clone(), dir.clone(), true));
+        self.from = None;
         let api = &self.hub.read(cx).api;
+        let query = Query::Pulls {
+            project: dir.clone(),
+            what: Of::Pull,
+        };
+        let info = api.worker::<pull::Info>(&worker.name, query);
+        let (name, own) = (worker.name.clone(), dir.clone());
         let work = api.worker::<Folder>(&worker.name, Query::Folders(dir.clone()));
+        when_done(info, cx, move |this, info, _| {
+            let asked = this.git.as_ref();
+            if asked.is_some_and(|asked| asked.0 == name && asked.1 == own) {
+                this.from = info.ok().and_then(|info| info.branch);
+            }
+        });
         let name = worker.name.clone();
         when_done(work, cx, move |this, folder, _| {
             let asked = this.git.as_mut();
@@ -473,10 +448,18 @@ impl NewSession {
     ) -> impl IntoElement + use<> {
         let models = self.hub.read(cx).offered(worker, agent).to_vec();
         let (chosen, effort) = self.chosen(worker, agent, cx);
-        let model = models.iter().find(|m| Some(&m.id) == chosen.as_ref());
-        let spoken = model.map_or(t("Как у агента"), |m| m.name.as_str());
-        let spoken = fill("Модель: {0}", &[&spoken]);
-        let label = model.map_or_else(|| t("Модель").to_owned(), |m| m.name.clone());
+        let usual = models.iter().any(|m| m.id == "default");
+        let own = models.iter().find(|m| Some(&m.id) == chosen.as_ref());
+        let model = own.or_else(|| {
+            let default = models.iter().find(|m| m.id == "default");
+            default.filter(|_| chosen.is_none())
+        });
+        let shown = model.map(|m| m.id.clone());
+        let label = model.map_or_else(
+            || chosen.clone().unwrap_or_else(|| t("Как у агента").into()),
+            model_name,
+        );
+        let spoken = fill("Модель: {0}", &[&label]);
         let efforts = model.map(|m| m.efforts.clone()).unwrap_or_default();
         let (this, agent) = (cx.weak_entity(), agent.to_owned());
         let (hub, worker) = (self.hub.clone(), worker.to_owned());
@@ -486,36 +469,45 @@ impl NewSession {
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, cx| {
                 let loading = hub.update(cx, |hub, cx| hub.reopen_offered(&worker, &agent, cx));
-                let names = models.iter().map(|m| (Some(m.id.clone()), m.name.clone()));
-                let names = std::iter::once((None, t("Как у агента").to_owned())).chain(names);
-                let menu = menu.max_h(px(420.)).scrollable(true);
-                let mut menu = names.fold(menu, |menu, (id, name)| {
+                let mut menu = menu.max_h(px(420.)).scrollable(true);
+                if !efforts.is_empty() {
+                    menu = menu.label(t("Рассуждения"));
+                    let all = efforts.iter().map(|e| Some(e.clone()));
+                    for value in std::iter::once(None).chain(all) {
+                        let (this, agent, model) = (this.clone(), agent.clone(), chosen.clone());
+                        let name = value.as_deref().map_or(t("как обычно"), effort_name);
+                        let item = PopupMenuItem::new(name.to_owned()).checked(value == effort);
+                        menu = menu.item(item.on_click(move |_, _, cx| {
+                            Self::set(&this, cx, |this, _| {
+                                this.choose(&agent, model.clone(), value.clone())
+                            })
+                        }));
+                    }
+                    menu = menu.separator();
+                }
+                let pick = |id: Option<String>, item: PopupMenuItem| {
                     let (this, agent, effort) = (this.clone(), agent.clone(), effort.clone());
-                    let item = PopupMenuItem::new(name).checked(id == chosen);
-                    menu.item(item.on_click(move |_, _, cx| {
+                    let item = item.checked(id == shown);
+                    item.on_click(move |_, _, cx| {
                         Self::set(&this, cx, |this, _| {
                             this.choose(&agent, id.clone(), effort.clone())
                         })
-                    }))
-                });
+                    })
+                };
+                if !usual {
+                    menu = menu.item(pick(None, PopupMenuItem::new(t("Как у агента"))));
+                }
+                for m in &models {
+                    let (name, about) = (model_name(m), m.description.clone());
+                    let item = PopupMenuItem::element(move |_, cx| {
+                        two_lines(name.clone(), about.clone(), cx)
+                    });
+                    menu = menu.item(pick(Some(m.id.clone()), item));
+                }
                 if loading {
                     menu = menu.item(PopupMenuItem::new(t("Загружаю…")).disabled(true));
                 }
-                if efforts.is_empty() {
-                    return menu;
-                }
-                menu = menu.separator().label(t("Рассуждения"));
-                let all = efforts.iter().map(|e| Some(e.clone()));
-                std::iter::once(None).chain(all).fold(menu, |menu, value| {
-                    let (this, agent, model) = (this.clone(), agent.clone(), chosen.clone());
-                    let name = value.as_deref().map_or(t("как обычно"), effort_name);
-                    let item = PopupMenuItem::new(name.to_owned()).checked(value == effort);
-                    menu.item(item.on_click(move |_, _, cx| {
-                        Self::set(&this, cx, |this, _| {
-                            this.choose(&agent, model.clone(), value.clone())
-                        })
-                    }))
-                })
+                menu
             })
     }
 
@@ -594,26 +586,29 @@ impl NewSession {
         let (this, mode) = (cx.weak_entity(), self.mode);
         let name = modes()
             .iter()
-            .find(|(m, _)| *m == mode)
-            .map_or("", |(_, name)| *name);
+            .find(|(m, ..)| *m == mode)
+            .map_or("", |m| m.1);
         let modes = quiet("mode", cx)
             .label(name)
             .accessibility_label(fill("Режим: {0}", &[&name]))
             .when(mode == Mode::Bypass, |button| button.text_color(p.danger))
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
-                modes().into_iter().fold(menu, |menu, (value, name)| {
-                    let this = this.clone();
-                    let item = PopupMenuItem::new(name).checked(value == mode);
-                    let item = if value == Mode::Bypass {
-                        item.danger()
-                    } else {
-                        item
-                    };
-                    menu.item(item.on_click(move |_, _, cx| {
-                        Self::set(&this, cx, |this, _| this.mode = value)
-                    }))
-                })
+                modes()
+                    .into_iter()
+                    .fold(menu, |menu, (value, name, about)| {
+                        let this = this.clone();
+                        let item = PopupMenuItem::element(move |_, cx| two_lines(name, about, cx));
+                        let item = item.checked(value == mode);
+                        let item = if value == Mode::Bypass {
+                            item.danger()
+                        } else {
+                            item
+                        };
+                        menu.item(item.on_click(move |_, _, cx| {
+                            Self::set(&this, cx, |this, _| this.mode = value)
+                        }))
+                    })
             });
         let start = solid(
             "start",
@@ -625,6 +620,23 @@ impl NewSession {
         )
         .disabled(!ready)
         .on_click(cx.listener(|this, _, _, cx| this.start(cx)));
+        let project = self.dir(worker).is_some();
+        let from = self.from.as_ref().filter(|_| git && self.worktree);
+        let start = match project {
+            true => start,
+            false => {
+                let (hub, name) = (self.hub.clone(), worker.name.clone());
+                let had = worker.projects.clone();
+                let this = cx.weak_entity();
+                solid("add-project", t("Добавить проект"))
+                    .disabled(!worker.online)
+                    .on_click(move |_, window, cx| {
+                        let waited = (name.clone(), had.clone());
+                        Self::set(&this, cx, |this, _| this.adding = Some(waited));
+                        settings::add_project::open(name.clone(), hub.clone(), window, cx);
+                    })
+            }
+        };
         let choices = h_flex()
             .flex_1()
             .min_w_0()
@@ -632,10 +644,10 @@ impl NewSession {
             .gap(px(2.))
             .child(self.project_menu(worker, cx))
             .children(place)
-            .child(agents)
-            .children(model)
-            .children((!own_modes).then_some(modes))
-            .child(
+            .children(project.then_some(agents))
+            .children(model.filter(|_| project))
+            .children((project && !own_modes).then_some(modes))
+            .children(project.then(|| {
                 Checkbox::new("worktree")
                     .label(t("Отдельный worktree"))
                     .checked(self.worktree && git)
@@ -646,8 +658,9 @@ impl NewSession {
                         draft.local = !*on;
                         draft.write();
                         cx.notify();
-                    })),
-            )
+                    }))
+            }))
+            .children(from.map(|branch| muted(fill("от {0}", &[branch]), cx)))
             .children((!git).then(|| muted(t("Папка не git-репозиторий"), cx)));
         h_flex()
             .w_full()
@@ -659,79 +672,10 @@ impl NewSession {
     }
 
     fn first_worker(&self, cx: &mut Context<Self>) -> Div {
-        let p = palette(cx);
-        let now = debil_core::store::now();
-        let offer = self.offer.as_ref().and_then(|offer| offer.as_ref().ok());
-        let offer = offer.filter(|offer| offer.until > now);
-        let page = column()
+        column()
             .child(ui::heading(t("Подключите первый воркер")))
-            .child(muted(
-                t("Воркер запускает агентов на вашей машине. Выполните на ней эту команду:"),
-                cx,
-            ));
-        let page = match offer {
-            Some(offer) => {
-                let url = offer.url.replacen("http", "ws", 1);
-                let command = format!("pairbench worker --host {url} --code {}", offer.code);
-                let left = offer.until - now;
-                let time = format!("{}:{:02}", left / 60, left % 60);
-                let copied = if self.copied {
-                    t("Скопировано")
-                } else {
-                    ""
-                };
-                page.child(
-                    div()
-                        .w_full()
-                        .px(px(14.))
-                        .py(px(12.))
-                        .rounded(px(7.))
-                        .bg(p.bg)
-                        .font_family("JetBrains Mono")
-                        .child(command.clone()),
-                )
-                .child(
-                    h_flex()
-                        .gap(px(8.))
-                        .flex_wrap()
-                        .child(solid("copy", t("Скопировать")).on_click(cx.listener(
-                            move |this, _, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(command.clone()));
-                                this.copied = true;
-                                cx.notify();
-                            },
-                        )))
-                        .child(muted(
-                            format!(
-                                "{} {copied}",
-                                fill("Код одноразовый, действует ещё {0}.", &[&time])
-                            ),
-                            cx,
-                        )),
-                )
-            }
-            None if self.asking => page.child(muted(t("Получаю код"), cx)),
-            None => page.child(
-                h_flex()
-                    .gap(px(8.))
-                    .flex_wrap()
-                    .child(
-                        solid("offer", t("Получить новый код")).on_click(cx.listener(
-                            |this, _, _, cx| {
-                                this.get_offer(cx);
-                                cx.notify();
-                            },
-                        )),
-                    )
-                    .when(matches!(self.offer, Some(Ok(_))), |this| {
-                        this.child(muted(t("Старый код истёк."), cx))
-                    }),
-            ),
-        };
-        match &self.offer {
-            Some(Err(error)) => page.child(ui::problem(error.clone(), cx)),
-            _ => page,
-        }
+            .child(muted(t("Воркер запускает агентов на вашей машине."), cx))
+            .children(self.connect.clone())
     }
 }
 

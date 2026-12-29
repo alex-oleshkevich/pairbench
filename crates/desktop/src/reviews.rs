@@ -692,7 +692,7 @@ impl Reviews {
                 .gap(px(4.))
                 .group("code")
                 .child(head)
-                .child(ui::markdown(("remark", n), &remark.text)),
+                .child(ui::comment(("remark", n), &remark.text)),
         );
         let Some(thread) = remark.thread.clone() else {
             return card;
@@ -736,7 +736,7 @@ impl Reviews {
                         )
                         .when(resolvable, |this| {
                             this.child(
-                                plain(("resolve", n), t("Решено"))
+                                plain(("resolve", n), t("Отметить решённым"))
                                     .disabled(self.replying)
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.reply(done.clone(), true, window, cx)
@@ -751,8 +751,9 @@ impl Reviews {
 
     fn about(&mut self, pull: &Pull, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = palette(cx);
+        let undecided = matches!(pull.state, State::Open | State::Draft);
         let review = match pull.review.as_str() {
-            "" => String::new(),
+            review if review.is_empty() || !undecided => String::new(),
             review => format!(", {}", review_words(review)),
         };
         let state = format!(

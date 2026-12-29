@@ -376,7 +376,12 @@ impl Docs {
 
     fn page(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(path) = &self.path else {
-            return blank(t("Выберите документ слева."), cx).into_any_element();
+            let listed = self.paths.as_ref().is_some_and(|paths| !paths.is_empty());
+            let words = match listed {
+                true => t("Выберите документ слева."),
+                false => "",
+            };
+            return blank(words, cx).into_any_element();
         };
         let online = screen::online(&self.hub, &self.worker, cx);
         let bar = ui::bar(cx)

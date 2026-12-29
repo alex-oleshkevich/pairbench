@@ -260,6 +260,8 @@
   "Воркеров пока нет.": "No workers yet.",
   "Страница от агента": "Page from the agent",
   "Открыть на весь экран": "Open full screen",
+  "В основной разговор": "To the main conversation",
+  "Добавить последний ответ в поле сообщения основной сессии": "Add the last reply to the message box of the main session",
   "Боковой чат не открылся.": "The side chat did not open.",
   "Боковой чат": "Side chat",
   "Боковой чат: основной агент его не видит": "Side chat: the main agent does not see it",
