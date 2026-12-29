@@ -357,7 +357,7 @@ private fun Review(state: State, row: Row, found: Reviewed) {
                 if (one.fix.isNotEmpty()) Muted(plain(one.fix), style = MaterialTheme.typography.bodyMedium)
             }
         }
-        if (found.complete) Secondary(stringResource(R.string.fix)) {
+        if (found.complete && found.list.isNotEmpty()) Secondary(stringResource(R.string.fix)) {
             val lines = found.list.map { "- ${it.place}: ${it.title}" + if (it.fix.isEmpty()) "" else "\n  ${it.fix}" }
             state.tell(row.id, plain((listOf(ask) + lines).joinToString("\n")))
         }
@@ -737,7 +737,7 @@ fun Markdown(text: String, open: (String, Int?) -> Unit, modifier: Modifier = Mo
                     val context = LocalContext.current
                     val button = @Composable { Tap(Glyph.Copy, stringResource(R.string.copy)) { context.copy(block.text) } }
                     if (block.language.isEmpty()) Row {
-                        Code(block.text, Modifier.weight(1f))
+                        Box(Modifier.weight(1f)) { Code(block.text) }
                         button()
                     } else {
                         Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {

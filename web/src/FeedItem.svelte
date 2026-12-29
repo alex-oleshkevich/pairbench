@@ -106,7 +106,7 @@
         </li>
       {/each}
     </ul>
-    {#if found.complete}<div><button class="btn2" onclick={() => fix(found.list)}>{t("Починить")}</button></div>{/if}
+    {#if found.complete && found.list.length}<div><button class="btn2" onclick={() => fix(found.list)}>{t("Починить")}</button></div>{/if}
     {#if found.after.trim()}<Markdown text={found.after} />{/if}
   </div>
 {:else if item.kind === "assistant"}
@@ -167,7 +167,7 @@
     <div class="text">{item.text.slice(RECAP.length).trim()}</div>
   </details>
 {:else}
-  <p class="item sm {item.level}">{spent ? t("Остановлено: сессия достигла предела {0}", money(Number(spent[1]))) : said(item.text)}</p>
+  <p class="item sm {item.level}">{spent ? t("Остановлено: сессия дошла до предела {0}", money(Number(spent[1]))) : said(item.text)}</p>
 {/if}
 
 <style>

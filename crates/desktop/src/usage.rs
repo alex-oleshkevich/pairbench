@@ -209,7 +209,7 @@ pub fn chip(session: &str, hub: &Entity<Hub>, cx: &App) -> Option<AnyElement> {
                         let limit = match text.is_empty() {
                             true => None,
                             false => match text.parse::<f64>() {
-                                Ok(limit) if limit >= 0.01 => Some(limit),
+                                Ok(limit) if limit >= 0.01 => Some((limit * 100.).round() / 100.),
                                 _ => {
                                     wrong.update(cx, |wrong, _| *wrong = true);
                                     cx.notify();

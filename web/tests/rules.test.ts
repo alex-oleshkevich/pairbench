@@ -88,6 +88,7 @@ test("a call that was not let run shows what the person said, not the words of t
   assert.equal(stopped(tool("failed", cut)), true);
   assert.equal(refusal(cut), true);
   assert.equal(reply(tool("declined", "The user declined this and said: add a third step")), "add a third step");
+  assert.equal(reply(tool("declined", "The user wants changes to the plan: shorter")), "shorter");
   assert.equal(reply(tool("declined", "The user declined this. Ask before trying another way.")), null);
 });
 
@@ -103,5 +104,6 @@ test("a review is a list, or stays text when a line is no finding", () => {
   assert.deepEqual([whole.list, whole.complete], [[{ place: "a.py:3", level: "high", title: "t", fix: "" }], true]);
   assert.equal(review(`\`\`\`findings\n${line}\n{"pla`)!.complete, false);
   assert.equal(review(`\`\`\`findings\n${line}\nno\n\`\`\``), null);
-  assert.equal(review("\`\`\`findings\n\`\`\`"), null);
+  assert.deepEqual(review("\`\`\`findings\n\`\`\`")!.list, []);
+  assert.deepEqual(review('\`\`\`findings\n{"pla')!.list, []);
 });

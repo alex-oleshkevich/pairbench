@@ -196,12 +196,10 @@ impl Vault {
             .with_context(|| format!("There is no secret {name} for this project."))
     }
 
-    pub fn value(&mut self, name: &str, session: &str, project: &Path) -> Result<String> {
+    pub fn value(&self, name: &str, project: &Path) -> Result<String> {
         let secret = self.secret(name, project)?;
         ensure!(secret.give, "{name} is not given to agents.");
-        let value = secret.value.clone();
-        self.used(name, session, "agent");
-        Ok(value)
+        Ok(secret.value.clone())
     }
 
     fn filled(&mut self, text: &str, session: &str, by: &str) -> Result<String> {
@@ -680,9 +678,9 @@ mod tests {
                 .plan(&to(hub(), "/api.hub.test/"), Path::new("/other"))
                 .is_err()
         );
-        assert!(vault.value("HUB", "s", work).is_err());
-        assert_eq!(vault.value("DB", "s", work).unwrap(), "s3cret");
-        assert!(vault.value("DB", "s", Path::new("/other")).is_err());
+        assert!(vault.value("HUB", work).is_err());
+        assert_eq!(vault.value("DB", work).unwrap(), "s3cret");
+        assert!(vault.value("DB", Path::new("/other")).is_err());
         vault.used("HUB", "s", "api.hub.test");
         vault.used("DB", "s", "agent");
         let used: Vec<_> = vault.uses.iter().map(|used| used.secret.as_str()).collect();

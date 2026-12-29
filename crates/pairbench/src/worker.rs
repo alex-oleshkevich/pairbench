@@ -4,7 +4,7 @@ use crate::look::{self, Mention, Query};
 use crate::screen::Screens;
 use crate::terminal::{Term, Terminals};
 use crate::tidy::{self, Compact, Tidy, User};
-use crate::tools::Tools;
+use crate::tools::{self, Tools};
 use crate::tunnel::{Pipe, Pipes, pump};
 use crate::watch::{Watch, submit};
 use crate::wire::{
@@ -652,11 +652,11 @@ pub async fn run(config: Config, stop: impl Future<Output = ()>) -> Result<()> {
     let mut runtime = Runtime::new();
     runtime.browser = Some(browser.clone());
     runtime.android = Some(android.clone());
-    let tools = Arc::new(Tools::default());
+    let tools = Arc::new(Tools::open(config.data.join("given.json")));
     let own = tools.clone();
     runtime.given = Some(Arc::new(move |meta| own.servers(meta)));
     let own = tools.clone();
-    runtime.hide = Some(Arc::new(move |event| own.hide(event)));
+    runtime.hide = Some(Arc::new(move |session, events| own.hide(session, events)));
     let runtime = Arc::new(runtime);
     let store = Arc::new(Store::open(config.data.clone())?);
     let rules = Arc::new(RuleStore::load(config.data.join("rules.json")));
@@ -906,7 +906,10 @@ pub async fn run(config: Config, stop: impl Future<Output = ()>) -> Result<()> {
                     what: Term::Act(act),
                 } => desk.screens.hear(viewer, act, desk.terminals.out()),
                 ToWorker::Pipe { number, what } => desk.clone().pipe(number, what),
-                ToWorker::Catalog(catalog) => desk.tools.learn(catalog),
+                ToWorker::Catalog(catalog) => {
+                    desk.tools.learn(catalog);
+                    tools::recall(&desk);
+                }
                 ToWorker::Fetched { number, what } => desk.tools.fetched(number, what),
                 ToWorker::Revealed { number, value } => desk.tools.revealed(number, value),
                 ToWorker::Terminal { viewer, what } => {

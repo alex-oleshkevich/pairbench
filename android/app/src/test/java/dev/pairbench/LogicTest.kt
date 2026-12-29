@@ -386,11 +386,13 @@ class SaidTest {
         assertEquals(listOf(Finding("a.py:3", "high", "divides by zero", "check")), got.list)
         assertEquals("\nDone.", got.after)
         assertNull(reviewed("```findings\nnot json\n```"))
+        assertEquals(emptyList<Finding>(), reviewed("```findings\n{\"pla")!!.list)
     }
 
     @Test fun `a declined call keeps the answer of the person`() {
         val tool = Item(id = "t", kind = "tool", status = "declined", output = "The user declined this and said: add a test")
         assertEquals("add a test", reply(tool))
+        assertEquals("shorter", reply(tool.copy(output = "The user wants changes to the plan: shorter")))
         assertTrue(refusal(tool.output!!))
         assertTrue(stopped(tool.copy(status = "failed", output = "The user doesn't want to proceed with this tool use.")))
     }

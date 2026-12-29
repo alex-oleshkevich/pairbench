@@ -808,7 +808,7 @@
     <string name="dirty_checking">Проверяю незакоммиченные файлы…</string>
     <string name="dirty_unknown">Не удалось узнать, есть ли незакоммиченные файлы. Они остались бы в папке сессии.</string>
     <string name="got_recap">Агент получил пересказ основной сессии</string>
-    <string name="spent_limit">Остановлено: сессия достигла предела %1$s</string>
+    <string name="spent_limit">Остановлено: сессия дошла до предела %1$s</string>
     <string name="fix_review">Исправь замечания ревью:</string>
     <string name="level_high">серьёзно</string>
     <string name="level_medium">средне</string>
