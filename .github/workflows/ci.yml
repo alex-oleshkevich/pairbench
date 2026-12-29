@@ -15,8 +15,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The oldest Ubuntu there is: a program does not start on a glibc older than the one it was built on.
-          - os: ubuntu-24.04
+          # A program needs at least the glibc it was built on, and the one of Debian 12 is older than that of 24.04.
+          - os: ubuntu-22.04
             target: x86_64-linux
           - os: macos-latest
             target: arm64-macos
