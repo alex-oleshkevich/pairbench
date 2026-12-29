@@ -460,7 +460,6 @@ impl NewSession {
             model_name,
         );
         let spoken = fill("Модель: {0}", &[&label]);
-        let efforts = model.map(|m| m.efforts.clone()).unwrap_or_default();
         let (this, agent) = (cx.weak_entity(), agent.to_owned());
         let (hub, worker) = (self.hub.clone(), worker.to_owned());
         quiet("model", cx)
@@ -470,23 +469,9 @@ impl NewSession {
             .dropdown_menu(move |menu, _, cx| {
                 let loading = hub.update(cx, |hub, cx| hub.reopen_offered(&worker, &agent, cx));
                 let mut menu = menu.max_h(px(420.)).scrollable(true);
-                if !efforts.is_empty() {
-                    menu = menu.label(t("Рассуждения"));
-                    let all = efforts.iter().map(|e| Some(e.clone()));
-                    for value in std::iter::once(None).chain(all) {
-                        let (this, agent, model) = (this.clone(), agent.clone(), chosen.clone());
-                        let name = value.as_deref().map_or(t("как обычно"), effort_name);
-                        let item = PopupMenuItem::new(name.to_owned()).checked(value == effort);
-                        menu = menu.item(item.on_click(move |_, _, cx| {
-                            Self::set(&this, cx, |this, _| {
-                                this.choose(&agent, model.clone(), value.clone())
-                            })
-                        }));
-                    }
-                    menu = menu.separator();
-                }
-                let pick = |id: Option<String>, item: PopupMenuItem| {
-                    let (this, agent, effort) = (this.clone(), agent.clone(), effort.clone());
+                let pick = |id: Option<String>, efforts: &[String], item: PopupMenuItem| {
+                    let kept = effort.clone().filter(|effort| efforts.contains(effort));
+                    let (this, agent, effort) = (this.clone(), agent.clone(), kept);
                     let item = item.checked(id == shown);
                     item.on_click(move |_, _, cx| {
                         Self::set(&this, cx, |this, _| {
@@ -495,20 +480,56 @@ impl NewSession {
                     })
                 };
                 if !usual {
-                    menu = menu.item(pick(None, PopupMenuItem::new(t("Как у агента"))));
+                    menu = menu.item(pick(None, &[], PopupMenuItem::new(t("Как у агента"))));
                 }
                 for m in &models {
                     let (name, about) = (model_name(m), m.description.clone());
-                    let item = PopupMenuItem::element(move |_, cx| {
-                        two_lines(name.clone(), about.clone(), cx)
-                    });
-                    menu = menu.item(pick(Some(m.id.clone()), item));
+                    let item = two_lines(name, about);
+                    menu = menu.item(pick(Some(m.id.clone()), &m.efforts, item));
                 }
                 if loading {
                     menu = menu.item(PopupMenuItem::new(t("Загружаю…")).disabled(true));
                 }
                 menu
             })
+    }
+
+    fn effort_menu(
+        &self,
+        worker: &str,
+        agent: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
+        let (chosen, effort) = self.chosen(worker, agent, cx);
+        let offered = self.hub.read(cx).offered(worker, agent);
+        let own = offered.iter().find(|m| Some(&m.id) == chosen.as_ref())?;
+        let efforts = own.efforts.clone();
+        if efforts.is_empty() {
+            return None;
+        }
+        let name = effort.as_deref().map(|e| effort_name(e).to_owned());
+        let usual = t("как обычно").to_owned();
+        let spoken = fill("Рассуждения: {0}", &[name.as_ref().unwrap_or(&usual)]);
+        let label = name.unwrap_or_else(|| t("Рассуждения").to_owned());
+        let (this, agent) = (cx.weak_entity(), agent.to_owned());
+        let button = quiet("effort", cx)
+            .accessibility_label(spoken)
+            .label(label)
+            .dropdown_caret(true)
+            .dropdown_menu(move |menu, _, _| {
+                let all = efforts.iter().map(|e| Some(e.clone()));
+                std::iter::once(None).chain(all).fold(menu, |menu, value| {
+                    let (this, agent, model) = (this.clone(), agent.clone(), chosen.clone());
+                    let name = value.as_deref().map_or(t("как обычно"), effort_name);
+                    let item = PopupMenuItem::new(name.to_owned()).checked(value == effort);
+                    menu.item(item.on_click(move |_, _, cx| {
+                        Self::set(&this, cx, |this, _| {
+                            this.choose(&agent, model.clone(), value.clone())
+                        })
+                    }))
+                })
+            });
+        Some(button)
     }
 
     fn tools(&self, worker: &WorkerInfo, ready: bool, cx: &mut Context<Self>) -> Div {
@@ -549,6 +570,9 @@ impl NewSession {
         let model = agent
             .as_ref()
             .map(|(id, _)| self.model_menu(&worker.name, id, cx));
+        let effort = agent
+            .as_ref()
+            .and_then(|(id, _)| self.effort_menu(&worker.name, id, cx));
         let git = self
             .dir(worker)
             .is_none_or(|dir| self.is_git(&worker.name, &dir));
@@ -598,7 +622,7 @@ impl NewSession {
                     .into_iter()
                     .fold(menu, |menu, (value, name, about)| {
                         let this = this.clone();
-                        let item = PopupMenuItem::element(move |_, cx| two_lines(name, about, cx));
+                        let item = two_lines(name, about);
                         let item = item.checked(value == mode);
                         let item = if value == Mode::Bypass {
                             item.danger()
@@ -646,6 +670,7 @@ impl NewSession {
             .children(place)
             .children(project.then_some(agents))
             .children(model.filter(|_| project))
+            .children(effort.filter(|_| project))
             .children((project && !own_modes).then_some(modes))
             .children(project.then(|| {
                 Checkbox::new("worktree")

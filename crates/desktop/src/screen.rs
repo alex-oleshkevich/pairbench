@@ -7,6 +7,7 @@ use debil_core::event::{Mode, Prompt};
 use debil_core::server::{Ask, NewSession, Place};
 use debil_core::store::Tuning;
 use gpui_kit::assets::IconName;
+use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -113,6 +114,7 @@ pub fn start<V: 'static>(
 pub fn confirm(
     title: String,
     ok: &'static str,
+    danger: bool,
     window: &mut Window,
     cx: &mut App,
     run: impl Fn(&mut Window, &mut App) + 'static,
@@ -123,6 +125,7 @@ pub fn confirm(
         dialog
             .title(title.clone())
             .ok_text(ok)
+            .when(danger, |dialog| dialog.ok_variant(ButtonVariant::Danger))
             .cancel_text(t("Отмена"))
             .show_cancel(true)
             .on_ok(move |_, window, cx| {

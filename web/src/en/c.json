@@ -444,6 +444,8 @@
   "Отклонить и ответить": "Deny and reply",
   "Дальше режим «Правит сам»": "Then the mode is “Edits files”",
   "Не закоммичено файлов: {0}. Они останутся в папке сессии: {1}": "Uncommitted files: {0}. They stay in the session's folder: {1}",
+  "Проверяю незакоммиченные файлы…": "Checking for uncommitted files…",
+  "Не удалось проверить незакоммиченные файлы. Если они есть, то останутся в папке сессии.": "Could not check for uncommitted files. If there are any, they stay in the session's folder.",
   "Версия {0}": "Version {0}",
   "Других устройств нет": "No other devices",
   "Отправить сразу, не дожидаясь конца хода": "Send now, without waiting for the turn to end",

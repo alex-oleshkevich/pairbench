@@ -39,7 +39,13 @@ struct AddProject {
 pub fn open(worker: String, hub: Entity<Hub>, window: &mut Window, cx: &mut App) {
     let view = cx.new(|cx| AddProject::new(worker, hub, window, cx));
     let id = super::dialog(t("Добавить проект"), 520., view.clone(), window, cx);
-    view.update(cx, |view, _| view.dialog = Some(id));
+    view.update(cx, |view, cx| {
+        view.dialog = Some(id);
+        view.path.update(cx, |path, cx| {
+            path.focus(window, cx);
+            path.select_all(window, cx);
+        });
+    });
 }
 
 impl AddProject {
@@ -118,8 +124,12 @@ impl AddProject {
                     Ok(found) => {
                         if this.path.read(cx).value() == sent {
                             let dir = found.dir.display().to_string();
-                            this.path
-                                .update(cx, |input, cx| input.set_value(dir, window, cx));
+                            this.path.update(cx, |input, cx| {
+                                input.set_value(dir, window, cx);
+                                if sent == "~" {
+                                    input.select_all(window, cx);
+                                }
+                            });
                         }
                         this.here = Some(found);
                     }

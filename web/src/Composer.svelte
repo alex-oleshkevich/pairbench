@@ -613,7 +613,7 @@
           {#if models.length}
             <div class="line"></div>
             {#each models as m (m.id)}
-              <button class={["mi two", { on: m.id === model?.id }]} onclick={() => { if (meta.switch) choose(next, m.id, effort && m.efforts.includes(effort) ? effort : null); else tune(m.id, meta.tuning); close(); }}>
+              <button class={["mi two", { on: m.id === model?.id }]} onclick={() => { if (meta.switch) choose(next, m.id, effort && m.efforts.includes(effort) ? effort : null); else tune(m.id, { effort: effort && m.efforts.includes(effort) ? effort : null, fast: meta.tuning.fast && !!m.fast }); close(); }}>
                 <span>{modelName(m)}</span><span class="mu sm">{m.description}</span>
               </button>
             {/each}
