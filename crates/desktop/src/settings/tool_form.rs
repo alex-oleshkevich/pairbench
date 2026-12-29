@@ -1,13 +1,14 @@
 use super::field;
-use super::secret_form::project_boxes;
+use super::secret_form::{boxes, project_boxes};
 use super::secrets::Vault;
 use crate::hub::Hub;
-use crate::ui::{self, choice, icon, quiet};
+use crate::ui::{self, choice, icon, muted, quiet};
 use crate::words::{fill, t};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::dialog::DialogId;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::radio::Radio;
 use gpui_kit::component::{Disableable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -20,18 +21,20 @@ use std::rc::Rc;
 pub(super) fn show(
     kind: &'static str,
     old: Option<String>,
+    project: Option<PathBuf>,
     vault: Rc<Vault>,
     hub: Entity<Hub>,
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<ToolForm> {
     let title = match (&old, kind) {
+        (None, _) if project.is_some() => t("Добавить сервер"),
         (None, _) => t("Добавить"),
         (Some(_), "tool") => t("Изменить сервер"),
         _ => t("Изменить скилл"),
     };
     let fresh = old.is_none();
-    let form = cx.new(|cx| ToolForm::new(kind, old, vault, hub, window, cx));
+    let form = cx.new(|cx| ToolForm::new(kind, old, project, vault, hub, window, cx));
     let id = super::dialog(title, 560., form.clone(), window, cx);
     form.update(cx, |form, cx| {
         form.dialog = Some(id);
@@ -60,6 +63,9 @@ pub(super) struct ToolForm {
     about: Entity<InputState>,
     text: Entity<TextareaState>,
     projects: Vec<PathBuf>,
+    /// Of a server. A skill without projects is in all of them.
+    only: bool,
+    for_project: bool,
     wrong: String,
     busy: bool,
     dialog: Option<DialogId>,
@@ -142,6 +148,7 @@ impl ToolForm {
     fn new(
         kind: &'static str,
         old: Option<String>,
+        project: Option<PathBuf>,
         vault: Rc<Vault>,
         hub: Entity<Hub>,
         window: &mut Window,
@@ -171,11 +178,14 @@ impl ToolForm {
         } else {
             tool.url
         };
-        let projects = if kind == "tool" {
+        let only = old.is_none() || tool.unassigned || !tool.projects.is_empty();
+        let for_project = project.is_some();
+        let mut projects = if kind == "tool" {
             tool.projects
         } else {
             skill.projects
         };
+        projects.extend(project);
         let name = line_input(name, "", window, cx);
         let target = line_input(target, "https://mcp.sentry.dev/mcp", window, cx);
         let about = line_input(skill.about, "", window, cx);
@@ -217,6 +227,8 @@ impl ToolForm {
             about,
             text,
             projects,
+            only,
+            for_project,
             wrong: String::new(),
             busy: false,
             dialog: None,
@@ -323,6 +335,7 @@ impl ToolForm {
                 })
                 .collect();
             let mut tool = Tool {
+                unassigned: self.only && projects.is_empty(),
                 projects,
                 ..Tool::default()
             };
@@ -351,6 +364,47 @@ impl ToolForm {
         })
         .detach();
         cx.notify();
+    }
+
+    fn reach(&self, cx: &Context<Self>) -> Div {
+        let empty = self.projects.is_empty();
+        v_flex()
+            .gap(px(4.))
+            .child(div().font_weight(FontWeight::MEDIUM).child(t("Проекты")))
+            .child(
+                Radio::new("everywhere")
+                    .label(t("Во всех проектах"))
+                    .checked(!self.only)
+                    .on_change(cx.listener(|this, _, _, cx| {
+                        this.only = false;
+                        this.projects.clear();
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Radio::new("only")
+                    .label(t("Только в выбранных"))
+                    .checked(self.only)
+                    .on_change(cx.listener(|this, _, _, cx| {
+                        this.only = true;
+                        cx.notify();
+                    })),
+            )
+            .when(self.only, |this| {
+                this.child(
+                    boxes(
+                        &self.projects,
+                        &self.hub,
+                        |this: &mut Self| &mut this.projects,
+                        cx,
+                    )
+                    .pl(px(24.)),
+                )
+            })
+            .when(self.only && empty, |this| {
+                let none = t("Сервер останется в пуле, агенты его не увидят");
+                this.child(muted(none, cx).pl(px(24.)))
+            })
     }
 
     fn pairs(&self, cx: &Context<Self>) -> Div {
@@ -433,7 +487,7 @@ impl ToolForm {
 impl Render for ToolForm {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let kinds =
-            self.old.is_none().then(|| {
+            (self.old.is_none() && !self.for_project).then(|| {
                 h_flex().gap(px(2.)).children(
                     [("tool", t("MCP-сервер")), ("skill", t("Скилл"))].map(|(kind, label)| {
                         choice(kind, label, self.kind == kind, cx).on_click(cx.listener(
@@ -468,7 +522,8 @@ impl Render for ToolForm {
                         .font_family("JetBrains Mono")
                         .aria_label(t("Адрес или команда запуска")),
                 ))
-                .child(self.pairs(cx)),
+                .child(self.pairs(cx))
+                .child(self.reach(cx)),
             _ => body
                 .child(field(
                     t("Когда нужен"),
@@ -479,14 +534,14 @@ impl Render for ToolForm {
                     Textarea::new(&self.text)
                         .font_family("JetBrains Mono")
                         .aria_label(t("Текст")),
+                ))
+                .child(project_boxes(
+                    &self.projects,
+                    &self.hub,
+                    |this: &mut Self| &mut this.projects,
+                    cx,
                 )),
         })
-        .child(project_boxes(
-            &self.projects,
-            &self.hub,
-            |this: &mut Self| &mut this.projects,
-            cx,
-        ))
         .children((!self.wrong.is_empty()).then(|| ui::problem(self.wrong.clone(), cx)))
         .child(
             h_flex().child(
