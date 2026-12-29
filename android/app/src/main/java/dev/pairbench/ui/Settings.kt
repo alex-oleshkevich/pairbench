@@ -260,7 +260,7 @@ private fun Connect(state: State, kind: String, close: () -> Unit) {
                 Muted(stringResource(R.string.install_first))
                 SelectionContainer { Text(command!!, fontFamily = Mono, fontSize = 13.sp) }
             }
-            Muted(stringResource(R.string.code_valid, "%d:%02d".format(left / 60, left % 60)))
+            if (open == null || kind == "client") Muted(stringResource(R.string.code_valid, "%d:%02d".format(left / 60, left % 60)))
         }
     }
 }
