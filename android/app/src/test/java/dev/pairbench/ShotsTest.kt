@@ -84,7 +84,8 @@ private class Canned(client: OkHttpClient, link: Link) : Api(client, link, { "" 
             "\"pull_diff\"" in asked -> json(DIFF)
             "\"pulls\"" in asked -> JSON.parseToJsonElement("""[{"number":7,"title":"Один ключ на заказ","author":"anna"},{"number":8,"title":"Черновик выгрузки","author":"ivan","draft":true}]""")
             "\"flows\"" in asked -> JSON.parseToJsonElement("""{"flows":[{"project":"/p/orders-api","file":"triage.yaml","trusted":true,"text":"name: Разбор задач","flow":{"name":"Разбор задач","steps":[{"agent":"Прочитай задачи"},{"ask":"Начать работу?"}]}}],"runs":[{"id":"r","project":"/p/orders-api","file":"triage.yaml","state":"waiting","started":$NOW,"flow":{"name":"Разбор задач","steps":[{"agent":"Прочитай задачи"},{"ask":"Начать работу?"}]},"done":[{"output":"ok","from":1,"to":90}]}]}""")
-            "\"vault\"" in asked -> JSON.parseToJsonElement("""{"tools":{"sentry":{"url":"https://mcp.sentry.dev/mcp"}},"skills":{"release":{"about":"Выпуск версии.","text":"x"}},"secrets":{"SENTRY_TOKEN":{"sites":["sentry.io"]}},"uses":[]}""")
+            "\"project\"" in asked -> JSON.parseToJsonElement("""{"trusted":true,"about":{}}""")
+            "\"vault\"" in asked -> JSON.parseToJsonElement("""{"tools":{"sentry":{"url":"https://mcp.sentry.dev/mcp"},"docs":{"command":"npx docs-mcp","projects":["/p/orders-api"]},"figma":{"url":"https://mcp.figma.com/mcp","unassigned":true}},"skills":{"release":{"about":"Выпуск версии.","text":"x"}},"secrets":{"SENTRY_TOKEN":{"sites":["sentry.io"]}},"uses":[]}""")
             else -> json(null)
         }
     }
@@ -146,5 +147,7 @@ class ShotsTest(private val name: String, private val qualifiers: String, privat
     @Test fun palette() = shot("11-palette") { it.talk("s0", TALK); it.palette = true }
     @Test fun side() = shot("12-side") { it.talk("s0", TALK); it.link.openBeside("s2") }
     @Test fun secrets() = shot("13-secrets") { it.settings = "secrets" }
+    @Test fun projects() = shot("15-projects") { it.settings = "projects" }
+    @Test fun tools() = shot("16-tools") { it.settings = "tools" }
     @Test fun secret() = shot("14-secret") { it.talk("s1", SECRET) }
 }

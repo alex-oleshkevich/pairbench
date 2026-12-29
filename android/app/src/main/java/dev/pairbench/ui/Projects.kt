@@ -25,19 +25,20 @@ buttons:
 @Composable
 fun Projects(state: State) {
     val workers = state.link.workers.values.filter { it.projects.isNotEmpty() }.sortedBy { it.name }
+    val held = held(state)
     Column(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp)) {
         Muted(stringResource(R.string.trust_about), style = MaterialTheme.typography.bodyMedium)
         if (workers.isEmpty()) Muted(stringResource(R.string.no_projects))
         for (worker in workers) {
             Text(worker.name, style = MaterialTheme.typography.titleSmall)
             if (!worker.online) Text(stringResource(R.string.worker_offline, worker.name), color = colors.wa)
-            else for (dir in worker.projects) key(worker.name, dir) { OneProject(state, worker.name, dir) }
+            else for (dir in worker.projects) key(worker.name, dir) { OneProject(state, worker.name, dir, held) }
         }
     }
 }
 
 @Composable
-private fun OneProject(state: State, worker: String, dir: String) {
+private fun OneProject(state: State, worker: String, dir: String, held: Held) {
     var project by remember { mutableStateOf<Project?>(null) }
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -64,6 +65,8 @@ private fun OneProject(state: State, worker: String, dir: String) {
             if (error.isNotEmpty()) Problem(error)
             Rule()
             SourcesForm(state, worker, dir)
+            Rule()
+            ProjectServers(state, dir, held)
             Rule()
             when {
                 got == null -> if (error.isEmpty()) Muted(stringResource(R.string.loading))
