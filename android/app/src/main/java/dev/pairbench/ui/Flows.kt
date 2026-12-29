@@ -103,7 +103,8 @@ fun Flows(state: State, spot: Spot, phone: Boolean) {
         act(worker) {
             state.api.worker<JsonElement>(worker, "write_flow", mapOf("project" to project, "file" to own, "text" to written))
             read(worker)
-            keep(null)
+            // What was typed while it was being saved stays.
+            if (edited == null || edited == written) keep(null)
             if (kind == "new") show(selected("file", worker, project, own))
         }
     }
@@ -176,7 +177,7 @@ fun Flows(state: State, spot: Spot, phone: Boolean) {
                 if (failed.isNotEmpty()) Problem(failed)
                 if (run.state == "waiting") Card(border = colors.wa, fill = colors.was) {
                     Column(Modifier.padding(12.dp), Arrangement.spacedBy(10.dp)) {
-                        Text(run.flow.steps.getOrNull(run.done.size)?.ask.orEmpty(), style = MaterialTheme.typography.titleSmall)
+                        Text(plain(run.flow.steps.getOrNull(run.done.size)?.ask.orEmpty()), style = MaterialTheme.typography.titleSmall)
                         Primary(stringResource(R.string.go_on), Modifier.fillMaxWidth(), !busy) { onRun("answer_flow", mapOf("run" to run.id, "yes" to true)) }
                         Secondary(stringResource(R.string.stop_run), Modifier.fillMaxWidth(), !busy) { onRun("answer_flow", mapOf("run" to run.id, "yes" to false)) }
                     }

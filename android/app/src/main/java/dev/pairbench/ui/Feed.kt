@@ -38,7 +38,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.pairbench.*
 import dev.pairbench.Span
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 data class Part(val key: String, val entries: List<Entry>, val deeds: Boolean)
 
@@ -46,7 +49,7 @@ fun parts(entries: List<Entry>): List<Part> {
     val parts = mutableListOf<Part>()
     var deeds = mutableListOf<Entry>()
     for ((index, entry) in entries.withIndex()) {
-        if (entry.kind == "thought" || entry.kind == "tool" && shownPage(entry.item) == null) {
+        if (entry.kind == "thought" || entry.kind == "tool" && !entry.page) {
             if (deeds.isEmpty()) {
                 deeds = mutableListOf(entry)
                 parts += Part("${entry.id}/$index", deeds, true)
@@ -304,12 +307,16 @@ fun RequestCard(state: State, session: String, request: Request) {
     fun answer(answer: kotlinx.serialization.json.JsonObject, forSession: Boolean = false) =
         state.link.to(session, Do.answer(request.id, answer, forSession))
     val secret = remember(kind) { secretAsk(kind) }
+    // Until the host says otherwise, one answer is on its way and a second would contradict it.
+    val answered = state.link.commands.any { !it.done && it.answers(session, request.id) }
     Card(border = colors.wa, fill = colors.was) {
         Column(Modifier.padding(12.dp), Arrangement.spacedBy(10.dp)) {
             val context = LocalContext.current
-            Text(context.said(request.title), style = MaterialTheme.typography.titleMedium)
-            if (request.reason.isNotEmpty()) Text(context.said(request.reason), style = MaterialTheme.typography.bodyMedium)
-            if (secret != null) {
+            Text(plain(context.said(request.title)), style = MaterialTheme.typography.titleMedium)
+            if (request.reason.isNotEmpty()) Text(plain(context.said(request.reason)), style = MaterialTheme.typography.bodyMedium)
+            if (answered) {
+                Muted(stringResource(R.string.sending))
+            } else if (secret != null) {
                 if (secret.fresh) NewSecret(state, session, request.id, secret)
                 else {
                     Text(stringResource(R.string.secret_give_about), style = MaterialTheme.typography.bodyMedium)
@@ -324,7 +331,7 @@ fun RequestCard(state: State, session: String, request: Request) {
                         Column(Modifier.verticalScroll(rememberScrollState())) {
                             if (kind.kind == "plan") Box(Modifier.padding(12.dp)) { Markdown(kind.text, state::show) }
                             else Text(
-                                kind.shown.take(20_000), Modifier.fillMaxWidth().padding(12.dp),
+                                plain(kind.shown.take(20_000)), Modifier.fillMaxWidth().padding(12.dp),
                                 fontFamily = Mono, fontSize = 13.sp, lineHeight = 19.sp,
                             )
                         }
@@ -332,8 +339,8 @@ fun RequestCard(state: State, session: String, request: Request) {
                 }
                 if (request.options.isNotEmpty()) {
                     for (option in request.options) {
-                        if (option.allows) Primary(option.label, Modifier.fillMaxWidth()) { answer(Answer.option(option.id)) }
-                        else Secondary(option.label, Modifier.fillMaxWidth()) { answer(Answer.option(option.id)) }
+                        if (option.allows) Primary(plain(option.label), Modifier.fillMaxWidth()) { answer(Answer.option(option.id)) }
+                        else Secondary(plain(option.label), Modifier.fillMaxWidth()) { answer(Answer.option(option.id)) }
                     }
                 } else {
                     Primary(stringResource(R.string.allow), Modifier.fillMaxWidth()) { answer(Answer.allow()) }
@@ -415,7 +422,7 @@ private fun Questions(questions: List<Question>, send: (List<List<String>>) -> U
     val chosen = remember(questions) { mutableStateMapOf<Int, List<String>>() }
     val own = remember(questions) { mutableStateMapOf<Int, String>() }
     for ((n, question) in questions.withIndex()) {
-        Text(question.text, style = MaterialTheme.typography.titleSmall)
+        Text(plain(question.text), style = MaterialTheme.typography.titleSmall)
         for (option in question.options) {
             val label = option.getOrElse(0) { "" }
             val on = label in chosen[n].orEmpty()
@@ -425,23 +432,32 @@ private fun Questions(questions: List<Question>, send: (List<List<String>>) -> U
                     .clickable {
                         val old = chosen[n].orEmpty()
                         chosen[n] = if (!question.multiple) listOf(label) else if (on) old - label else old + label
-                        own.remove(n)
+                        if (!question.multiple) own.remove(n)
                     }
                     .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
                 Arrangement.Center,
             ) {
-                Text(label, style = MaterialTheme.typography.labelLarge)
+                Text(plain(label), style = MaterialTheme.typography.labelLarge)
                 option.getOrNull(1)?.takeIf { it.isNotEmpty() }?.let { Muted(it) }
             }
         }
-        Field(own[n].orEmpty(), { own[n] = it; chosen.remove(n) }, stringResource(R.string.own_answer))
+        Field(own[n].orEmpty(), { own[n] = it; if (!question.multiple) chosen.remove(n) }, stringResource(R.string.own_answer))
     }
-    Primary(stringResource(R.string.answer), Modifier.fillMaxWidth()) { send(answers(questions.size, chosen, own)) }
+    Primary(stringResource(R.string.answer), Modifier.fillMaxWidth()) { send(answers(questions.size, chosen, own, questions.indices.filter { questions[it].multiple }.toSet())) }
     Secondary(stringResource(R.string.skip), Modifier.fillMaxWidth(), onClick = skip)
 }
 
-fun answers(count: Int, chosen: Map<Int, List<String>>, own: Map<Int, String>) =
-    List(count) { n -> own[n]?.takeIf { it.isNotBlank() }?.let(::listOf) ?: chosen[n].orEmpty() }
+fun answers(count: Int, chosen: Map<Int, List<String>>, own: Map<Int, String>, multiple: Set<Int> = emptySet()) =
+    List(count) { n ->
+        val typed = own[n]?.takeIf { it.isNotBlank() }?.let(::listOf)
+        if (n in multiple) chosen[n].orEmpty() + typed.orEmpty() else typed ?: chosen[n].orEmpty()
+    }
+
+private fun Command.answers(session: String, request: String): Boolean {
+    val to = ((what as? JsonObject)?.get("ask") as? JsonObject)?.get("to") as? JsonArray ?: return false
+    val answer = (to.getOrNull(1) as? JsonObject)?.get("answer") as? JsonObject ?: return false
+    return (to[0] as? JsonPrimitive)?.content == session && (answer["request"] as? JsonPrimitive)?.content == request
+}
 
 @Composable
 fun Markdown(text: String, open: (String, Int?) -> Unit, modifier: Modifier = Modifier) {

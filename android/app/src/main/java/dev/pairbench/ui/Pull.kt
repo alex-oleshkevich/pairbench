@@ -29,6 +29,22 @@ fun slug(title: String): String {
     return latin.replace(Regex("[^a-z0-9]+"), "-").take(50).trim('-').ifEmpty { "changes" }
 }
 
+private val typed = mutableStateMapOf<String, String>()
+
+/** Text that stays when another tab is looked at. */
+@Composable
+fun held(name: String, first: String = ""): MutableState<String> = remember(name) {
+    object : MutableState<String> {
+        override var value: String
+            get() = typed[name] ?: first
+            set(value) {
+                typed[name] = value
+            }
+        override fun component1() = value
+        override fun component2(): (String) -> Unit = { value = it }
+    }
+}
+
 private val HOWS = listOf("squash" to R.string.merge_squash, "merge" to R.string.merge_commit, "rebase" to R.string.merge_rebase)
 
 @Composable
@@ -91,8 +107,8 @@ private fun Panel(state: State, row: Row, dir: String?, modifier: Modifier) {
 
 @Composable
 private fun NewPullForm(state: State, row: Row, dir: String?, info: PullInfo, busy: Boolean, act: (suspend () -> Unit) -> Unit) {
-    var title by rememberSaveable(row.id) { mutableStateOf(row.title) }
-    var body by rememberSaveable(row.id) { mutableStateOf("") }
+    var title by held("title.${row.id}", row.title)
+    var body by held("body.${row.id}")
     var branch by rememberSaveable(row.id) { mutableStateOf(info.branch?.takeIf { it != info.base } ?: slug(row.title)) }
     var base by rememberSaveable(row.id) { mutableStateOf(info.base.orEmpty()) }
     var draft by rememberSaveable(row.id) { mutableStateOf(false) }
@@ -290,8 +306,8 @@ private fun Watched(state: State, row: Row) {
 
 @Composable
 fun RemarkCard(remark: Remark, open: (() -> Unit)?, busy: Boolean, reply: suspend (String, Boolean) -> Result<Unit>) {
-    var writing by remember(remark.thread?.id) { mutableStateOf(false) }
-    var text by rememberSaveable(remark.thread?.id) { mutableStateOf("") }
+    var writing by remember(remark.thread?.id) { mutableStateOf(typed["reply.${remark.thread?.id}"]?.isNotEmpty() == true) }
+    var text by held("reply.${remark.thread?.id}")
     var sending by remember { mutableStateOf(false) }
     var failed by remember(remark.thread?.id) { mutableStateOf("") }
     val scope = rememberCoroutineScope()

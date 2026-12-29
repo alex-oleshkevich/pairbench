@@ -72,9 +72,9 @@ private fun OneProject(state: State, worker: String, dir: String) {
                     if (example) Code(EXAMPLE)
                 }
                 else -> {
-                    got.about.prepare?.let { Setting(stringResource(R.string.prepare), it) }
+                    got.about.prepare?.let { Setting(stringResource(R.string.prepare), plain(it)) }
                     if (got.about.copy.isNotEmpty()) Setting(stringResource(R.string.copied_files), got.about.copy.joinToString())
-                    for ((name, command) in got.about.buttons) Setting(stringResource(R.string.button_name, name), command)
+                    for ((name, command) in got.about.buttons) Setting(stringResource(R.string.button_name, name), plain(command))
                 }
             }
         }

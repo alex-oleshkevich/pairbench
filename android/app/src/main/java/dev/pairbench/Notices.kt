@@ -78,10 +78,10 @@ class Notices(private val context: Context, private val link: Link) {
         } else if (request.options.isEmpty()) {
             listOf(context.getString(R.string.allow) to "allow", context.getString(R.string.deny) to "deny")
         } else {
-            listOfNotNull(request.options.find { it.allows }, request.options.find { !it.allows }).map { it.label to "option:${it.id}" }
+            listOfNotNull(request.options.find { it.allows }, request.options.find { !it.allows }).map { plain(it.label) to "option:${it.id}" }
         }
-        val title = context.said(request.title)
-        val text = (if (secret != null) context.said(request.reason) else request.kind.shown).ifEmpty { title }.take(500)
+        val title = plain(context.said(request.title))
+        val text = plain((if (secret != null) context.said(request.reason) else request.kind.shown).ifEmpty { title }.take(500))
         val notice = builder(row, text).setSubText(title).setStyle(Notification.BigTextStyle().bigText(text))
         for ((label, answer) in choices) {
             val intent = Intent(context, Answering::class.java).putExtra(SESSION, session).putExtra(WORKER, row.worker)

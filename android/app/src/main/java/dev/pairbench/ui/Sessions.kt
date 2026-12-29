@@ -247,7 +247,7 @@ fun SessionMenu(state: State, row: Row, open: Boolean, close: () -> Unit, rename
                 Choice(stringResource(R.string.later_tomorrow)) { run { link.to(row.id, Do.folder("later:${later(0)}")) } }
             }
             Choice(stringResource(R.string.mark_unread)) { run { link.to(row.id, Do.unread(true)) } }
-            Choice(stringResource(R.string.duplicate)) { run { state.run { state.open(link.copyOf(row.id, Do.duplicate)) } } }
+            Choice(stringResource(R.string.duplicate)) { run { state.duplicate(row.id) } }
             if (meta != null) {
                 Choice(stringResource(R.string.add_folder), enabled = !working) { adding = true }
                 for (dir in extra) Choice(stringResource(R.string.drop_folder, folderName(dir)), dir, enabled = !working) { run { link.to(row.id, Do.dropFolder(dir)) } }

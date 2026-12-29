@@ -52,7 +52,7 @@ private val EFFORTS = mapOf(
 )
 private const val PART = 192 * 1024
 
-private class Upload(val name: String, val image: Boolean, val size: Long, path: String = "") {
+class Upload(val name: String, val image: Boolean, val size: Long, path: String = "") {
     var path by mutableStateOf(path)
     var done by mutableLongStateOf(0L)
     var error by mutableStateOf<String?>(null)
@@ -78,17 +78,29 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
     val resources = LocalResources.current
     val worker = link.workers[row.worker]
     val draft = "draft.${row.id}"
-    var field by remember(row.id) { mutableStateOf(state.store.get(draft).orEmpty().let { TextFieldValue(it, TextRange(it.length)) }) }
-    val files = remember(row.id) { mutableStateListOf<Upload>() }
+    var field by remember(row.id, link.returned[row.id]) { mutableStateOf(state.store.get(draft).orEmpty().let { TextFieldValue(it, TextRange(it.length)) }) }
+    val box = state.box(row.id)
+    val files = box.files
     var names by remember(row.id) { mutableStateOf<List<String>?>(null) }
-    var editing by remember(row.id) { mutableStateOf<Pair<Int, String>?>(null) }
-    var sending by remember(row.id) { mutableStateOf(false) }
+    val changing = "editing.${row.id}"
+    var editing by remember(row.id) {
+        mutableStateOf(runCatching { JSON.decodeFromString(Editing.serializer(), state.store.get(changing)!!) }.getOrNull())
+    }
+    fun edit(next: Editing?) {
+        editing = next
+        state.store.put(changing, next?.let { JSON.encodeToString(Editing.serializer(), it) })
+    }
+    val sending = box.sending
     val loading = files.any { it.path.isEmpty() && it.error == null }
     val ready = (field.text.isNotBlank() || files.any { it.path.isNotEmpty() }) && !loading && !sending
 
     fun change(value: TextFieldValue) {
         field = value
         state.store.put(draft, value.text.ifEmpty { null })
+        if (value.text.isEmpty() && editing != null) {
+            link.to(row.id, Do.edited())
+            edit(null)
+        }
     }
 
     fun set(text: String, cursor: Int = text.length) = change(TextFieldValue(text, TextRange(cursor)))
@@ -194,7 +206,10 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
         if (sent.isBlank() || files.isNotEmpty() || second * 1000 <= System.currentTimeMillis()) return
         state.run {
             val said = context(sent, emptyList())
-            if (state.later(row, second to if (said.isEmpty()) sent.trim() else "${sent.trim()}\n\n$said") && field.text == sent) set("")
+            if (state.later(row, second to if (said.isEmpty()) sent.trim() else "${sent.trim()}\n\n$said") && state.store.get(draft) == sent) {
+                state.store.put(draft, null)
+                link.reread(row.id)
+            }
         }
     }
 
@@ -202,20 +217,34 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
 
     fun send(now: Boolean) {
         if (!ready) return
-        sending = true
-        val text = field.text.trim()
+        box.sending = true
+        val written = field.text
+        val text = written.trim()
         val kept = files.filter { it.path.isNotEmpty() }
         state.run {
             try {
                 val goal = Regex("""^/goal\s+([\s\S]+)""").find(text)?.groupValues?.get(1)
-                val prompt = Out.prompt((goal ?: text).trim(), kept.filter { it.image }.map { it.path }, context(text, kept), goal)
-                editing?.let { link.to(row.id, Do.unqueue(it.first, it.second)) }
-                editing = null
-                link.to(row.id, Do.submit(prompt, now))
-                set("")
+                val old = editing
+                val said = (goal ?: text).trim()
+                // A message taken out of the queue keeps what it had besides its text.
+                val asGoal = goal ?: old?.queued?.let { q -> said.takeIf { q.goal != null && q.goal == q.text } }
+                val prompt = Out.prompt(said, kept.filter { it.image }.map { it.path }, context(text, kept).ifEmpty { old?.queued?.context.orEmpty() }, asGoal)
+                var place: Int? = null
+                if (old != null) {
+                    if (now) link.to(row.id, Do.unqueue(old.at, old.queued.text))
+                    else {
+                        // Again, as another client or a restarted worker may have let it go.
+                        link.to(row.id, Do.edit(old.at, old.queued.text))
+                        place = old.at
+                    }
+                    edit(null)
+                }
+                link.to(row.id, Do.submit(prompt, now, place))
+                if (state.store.get(draft) == written) state.store.put(draft, null)
                 files.clear()
+                link.reread(row.id)
             } finally {
-                sending = false
+                box.sending = false
             }
         }
     }
@@ -242,14 +271,19 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
                 Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Muted(queued.text, Modifier.weight(1f), MaterialTheme.typography.bodyMedium, 1)
                     TextButton({ link.to(row.id, Do.sendNow(at, queued.text)) }) { Text(stringResource(R.string.send_now)) }
-                    Drop("") { close ->
-                        Choice(stringResource(R.string.change)) {
-                            close()
-                            editing = at to queued.text
-                            set(queued.text)
-                            link.to(row.id, Do.edit(at, queued.text))
+                    var menu by remember { mutableStateOf(false) }
+                    Box {
+                        Tap(Glyph.More, stringResource(R.string.actions_of, queued.text.take(40))) { menu = true }
+                        DropdownMenu(menu, { menu = false }) {
+                            Choice(stringResource(R.string.change)) {
+                                menu = false
+                                edit(Editing(at, queued))
+                                set(queued.text)
+                                for (path in queued.images) files.add(Upload(path.substringAfterLast('/'), true, 0, path))
+                                link.to(row.id, Do.edit(at, queued.text))
+                            }
+                            Choice(stringResource(R.string.unqueue), color = colors.er) { menu = false; link.to(row.id, Do.unqueue(at, queued.text)) }
                         }
-                        Choice(stringResource(R.string.unqueue), color = colors.er) { close(); link.to(row.id, Do.unqueue(at, queued.text)) }
                     }
                 }
                 Rule()
@@ -284,6 +318,7 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
             BasicTextField(
                 field, ::change,
                 Modifier.fillMaxWidth().heightIn(max = 160.dp).padding(horizontal = 8.dp, vertical = 8.dp).semantics { contentDescription = placeholder },
+                readOnly = sending,
                 textStyle = style,
                 cursorBrush = SolidColor(colors.ac),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),

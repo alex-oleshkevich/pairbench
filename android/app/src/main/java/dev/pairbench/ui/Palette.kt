@@ -82,7 +82,7 @@ fun Palette(state: State) {
             val pinned = row.folder == "pinned"
             add(command(Glyph.Check, if (pinned) R.string.unpin_session else R.string.pin_session) { link.to(row.id, Do.folder(if (pinned) null else "pinned")) })
             add(command(Glyph.Check, if (row.archived) R.string.undone_session else R.string.finish_session) { link.to(row.id, Do.done(!row.archived)) })
-            add(command(Glyph.Branch, R.string.duplicate_session) { state.run { state.open(link.copyOf(row.id, Do.duplicate)) } })
+            add(command(Glyph.Branch, R.string.duplicate_session) { state.duplicate(row.id) })
         }
         add(command(Glyph.Pr, R.string.reviews, resources.getString(R.string.project_pulls)) { state.open(null); state.screen = "reviews" })
         add(command(Glyph.Issue, R.string.issues) { state.open(null); state.screen = "issues" })

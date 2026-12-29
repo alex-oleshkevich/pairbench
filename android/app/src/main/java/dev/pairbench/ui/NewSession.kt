@@ -17,6 +17,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.pairbench.*
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 
 @Composable
@@ -60,17 +63,28 @@ fun NewSession(state: State, back: (() -> Unit)? = null, modifier: Modifier = Mo
     val modelId = if (models == null) chosenModel else model?.id
     val effort = chosenEffort?.takeIf { models == null || it in model?.efforts.orEmpty() }
 
+    // Still in the outbox after the process died.
+    val sent = link.commands.any { !it.done && it.message == null && it.creates(text) }
+    var was by remember { mutableStateOf(false) }
+    LaunchedEffect(sent) {
+        if (sent) was = true
+        else if (was) {
+            was = false
+            if (state.store.get("new") == null) text = ""
+        }
+    }
+
     fun start() {
         if (worker == null || agent == null) return
         busy = true
         error = ""
-        val sent = text
+        val task = text
         state.store.put("dir", dir)
         state.store.put("worker", worker.name)
         state.run {
-            attempt { link.create(worker.name, Out.newSession(dir, agent.id, mode, worktree && git != false, extra, modelId, effort), Out.prompt(sent)) }
+            attempt { link.create(worker.name, Out.newSession(dir, agent.id, mode, worktree && git != false, extra, modelId, effort), Out.prompt(task)) }
                 .onSuccess {
-                    state.store.put("new", null)
+                    if (state.store.get("new") == task) state.store.put("new", null)
                     if (state.creating || link.current == null) state.open(it)
                 }
                 .onFailure { error = it.message.orEmpty() }
@@ -153,11 +167,16 @@ fun NewSession(state: State, back: (() -> Unit)? = null, modifier: Modifier = Mo
         }
         Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().align(Alignment.CenterHorizontally).padding(12.dp), Arrangement.spacedBy(8.dp)) {
             Field(text, { text = it; state.store.put("new", it.ifEmpty { null }) }, stringResource(R.string.task), lines = 4, keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
-            Primary(stringResource(if (busy) R.string.creating else R.string.start), Modifier.fillMaxWidth(), !busy && text.isNotBlank() && dir.isNotEmpty() && agent != null, ::start)
+            Primary(stringResource(if (busy || sent) R.string.creating else R.string.start), Modifier.fillMaxWidth(), !busy && !sent && text.isNotBlank() && dir.isNotEmpty() && agent != null, ::start)
         }
     }
     if (importing && worker != null) ImportTalks(state, worker.name, dir) { importing = false }
     if (adding && worker != null) AddProject(state, worker.name, { picked = it; adding = false }) { adding = false }
+}
+
+private fun Command.creates(text: String): Boolean {
+    val create = ((what as? JsonObject)?.get("ask") as? JsonObject)?.get("create") as? JsonArray
+    return ((create?.getOrNull(1) as? JsonObject)?.get("text") as? JsonPrimitive)?.content == text
 }
 
 @Composable

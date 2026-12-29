@@ -71,6 +71,8 @@ class WireTest {
         same("""{"deny":{"feedback":null}}""", Answer.deny())
         same("""{"option":"o"}""", Answer.option("o"))
         same("""{"questions":[["A","B"],["своё"],[]]}""", Answer.questions(answers(3, mapOf(0 to listOf("A", "B"), 1 to listOf("A")), mapOf(1 to "своё"))))
+        same("""{"questions":[["A","своё"]]}""", Answer.questions(answers(1, mapOf(0 to listOf("A")), mapOf(0 to "своё"), setOf(0))))
+        assertEquals("rm ⟨U+202E⟩a\nls", plain("rm \u202ea\r\nls"))
     }
 
     @Test fun `questions without anything to tell are only a name`() {

@@ -99,14 +99,15 @@ fun Terminals(state: State, row: Row, modifier: Modifier = Modifier) {
                         Tap(Glyph.Close, stringResource(R.string.close_name, tab.name), tint = colors.mu) {
                             state.run {
                                 // Opening a command that has ended would run it once more.
-                                if (state.api.worker<List<Live>>(row.worker, "terminals", row.id).none { it.id == tab.id }) return@run
-                                val side = Side(state.scope, state.client, state.link, row.worker, {
-                                    send(obj("open" to obj("session" to row.id, "id" to tab.id, "command" to tab.command, "columns" to 80, "rows" to 24)))
-                                    send(JsonPrimitive("close"))
-                                }, { _, _ -> })
-                                side.connect()
-                                kotlinx.coroutines.delay(1500)
-                                side.close()
+                                if (state.api.worker<List<Live>>(row.worker, "terminals", row.id).any { it.id == tab.id }) {
+                                    val side = Side(state.scope, state.client, state.link, row.worker, {
+                                        send(obj("open" to obj("session" to row.id, "id" to tab.id, "command" to tab.command, "columns" to 80, "rows" to 24)))
+                                        send(JsonPrimitive("close"))
+                                    }, { _, _ -> })
+                                    side.connect()
+                                    kotlinx.coroutines.delay(1500)
+                                    side.close()
+                                }
                             }
                             tabs = tabs - tab
                             if (active == tab.id) active = tabs.lastOrNull()?.id.orEmpty()
@@ -142,7 +143,7 @@ fun Terminals(state: State, row: Row, modifier: Modifier = Modifier) {
             }
         }) {
             Text(stringResource(R.string.trust_text, name))
-            Text(command, fontFamily = Mono, fontSize = 13.sp)
+            Text(plain(command), fontFamily = Mono, fontSize = 13.sp)
         }
     }
 }
@@ -349,7 +350,8 @@ private fun TermView(state: State, row: Row, id: String, command: String?, modif
                 val all = (maxOf(0, term.length - 100) until term.length).joinToString("\n") { i ->
                     term.at(i).filter { it.code != 0 }.joinToString("") { String(Character.toChars(it.code)) }.trimEnd()
                 }.trim()
-                if (all.isNotEmpty()) state.tell(row.id, "$hand\n```\n$all\n```")
+                val fence = if ("```" in all) "````" else "```"
+                if (all.isNotEmpty()) state.tell(row.id, "$hand\n$fence\n$all\n$fence")
             }
         }
     }

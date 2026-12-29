@@ -166,7 +166,8 @@ fun Reviews(state: State, spot: Spot, phone: Boolean) {
         val sent = notes
         attempt { state.api.pulls<JsonElement>(spot.worker, spot.dir, "submit", mapOf("pull" to raw, "review" to review(verdict, text, sent))) }
             .onSuccess {
-                keep(emptyList())
+                // A note left while it was being sent stays.
+                keep(notes - sent.toSet())
                 sending = false
                 reread++
             }.map {}
@@ -176,7 +177,7 @@ fun Reviews(state: State, spot: Spot, phone: Boolean) {
 @Composable
 private fun Verdict(number: Long, notes: List<Note>, drop: (Note) -> Unit, close: () -> Unit, send: suspend (String, String) -> Result<Unit>) {
     var verdict by remember { mutableStateOf("comment") }
-    var text by remember { mutableStateOf("") }
+    var text by held("review.$number")
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
@@ -186,7 +187,7 @@ private fun Verdict(number: Long, notes: List<Note>, drop: (Note) -> Unit, close
         {
             busy = true
             error = ""
-            scope.launch { send(verdict, text).onFailure { error = it.message.orEmpty() }; busy = false }
+            scope.launch { send(verdict, text).onSuccess { text = "" }.onFailure { error = it.message.orEmpty() }; busy = false }
         },
     ) {
         Muted(stringResource(R.string.verdict))

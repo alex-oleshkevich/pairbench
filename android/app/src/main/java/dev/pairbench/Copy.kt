@@ -1,5 +1,6 @@
 package dev.pairbench
 
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -14,6 +15,8 @@ class Entry(item: Item) {
     val id = item.id
     val kind = item.kind
     var item by mutableStateOf(item)
+    /** Read instead of the item, so that a word more does not arrange the whole conversation anew. */
+    val page by derivedStateOf { shownPage(this.item) != null }
 }
 
 class Copy {

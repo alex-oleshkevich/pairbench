@@ -66,7 +66,11 @@ class Link(private val scope: CoroutineScope, private val client: WebSocket.Fact
     var onRow: (Row?, Row) -> Unit = { _, _ -> }
     var onRequests: (String, List<Request>) -> Unit = { _, _ -> }
 
-    private val copies = HashMap<String, Copy>()
+    /** Counts what was put back into a draft, so that the message box reads it again. */
+    val returned = mutableStateMapOf<String, Int>()
+    /** Texts this process has sent, for those that come back unsent. */
+    private val mine = HashSet<String>()
+    private val copies = LinkedHashMap<String, Copy>(16, .75f, true)
     private val answers = HashMap<String, CompletableDeferred<String>>()
     /** Waiting sessions whose request has come: no need to watch them any longer. */
     private val heard = HashSet<String>()
@@ -75,6 +79,38 @@ class Link(private val scope: CoroutineScope, private val client: WebSocket.Fact
     private var silence: Job? = null
     private var retry: Job? = null
     private var beat: Job? = null
+
+    init {
+        commands.forEach { prompt(it.what)?.let { (text) -> mine += text } }
+    }
+
+    fun reread(session: String) {
+        returned[session] = (returned[session] ?: 0) + 1
+    }
+
+    /** The text of the message in a command, and its goal. */
+    private fun prompt(what: JsonElement): Pair<String, String?>? {
+        val ask = (what as? JsonObject)?.get("ask") as? JsonObject ?: return null
+        val create = ask["create"] as? JsonArray
+        val to = (ask["to"] as? JsonArray)?.getOrNull(1) as? JsonObject
+        val said = create?.getOrNull(1) ?: (to?.get("submit") as? JsonObject)?.get("prompt")
+        return said?.let(::words)
+    }
+
+    private fun words(prompt: JsonElement): Pair<String, String?>? {
+        val about = prompt as? JsonObject ?: return null
+        val text = about["text"]?.jsonPrimitive?.content ?: return null
+        return text to about["goal"]?.jsonPrimitive?.contentOrNull
+    }
+
+    /** Puts a message that was not sent back where it was written. */
+    private fun giveBack(session: String?, prompt: Pair<String, String?>) {
+        val text = prompt.second?.let { "/goal $it" } ?: prompt.first
+        val name = if (session == null) "new" else "draft.$session"
+        val old = store.get(name).orEmpty()
+        if (text !in old) store.put(name, if (old.isEmpty()) text else "$old\n\n$text")
+        if (session != null) reread(session)
+    }
 
     fun start() {
         if (key.isNotEmpty() && socket == null) connect()
@@ -137,8 +173,13 @@ class Link(private val scope: CoroutineScope, private val client: WebSocket.Fact
         if (id != current) beside = null
         current = id
         copy = if (id == null) Copy() else copies.getOrPut(id) { Copy() }
+        trim()
         watch()
         seen()
+    }
+
+    private fun trim() {
+        copies.keys.toList().dropLast(10).filter { it != current && it != beside }.forEach(copies::remove)
     }
 
     fun openBeside(id: String?) {
@@ -196,12 +237,14 @@ class Link(private val scope: CoroutineScope, private val client: WebSocket.Fact
     private fun command(worker: String, what: JsonElement, session: String? = null, message: String? = null): String {
         val command = Command(UUID.randomUUID().toString(), worker, what, session, message)
         keep(commands + command)
+        prompt(what)?.let { (text) -> mine += text }
         if (status == Status.Open) send(Out.command(command))
         return command.id
     }
 
     private fun load(): List<Command> = runCatching {
-        JSON.decodeFromString(ListSerializer(Command.serializer()), store.get("outbox") ?: "[]")
+        // Those that are done were on their way to the screen, which is read anew.
+        JSON.decodeFromString(ListSerializer(Command.serializer()), store.get("outbox") ?: "[]").filter { !it.done }
     }.getOrDefault(emptyList())
 
     private fun keep(next: List<Command>) {
@@ -320,8 +363,13 @@ class Link(private val scope: CoroutineScope, private val client: WebSocket.Fact
             }
             "done" -> done(body.jsonObject.getValue("id").jsonPrimitive.content, body.jsonObject.getValue("answer").jsonObject)
             "news" -> {
-                val said = body.jsonObject["news"]?.jsonObject?.get("message") as? JsonArray
+                val news = body.jsonObject["news"] as? JsonObject
+                val said = news?.get("message") as? JsonArray
                 if (said != null && said[0].jsonPrimitive.content != "info") problem = word(said[1].jsonPrimitive.content)
+                val back = (news?.get("unsent") ?: news?.get("refused")) as? JsonArray
+                val prompt = back?.getOrNull(1)?.let(::words)
+                // Every client hears of it, only the one that sent it takes it back.
+                if (prompt != null && mine.remove(prompt.first)) giveBack(back[0].jsonPrimitive.content, prompt)
             }
             "refused" -> {
                 status = Status.Refused
@@ -346,6 +394,12 @@ class Link(private val scope: CoroutineScope, private val client: WebSocket.Fact
     private fun done(id: String, answer: JsonObject) {
         val error = answer["Err"]?.jsonPrimitive?.content?.let(word)
         val waiting = answers.remove(id)
+        val sent = commands.find { it.id == id }
+        val prompt = sent?.let { prompt(it.what) }
+        // Who waits for a new session still has what it was to be told.
+        if (prompt != null && error != null && (sent.message != null || waiting == null)) giveBack(sent.session, prompt)
+        // A new session that was asked for before the process died.
+        else if (prompt != null && sent.message == null && store.get("new") == prompt.first) store.put("new", null)
         if (error != null) {
             if (waiting != null) waiting.completeExceptionally(RuntimeException(error)) else problem = error
         } else {

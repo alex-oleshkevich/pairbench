@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.runtime.*
 import dev.pairbench.Api
+import dev.pairbench.Do
 import dev.pairbench.Entrance
 import dev.pairbench.Link
 import dev.pairbench.Model
@@ -23,6 +24,12 @@ import okhttp3.OkHttpClient
 data class Insert(val session: String, val text: String, val images: List<String> = emptyList())
 data class Target(val path: String, val line: Int? = null)
 data class Plan(val what: Pair<Long, String>?, val problem: String? = null)
+
+/** What a message box holds that is not text: it stays when the box is not on screen. */
+class Box {
+    val files = mutableStateListOf<Upload>()
+    var sending by mutableStateOf(false)
+}
 
 /** What is open on this device. */
 class State(val link: Link, val api: Api, val store: Store, val client: OkHttpClient, val scope: CoroutineScope) {
@@ -56,6 +63,9 @@ class State(val link: Link, val api: Api, val store: Store, val client: OkHttpCl
         attempt { api.worker<List<Model>>(worker, "models", agent) }.onSuccess { models["$worker\n$agent"] = it }
     }
     private val asked = HashMap<String, Int>()
+    private val boxes = HashMap<String, Box>()
+
+    fun box(session: String) = boxes.getOrPut(session, ::Box)
 
     fun spot(key: String) {
         spot = key
@@ -77,6 +87,13 @@ class State(val link: Link, val api: Api, val store: Store, val client: OkHttpCl
     fun go(session: String) {
         open(null)
         link.go(session)
+    }
+
+    /** The copy is shown only to one who has not gone elsewhere meanwhile. */
+    fun duplicate(session: String) = run {
+        val at = link.current
+        val copy = link.copyOf(session, Do.duplicate)
+        if (link.current == at) open(copy)
     }
 
     fun theme(value: String) {

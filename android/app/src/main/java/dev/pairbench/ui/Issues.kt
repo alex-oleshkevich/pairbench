@@ -114,8 +114,10 @@ fun Issues(state: State, spot: Spot, phone: Boolean) {
                 val text = comment.trim()
                 act("comment") {
                     state.api.project<JsonElement>(spot.worker, spot.dir, mapOf("comment" to mapOf("issue" to id, "text" to text)))
-                    state.store.put(draft, null)
-                    comment = ""
+                    if (comment.trim() == text) {
+                        state.store.put(draft, null)
+                        comment = ""
+                    }
                     reread++
                 }
             }

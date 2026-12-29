@@ -70,7 +70,8 @@ val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
 
 @Serializable data class Tuning(val effort: String? = null, val fast: Boolean = false)
 @Serializable data class Switch(val agent: String, val model: String? = null)
-@Serializable data class Queued(val text: String = "")
+@Serializable data class Queued(val text: String = "", val images: List<String> = emptyList(), val context: String? = null, val goal: String? = null)
+@Serializable data class Editing(val at: Int, val queued: Queued)
 @Serializable data class Usage(
     val context: Long = 0,
     val window: Long = 0,
@@ -321,7 +322,9 @@ object Do {
     fun limit(dollars: Double?) = obj("limit" to dollars)
     fun review() = obj("review" to null)
 
-    fun submit(prompt: JsonObject, now: Boolean) = obj("submit" to obj("prompt" to prompt, "when" to if (now) "now" else "next", "terminal" to null))
+    fun submit(prompt: JsonObject, now: Boolean, place: Int? = null) = obj(
+        "submit" to obj("prompt" to prompt, "when" to (place?.let { obj("place" to it) } ?: if (now) "now" else "next"), "terminal" to null),
+    )
     fun answer(request: String, answer: JsonObject, forSession: Boolean = false) =
         obj("answer" to obj("request" to request, "answer" to answer, "remember" to if (forSession) "session" else "once"))
     fun mode(mode: String) = obj("mode" to mode)
@@ -329,6 +332,7 @@ object Do {
     fun sendNow(at: Int, text: String) = obj("send_now" to obj("at" to at, "text" to text))
     fun unqueue(at: Int, text: String) = obj("unqueue" to obj("at" to at, "text" to text))
     fun edit(at: Int, text: String) = obj("edit" to obj("at" to at, "text" to text))
+    fun edited() = obj("edit" to null)
     fun rename(title: String) = obj("rename" to title)
     fun folder(folder: String?) = obj("folder" to folder)
     fun done(done: Boolean) = obj("done" to done)

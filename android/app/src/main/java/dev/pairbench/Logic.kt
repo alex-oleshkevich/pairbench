@@ -277,3 +277,8 @@ fun review(verdict: String, text: String, notes: List<Note>): JsonObject = obj(
         listOf(obj("path" to n.path, "line" to n.to, "old" to n.old, "start" to if (n.from == n.to) null else listOf(n.old, n.from)), n.text)
     },
 )
+
+private val HIDDEN_MARKS = Regex("[\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f\\u00ad\\u061c\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u2069\\ufeff]")
+
+/** Marks that reorder or hide characters are shown as their numbers, so that a command reads as it runs. */
+fun plain(text: String) = HIDDEN_MARKS.replace(text.replace("\r\n", "\n")) { "⟨U+%04X⟩".format(it.value[0].code) }
