@@ -538,7 +538,16 @@ async fn send(
         Plan::Program { name, command, env } => {
             let answer = programs
                 .ask(&fetch.session, name, &command, env, &body)
-                .await?;
+                .await;
+            // An agent drops the text of any other kind of error.
+            let answer = answer.or_else(|error| {
+                let id = &serde_json::from_slice::<Value>(&body)?["id"];
+                ensure!(!id.is_null(), error);
+                let error = json!({ "code": -32000, "message": format!("{error:#}") });
+                Ok(Some(
+                    json!({ "jsonrpc": "2.0", "id": id, "error": error }).to_string(),
+                ))
+            })?;
             match answer {
                 Some(line) => {
                     say(head(200, &[("content-type", "application/json")]));
@@ -720,14 +729,15 @@ mod tests {
         vault.tools.get_mut("own").unwrap().command = "echo no such key >&2; exit 1".into();
         let ask = ask(r#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#);
         let plan = vault.plan(&ask, Path::new("/work")).unwrap();
-        let end = Mutex::new(None);
+        let said = Mutex::new(String::new());
         fetch(ask, plan, &programs, &Semaphore::new(0), |part| {
-            *end.lock().unwrap() = Some(part)
+            if let Part::Data(data) = part {
+                let data = STANDARD.decode(data).unwrap();
+                *said.lock().unwrap() = String::from_utf8(data).unwrap();
+            }
         })
         .await;
-        let Some(Part::End(Some(why))) = end.into_inner().unwrap() else {
-            panic!()
-        };
+        let why = said.into_inner().unwrap();
         assert!(why.contains("no such key"), "{why}");
     }
 }

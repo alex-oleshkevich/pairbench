@@ -462,10 +462,9 @@ impl Session {
     }
 
     /// Keeps a message until fewer sessions work.
-    pub fn hold(&mut self, prompt: Prompt, most: usize, store: &Store) {
-        if !self.meta.held {
-            let text = format!("This waits, because {most} sessions work already.");
-            self.push(Event::notice(Level::Info, text));
+    pub fn hold(&mut self, prompt: Prompt, store: &Store) {
+        if self.meta.title.is_empty() {
+            self.meta.title = first_line(&prompt.text, 80);
         }
         self.enqueue(self.meta.queue.len(), prompt);
         self.meta.queue_paused = true;
@@ -1633,8 +1632,21 @@ pub fn slug(text: &str) -> String {
     slug_with(text, &uuid::Uuid::new_v4().simple().to_string()[..4])
 }
 
+fn latin(letter: char) -> String {
+    const LATIN: [&str; 32] = [
+        "a", "b", "v", "g", "d", "e", "zh", "z", "i", "y", "k", "l", "m", "n", "o", "p", "r", "s",
+        "t", "u", "f", "h", "ts", "ch", "sh", "sch", "", "y", "", "e", "yu", "ya",
+    ];
+    match letter.to_lowercase().next() {
+        Some('ё') => "e".into(),
+        Some(low @ 'а'..='я') => LATIN[low as usize - 'а' as usize].into(),
+        _ => letter.into(),
+    }
+}
+
 /// The same with a known ending, for a name that is shown before it is used.
 pub fn slug_with(text: &str, end: &str) -> String {
+    let text: String = text.chars().map(latin).collect();
     let words: Vec<String> = text
         .split(|c: char| !c.is_ascii_alphanumeric())
         .filter(|w| !w.is_empty())
@@ -1712,6 +1724,14 @@ mod tests {
             },
             options: vec![],
         })
+    }
+
+    #[test]
+    fn branches_have_latin_names() {
+        assert_eq!(
+            slug_with("Почини вход, ёжик: API №7", "x"),
+            "pochini-vhod-ezhik-api-7-x"
+        );
     }
 
     #[test]

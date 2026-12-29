@@ -56,6 +56,9 @@ pub struct AgentInfo {
     pub id: String,
     pub name: String,
     pub installed: bool,
+    /// It has modes of its own instead of ours.
+    #[serde(default)]
+    pub own_modes: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

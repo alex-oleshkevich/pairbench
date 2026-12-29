@@ -121,7 +121,7 @@ impl Desk {
                 looked.insert(meta.id.clone(), meta.updated) != Some(meta.updated)
             };
             // Without a pull request only a turn can bring one.
-            if meta.in_turn || !fresh || !(open || new && meta.worktree.is_some()) {
+            if meta.in_turn || !fresh || !(open || new) {
                 continue;
             }
             if !meta.cwd.exists() || debil_core::git::remotes(&meta.cwd).is_empty() {

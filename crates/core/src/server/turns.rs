@@ -217,13 +217,13 @@ impl Server {
         if let Some(hub) = &self.runtime.browser {
             hub.new_turn(id);
         }
-        let (full, most) = (self.must_wait(id), self.setup.most);
+        let full = self.must_wait(id);
         let Some(session) = self.sessions.find_mut(id) else {
             return;
         };
         let begun = !session.meta.in_turn;
         if begun && full && !matches!(when, When::Place(_)) {
-            session.hold(prompt, most, &self.store);
+            session.hold(prompt, &self.store);
             return self.mark(id, true);
         }
         // It is for the other agent, so it does not join the turn of this one.

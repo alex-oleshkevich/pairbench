@@ -344,6 +344,9 @@ fn offered(desk: &Desk, session: &str) -> Vec<Value> {
     let tool = |name: &str, about: String, properties: Value, required: &[&str]| {
         json!({ "name": name, "description": about, "inputSchema": {
             "type": "object", "properties": properties, "required": required
+        }, "_meta": {
+            // Claude Code looks for the others only when it thinks of them.
+            "anthropic/alwaysLoad": true
         } })
     };
     let agents: Vec<String> = desk.installed();
@@ -390,6 +393,8 @@ fn offered(desk: &Desk, session: &str) -> Vec<Value> {
     let secrets = shared.catalog.secrets.iter();
     let secrets: Vec<String> = secrets
         .filter(|(_, known)| is_for(&known.projects, project))
+        // The others are only for the servers of the user.
+        .filter(|(_, known)| known.give || !known.sites.is_empty())
         .map(|(name, known)| match known.give {
             true => format!("{name} (the user is asked)"),
             false => format!("{name} (for {})", known.sites.join(", ")),
@@ -519,6 +524,10 @@ async fn secret_for(
     }
     let known = known().with_context(|| format!("The user did not save {name}."))?;
     if !known.give {
+        ensure!(
+            !known.sites.is_empty(),
+            "{name} is only for the servers of the user."
+        );
         let port = desk.tools.shared().port;
         let all = known.sites.iter().map(|site| {
             format!("https://{site}/ → http://127.0.0.1:{port}/{key}/secret/{name}/{site}/")

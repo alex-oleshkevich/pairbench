@@ -12,6 +12,7 @@ use anyhow::{Context as _, Result, bail, ensure};
 use debil_core::config::Agent;
 use debil_core::event::{Body, Item, Level, ModelInfo, TurnEnd};
 use debil_core::project;
+use debil_core::provider::supported_modes;
 use debil_core::rules::RuleStore;
 use debil_core::runtime::Runtime;
 use debil_core::server::{Ask, Client, Do, News, Own, Parts, Setup, Told};
@@ -568,6 +569,7 @@ pub async fn run(config: Config, stop: impl Future<Output = ()>) -> Result<()> {
             id: agent.id.clone(),
             name: agent.name.clone(),
             installed: agent.installed() != Some(false),
+            own_modes: supported_modes(agent.backend).is_empty(),
         });
     let info = WorkerInfo {
         name: config.name.clone(),
