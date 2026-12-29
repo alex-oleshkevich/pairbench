@@ -105,6 +105,10 @@ fn main() {
             claude_shows_the_mode_it_fell_back_to,
         ),
         (
+            "claude_shows_the_plan_that_was_asked_about",
+            claude_shows_the_plan_that_was_asked_about,
+        ),
+        (
             "claude_keeps_requests_of_background_agents",
             claude_keeps_requests_of_background_agents,
         ),
@@ -617,8 +621,11 @@ fn claude_shows_what_a_background_agent_said() {
     let mut run = start(agent(Backend::Claude, "claude"), |_| {});
     run.prompt("behind");
     assert_eq!(run.end(), TurnEnd::Completed);
-    let tools = run.tools();
-    assert_eq!(tools[0].output, "");
+    let again = run.next();
+    assert!(
+        matches!(&again, Event::Item(Item { body: Body::Tool(tool), .. }) if tool.status == ToolStatus::Running && tool.output.is_empty()),
+        "{again:?}"
+    );
     while run.tools()[0].status == ToolStatus::Running {
         run.next();
     }
@@ -634,6 +641,24 @@ fn claude_shows_the_mode_it_fell_back_to() {
     let changed = |e: &Event| matches!(e, Event::ModeChanged { mode: Mode::Code });
     assert!(run.seen.iter().any(changed));
     assert!(run.text().contains("asked for acceptEdits"));
+
+    let mut run = start(agent(Backend::Claude, "claude"), |spec| {
+        spec.mode = Mode::Bypass
+    });
+    run.prompt("no bypass");
+    assert_eq!(run.end(), TurnEnd::Completed);
+    let changed = |e: &Event| matches!(e, Event::ModeChanged { mode: Mode::Smart });
+    let told = |e: &Event| matches!(e, Event::Item(Item { body: Body::Notice { text, .. }, .. }) if text.contains("looks risky"));
+    assert!(run.seen.iter().any(changed) && run.seen.iter().any(told));
+}
+
+fn claude_shows_the_plan_that_was_asked_about() {
+    let mut run = start(agent(Backend::Claude, "claude"), |spec| {
+        spec.mode = Mode::Plan
+    });
+    run.prompt("plan");
+    while !matches!(run.next(), Event::Request(_)) {}
+    assert_eq!(run.tools()[0].input["plan"], "new");
 }
 
 fn claude_keeps_requests_of_background_agents() {
@@ -3160,9 +3185,10 @@ fn fake_claude(lines: Lines) {
         if frame["type"] != "user" {
             continue;
         }
-        let mode = match frame["message"]["content"] == "no such mode" {
-            true => Some("default".to_owned()),
-            false => mode.clone(),
+        let mode = match frame["message"]["content"].as_str() {
+            Some("no such mode") => Some("default".to_owned()),
+            Some("no bypass") => Some("auto".to_owned()),
+            _ => mode.clone(),
         };
         out(
             json!({ "type": "system", "subtype": "init", "session_id": "sess-1", "permissionMode": mode, "model": "x" }),
@@ -3264,6 +3290,10 @@ fn fake_claude(lines: Lines) {
             }
             "behind" => {
                 out(
+                    json!({ "type": "system", "subtype": "task_started", "task_id": "b", "tool_use_id": "t2",
+                    "task_type": "local_agent", "description": "hi", "is_backgrounded": true }),
+                );
+                out(
                     json!({ "type": "assistant", "parent_tool_use_id": null, "message": { "id": "m2", "content":
                     [{ "type": "tool_use", "id": "t2", "name": "Agent", "input": { "prompt": "hi", "run_in_background": true } }] } }),
                 );
@@ -3277,6 +3307,16 @@ fn fake_claude(lines: Lines) {
                         "status": "completed", "summary": "hello p2" })
                     );
                 });
+            }
+            "plan" => {
+                out(
+                    json!({ "type": "assistant", "parent_tool_use_id": null, "message": { "id": "m4", "content":
+                    [{ "type": "tool_use", "id": "t4", "name": "ExitPlanMode", "input": { "plan": "old" } }] } }),
+                );
+                out(
+                    json!({ "type": "control_request", "request_id": "p", "request": { "subtype": "can_use_tool",
+                    "tool_name": "ExitPlanMode", "tool_use_id": "t4", "input": { "plan": "new" } } }),
+                );
             }
             "no such mode" => {
                 let asked = lines.next().unwrap();
