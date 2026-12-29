@@ -397,12 +397,12 @@ impl Hub {
     }
 
     async fn keep(&self, kind: Kept, name: String, value: Value) -> Said {
-        self.save(kind, name, value).await?;
+        self.put(kind, name, value).await?;
         self.programs.renew();
         Ok(Value::Null)
     }
 
-    async fn save(&self, kind: Kept, name: String, value: Value) -> Said {
+    async fn put(&self, kind: Kept, name: String, value: Value) -> Said {
         let good = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
         if name.is_empty() || !name.chars().all(good) {
             return Err("A name has letters, digits, _ and - only.".into());
@@ -419,7 +419,7 @@ impl Hub {
         let tool = self.state().vault.tools.get(&name).cloned();
         let mut tool = tool.ok_or("This server is no longer there.")?;
         tool.assign(project, on);
-        self.save(Kept::Tool, name, json!(tool)).await
+        self.put(Kept::Tool, name, json!(tool)).await
     }
 
     async fn move_session(&self, session: String, to: &str) -> Said {
