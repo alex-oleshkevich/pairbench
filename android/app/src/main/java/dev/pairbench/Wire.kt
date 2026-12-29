@@ -311,6 +311,7 @@ object Out {
     fun command(c: Command) = obj("command" to obj("id" to c.id, "worker" to c.worker, "what" to c.what))
 
     fun to(session: String, what: JsonElement) = obj("ask" to obj("to" to listOf(session, what)))
+    fun addProject(dir: String) = obj("ask" to obj("add_space" to dir))
     fun create(session: JsonObject, prompt: JsonObject) = obj("ask" to obj("create" to listOf(session, prompt)))
     fun switch(session: String, agent: String, model: String?, effort: String? = null) =
         obj("own" to obj("switch" to obj("session" to session, "to" to obj("agent" to agent, "model" to model, "effort" to effort))))

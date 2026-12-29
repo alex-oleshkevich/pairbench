@@ -102,6 +102,7 @@ class WireTest {
         same("""{"hello":{"token":"k"}}""", Out.hello("k"))
         same("""{"watch":{"s0":{"epoch":"e","number":3}}}""", Out.watch(mapOf("s0" to Place("e", 3))))
         same("""{"command":{"id":"1","worker":"w","what":{"ask":{"to":["s0","stop"]}}}}""", Out.command(Command("1", "w", Out.to("s0", Do.stop))))
+        same("""{"ask":{"add_space":"/p"}}""", Out.addProject("/p"))
         same("""{"submit":{"prompt":{"text":"a","images":["/i.png"]},"when":"now","terminal":null}}""", Do.submit(Out.prompt("a", listOf("/i.png")), true))
         same("""{"own":{"switch":{"session":"s","to":{"agent":"codex","model":null,"effort":null}}}}""", Out.switch("s", "codex", null))
         same("""{"own":{"switch":{"session":"s","to":{"agent":"codex","model":"m","effort":"high"}}}}""", Out.switch("s", "codex", "m", "high"))

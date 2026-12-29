@@ -237,12 +237,14 @@ fun AddProject(state: State, worker: String, added: (String) -> Unit, close: () 
     }
 
     fun confirm() = go {
-        if (tab == "folder") added(state.api.worker<Folders>(worker, "folders", path.trim().ifEmpty { "~" }).dir)
+        val dir = if (tab == "folder") state.api.worker<Folders>(worker, "folders", path.trim().ifEmpty { "~" }).dir
         else {
             var to = into.trim()
             if (to == "~" || to.startsWith("~/")) to = state.api.worker<Folders>(worker, "folders", "~").dir + to.drop(1)
-            added(state.api.worker<String>(worker, "clone", mapOf("address" to address.trim(), "into" to to)))
+            state.api.worker<String>(worker, "clone", mapOf("address" to address.trim(), "into" to to))
         }
+        state.link.addProject(worker, dir)
+        added(dir)
     }
 
     LaunchedEffect(worker) { browse("~") }
