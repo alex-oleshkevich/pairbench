@@ -119,7 +119,7 @@
       if (meta) {
         const own = link.copy.head!.agent_modes;
         for (const mode of own) all.push(["edit", t("Режим: {0}", mode.name), "", () => link.to(id, { agent_mode: mode.id })]);
-        if (!own.length) for (const [mode, [name]] of Object.entries(MODES)) all.push(["edit", t("Режим: {0}", name), "", () => link.to(id, { mode: mode as Mode })]);
+        if (!own.length && !link.workers.get(row.worker)?.agents.find((a) => a.id === row.agent)?.own_modes) for (const [mode, [name]] of Object.entries(MODES)) all.push(["edit", t("Режим: {0}", name), "", () => link.to(id, { mode: mode as Mode })]);
         if (meta.queue_paused && meta.queue.length) all.push(["play", t("Продолжить очередь"), "", () => link.to(id, "resume_queue")]);
         if (meta.goal) all.push(["x", t("Снять цель"), "", () => link.to(id, "drop_goal")]);
         if (meta.switch) all.push(["x", t("Отменить смену агента"), "", () => link.switchTo(id, { agent: row.agent, model: null })]);

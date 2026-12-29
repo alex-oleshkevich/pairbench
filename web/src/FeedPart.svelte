@@ -43,7 +43,7 @@
     for (const entry of shown) {
       const { kind, id } = entry.item;
       // The card of a subagent stands by itself, so that it can be found, and a page is there to be seen.
-      const card = entry.item.kind === "tool" && (entry.item.tool === "agent" || feed.under.has(id) || !!shownPage(entry.item));
+      const card = entry.item.kind === "tool" && (entry.item.tool === "agent" || feed.under.has(id) || entry.item.name === "AskUserQuestion" || !!shownPage(entry.item));
       if (card || (kind !== "tool" && kind !== "thought")) all.push({ key: id, deeds: null, entry });
       else if (all.at(-1)?.deeds) all.at(-1)!.deeds!.push(entry.item);
       else all.push({ key: id, deeds: [entry.item], entry });

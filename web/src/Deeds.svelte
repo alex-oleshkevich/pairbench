@@ -19,10 +19,15 @@
     const files = new Set(tried.filter((t) => t.tool === "edit").map((t) => t.title)).size;
     const commands = tried.filter((t) => t.tool === "execute").length;
     const rest = tried.length - tried.filter((t) => t.tool === "edit" || t.tool === "execute").length;
-    const one = (n: number) => n % 10 === 1 && n % 100 !== 11;
+    const form = (n: number) => {
+      if (n % 10 === 1 && n % 100 !== 11) return 0;
+      return n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 1 : 2;
+    };
+    const changed = many(files, "файл", "файла", "файлов");
+    const ran = many(commands, "команда", "команды", "команд");
     const parts = [
-      files && (one(files) ? t("изменён {0}", many(files, "файл", "файла", "файлов")) : t("изменено {0}", many(files, "файл", "файла", "файлов"))),
-      commands && (one(commands) ? t("выполнена {0}", many(commands, "команда", "команды", "команд")) : t("выполнено {0}", many(commands, "команда", "команды", "команд"))),
+      files && [t("изменён {0}", changed), t("изменены {0}", changed), t("изменено {0}", changed)][form(files)],
+      commands && [t("выполнена {0}", ran), t("выполнены {0}", ran), t("выполнено {0}", ran)][form(commands)],
       rest && many(rest, "другое действие", "других действия", "других действий"),
     ].filter(Boolean);
     const text = parts.join(", ") || (tools.length ? "" : t("рассуждения"));

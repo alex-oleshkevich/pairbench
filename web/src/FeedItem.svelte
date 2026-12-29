@@ -25,6 +25,8 @@
   const under = $derived(feed.under.get(item.id) ?? []);
   let open = $state(false);
   const page = $derived(shownPage(item));
+  // Claude tells the answers only in the text of the result, as "question"="answer".
+  const asked = $derived(item.kind === "tool" && item.name === "AskUserQuestion" ? [...(item.output ?? "").matchAll(/"([^"]*)"="([^"]*)"/g)] : null);
 
   const attached = $derived(item.kind === "user" ? names(item.images, item.context) : []);
 
@@ -32,7 +34,7 @@
   const short = $derived.by(() => {
     if (item.kind !== "user") return "";
     const lines = item.text.split("\n");
-    if (item.text.length < 4000 && lines.length < 40) return item.text;
+    if (item.text.length <= 4000 && lines.length <= 40) return item.text;
     return `${lines.slice(0, 20).join("\n").slice(0, 2000)}…`;
   });
 
@@ -72,6 +74,10 @@
   {/if}
 {:else if page}
   <Shown {...page} />
+{:else if asked}
+  {#if item.kind === "tool" && item.status !== "running"}
+    <p class="item mu sm" data-item={item.id}>{#each asked as [, question, answer], n (n)}<span class="qa">{question} <b>{answer}</b></span>{:else}{t("Вопрос остался без ответа")}{/each}</p>
+  {/if}
 {:else if item.kind === "tool" && (item.tool === "agent" || under.length)}
   <details class="item tool" data-item={item.id} bind:open>
     <summary class="row">
@@ -114,6 +120,8 @@
   .attached { display: flex; flex-wrap: wrap; gap: 4px 10px; white-space: normal; }
   .attached span { display: inline-flex; align-items: center; gap: 4px; }
   .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .qa { display: block; overflow-wrap: anywhere; }
+  .qa b { font-weight: 600; color: var(--ink); }
   .tool { border: 1px solid var(--ln); border-radius: 7px; }
   .tool summary { padding: 4px 10px; cursor: pointer; }
   .under { padding: 8px 10px; display: grid; gap: 6px; border-top: 1px solid var(--ln); }

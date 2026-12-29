@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import Icon from "./Icon.svelte";
   import { link } from "./link.svelte";
   import Menu from "./Menu.svelte";
@@ -31,10 +32,30 @@
     }
     return [...groups];
   });
+
+  let list: HTMLElement;
+  const shown = () => [...list.querySelectorAll<HTMLElement>(".session")].filter((s) => s.checkVisibility());
+
+  // A row that moves or goes takes the focus with it, so the next one gets it.
+  $effect.pre(() => {
+    void [pinned, projects, later, done];
+    const row = document.activeElement?.closest<HTMLElement>(".session");
+    if (!row || !list.contains(row)) return;
+    const ids = shown().map((s) => s.dataset.id);
+    const at = ids.indexOf(row.dataset.id);
+    const near = [...ids.slice(at + 1), ...ids.slice(0, at).reverse()];
+    tick().then(() => {
+      if (document.activeElement !== document.body) return;
+      const all = shown();
+      const next = near.map((id) => all.find((s) => s.dataset.id === id)).find(Boolean);
+      // With no row left, the button of a new session.
+      (next?.querySelector<HTMLElement>(".open") ?? list.querySelector("button"))?.focus();
+    });
+  });
 </script>
 
 {#snippet session(row: Row, depth: number)}
-  <div class={["session", { on: row.id === link.current }]}>
+  <div class={["session", { on: row.id === link.current }]} data-id={row.id}>
     <button class="open" style:margin-left="{depth * 14}px" aria-current={row.id === link.current} onclick={() => link.open(row.id)}>
       <span class="dot {row.state}" role="img" aria-label={STATES[row.state]} title={STATES[row.state]}></span>
       <span class={["grow el", { unread: row.unread }]}>{row.title || t("Новая сессия")}</span>
@@ -47,7 +68,7 @@
   </div>
 {/snippet}
 
-<nav aria-label={t("Сессии")}>
+<nav bind:this={list} aria-label={t("Сессии")}>
   <div class="head">
     <h2 class="grow">{t("Сессии")}</h2>
     <button class="ib" aria-label={t("Новая сессия")} title={t("Новая сессия (Alt+N)")} onclick={() => link.open(null)}><Icon name="plus" /></button>
@@ -60,7 +81,7 @@
     <h3 title={project}>{folderName(project)}</h3>
     {#each nested(rows) as [row, depth] (row.id)}{@render session(row, depth)}{/each}
   {/each}
-  {#if !all.length}<p class="mu none">{t("Сессий пока нет.")}</p>{/if}
+  {#if !all.length && link.state === "open"}<p class="mu none">{t("Сессий пока нет.")}</p>{/if}
   <div class="grow"></div>
   {#each [[t("Отложенные"), later], [t("Завершённые"), done]] as const as [name, rows] (name)}
     {#if rows.length}

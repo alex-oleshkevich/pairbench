@@ -220,9 +220,10 @@
             {/snippet}
           </Menu>
         {/if}
-        <label class="acc" title={noGit ? t("Папка не git-репозиторий") : undefined}><input type="checkbox" disabled={noGit} bind:checked={() => worktree && !noGit, (on) => (worktree = on)} onchange={() => localStorage.setItem("pairbench.worktree", String(worktree))} />{t("Отдельный worktree")}</label>
-        <span class="grow"></span>
-        <button class="btn" disabled={!ready} onclick={start}>{busy || sent ? t("Создаю") : t("Начать")}</button>
+        <div class="end">
+          <label class="acc" title={noGit ? t("Папка не git-репозиторий") : undefined}><input type="checkbox" disabled={noGit} bind:checked={() => worktree && !noGit, (on) => (worktree = on)} onchange={() => localStorage.setItem("pairbench.worktree", String(worktree))} />{t("Отдельный worktree")}</label>
+          <button class="btn" disabled={!ready} onclick={start}>{busy || sent ? t("Создаю") : t("Начать")}</button>
+        </div>
       </div>
     </div>
     {#if noGit}<p class="mu sm">{t("Отдельный worktree выключен: папка не git-репозиторий.")}</p>{/if}
@@ -251,6 +252,7 @@
   textarea { display: block; width: 100%; min-height: 84px; padding: 9px 10px; border: 0; outline: 0; background: none; resize: vertical; }
   .tools { padding: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
   .tools :global(.acc) { min-width: 0; max-width: 180px; }
+  .end { display: flex; align-items: center; gap: 8px; margin-left: auto; }
   .tools :global(.danger) { color: var(--er); }
   label { gap: 5px; cursor: pointer; white-space: nowrap; }
   label:has(:disabled) { opacity: 0.5; cursor: default; }

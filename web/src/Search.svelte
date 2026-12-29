@@ -14,6 +14,9 @@
   let { text, entries = $bindable() }: Props = $props();
 
   let problem = $state("");
+  // The host answers with no more sessions than this.
+  const FOUND = 50;
+  let cut = $state(false);
 
   function open(session: string, item: string) {
     link.go(session);
@@ -25,12 +28,14 @@
     const wanted = text.trim();
     entries = [];
     problem = "";
+    cut = false;
     if (wanted.length < 2) return;
     let stale = false;
     const timer = setTimeout(async () => {
       try {
         const found = await askHost("search", wanted);
         if (stale) return;
+        cut = found.length === FOUND;
         entries = found.flatMap(({ session, hits }) =>
           hits.map((hit): Entry => ({ icon: "chat", label: hit.text, about: link.rows.get(session)?.title || t("Новая сессия"), said: true, run: () => open(session, hit.item) })),
         );
@@ -45,6 +50,7 @@
   });
 </script>
 
+{#if cut}<p class="mu sm problem" role="status">{t("Показаны первые {0}", FOUND)}</p>{/if}
 {#if problem}<p class="er problem" role="alert">{problem}</p>{/if}
 
 <style>

@@ -137,9 +137,9 @@
       </div>
     {/if}
     {#if view.screen}
-      {#if !place}
+      {#if !place && link.state === "open"}
         <p class="empty none">{t("Проектов пока нет. Они появятся после первой сессии.")}</p>
-      {:else}
+      {:else if place}
         {#key `${view.screen}\n${place.key}`}
           {#if view.screen === "reviews"}<Reviews at={place} />{:else if view.screen === "issues"}<Issues at={place} />{:else if view.screen === "docs"}<Docs at={place} />{:else}<Flows at={place} />{/if}
         {/key}
@@ -187,7 +187,7 @@
       </nav>
       <span class="el" role="status">
         {#if link.state !== "open"}
-          {t("Нет связи с хостом, подключаюсь")}{unsent ? `. ${t("Ждут отправки: {0}", unsent)}` : ""}
+          {t("Нет связи с хостом {0}, подключаюсь", location.host)}{unsent ? `. ${t("Ждут отправки: {0}", unsent)}` : ""}
         {:else if worker && !worker.online}
           {t("Воркер {0} не на связи", worker.name)}
         {:else if view.screen}

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { askHost } from "./api";
+  import Icon from "./Icon.svelte";
   import { link } from "./link.svelte";
   import Markdown from "./Markdown.svelte";
   import { plain, said, t } from "./words";
@@ -124,7 +125,7 @@
       <fieldset>
         <legend>{plain(question.text)}</legend>
         {#each question.options as [label, about] (label)}
-          <button class="btn2" aria-pressed={answers[n]?.includes(label) ?? false} title={about} onclick={() => choose(n, label, question.multiple)}>{plain(label)}</button>
+          <button class="btn2" aria-pressed={answers[n]?.includes(label) ?? false} title={about} onclick={() => choose(n, label, question.multiple)}>{#if answers[n]?.includes(label)}<Icon name="check" size={12} /> {/if}{plain(label)}</button>
         {/each}
         <input class="field" aria-label={t("Свой ответ")} placeholder={t("Свой ответ")} onchange={(e) => own(n, question, e.currentTarget.value)} />
       </fieldset>
@@ -164,5 +165,5 @@
   fieldset { border: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
   .all { display: grid; gap: 8px; min-width: 0; }
   legend { padding: 0 0 6px; }
-  [aria-pressed="true"] { border-color: var(--ac); background: var(--acs); }
+  [aria-pressed="true"] { border: 2px solid var(--ac); background: var(--acs); color: var(--ac); font-weight: 600; }
 </style>

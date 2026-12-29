@@ -97,10 +97,10 @@
       <li>
         <div class="grow">
           <code class="path">{tree.path}</code>
-          <p class="mu sm">
-            {tree.branch ?? t("без ветки")}, {bytes(tree.size)}<!--
-            -->{#each tree.sessions as id (id)}
-              {", "}{#if link.rows.has(id)}<button class="go" onclick={() => show(id)}>{link.rows.get(id)!.title || t("Новая сессия")}</button>{:else}{id}{/if}
+          <p class="mu sm about">
+            <span>{tree.branch ?? t("без ветки")}</span><span>{bytes(tree.size)}</span>
+            {#each tree.sessions as id (id)}
+              {#if link.rows.has(id)}<button class="go" onclick={() => show(id)}>{link.rows.get(id)!.title || t("Новая сессия")}</button>{:else}<span>{id}</span>{/if}
             {/each}
           </p>
           {#if tree.kept}<p class="sm wa">{why(tree.kept)}</p>{/if}
@@ -127,6 +127,7 @@
 
 <style>
   .path { display: block; overflow-wrap: anywhere; }
+  .about { display: flex; flex-wrap: wrap; column-gap: 12px; }
   .go { color: var(--ac); }
   fieldset { border: 0; padding: 0; display: grid; gap: 4px; }
   legend { margin-bottom: 4px; }

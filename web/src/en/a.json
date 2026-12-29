@@ -18,7 +18,6 @@
   "Список сессий (Ctrl+B)": "Session list (Ctrl+B)",
   "Сессии": "Sessions",
   "{0}, ждут вас: {1}": "{0}, waiting for you: {1}",
-  "Нет связи с хостом, подключаюсь": "No connection to the host, connecting",
   "Ждут отправки: {0}": "Waiting to be sent: {0}",
   "Воркер {0} не на связи": "Worker {0} is offline",
   "Рабочая зона (Ctrl+J)": "Workspace (Ctrl+J)",

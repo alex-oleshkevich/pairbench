@@ -357,5 +357,20 @@
   "Настройки: {0}": "Settings: {0}",
   "Тема: {0}": "Theme: {0}",
   "Язык: {0}": "Language: {0}",
-  "Только для MCP-серверов": "Only for MCP servers"
+  "Только для MCP-серверов": "Only for MCP servers",
+  "изменены {0}": "changed {0}",
+  "выполнены {0}": "ran {0}",
+  "Новая строка": "New line",
+  "Отправить сразу, сохранить замечание к строке": "Send now, save a line comment",
+  "Выбор в подсказках, меню и палитре": "Choose in hints, menus and the palette",
+  "Принять подсказку": "Accept a hint",
+  "Закрыть меню, окно или панель, отменить диктовку": "Close a menu, window or panel, cancel dictation",
+  "Выйти из терминала или эмулятора": "Leave the terminal or the emulator",
+  "Копировать из терминала": "Copy from the terminal",
+  "Вставить в терминал": "Paste into the terminal",
+  "Ширина агента, когда выбран разделитель": "Agent width, with the divider focused",
+  "Нет связи с хостом {0}, подключаюсь": "No link to the host {0}, connecting",
+  "Показаны первые {0}": "Showing the first {0}",
+  "Подключено: {0}": "Connected: {0}",
+  "Вопрос остался без ответа": "The question got no answer"
 }

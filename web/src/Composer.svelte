@@ -182,7 +182,7 @@
     if (typed.startsWith("/")) {
       const own = [
         { id: "goal", description: t("Работать, пока условие не выполнено") },
-        ...(copy.head?.agent_commands ?? []),
+        ...(copy.head?.agent_commands ?? []).filter((c) => c.id !== "goal"),
       ];
       const firsts = ["clear", "compact", "goal"];
       return own
@@ -227,7 +227,8 @@
     }
     const at = typed.startsWith("@");
     const before = text.slice(0, box.selectionStart);
-    typed = /(?:^|\s)([@/][^\s]*)$/.exec(before)?.[1] ?? "";
+    // The pattern tries every place, which is slow on a long text.
+    typed = /(?:^|\s)([@/][^\s]*)$/.exec(before.slice(-500))?.[1] ?? "";
     if (typed.startsWith("/") && before.trimStart() !== typed) typed = "";
     chosen = 0;
     if (typed.startsWith("@") && !at) askWorker(row.worker, "terminals", row.id).then((all) => (terminal = all.length > 0), () => (terminal = false));
@@ -464,7 +465,7 @@
     {#if meta}
       {#if ownModes?.length || !agents.find((a) => a.id === row.agent)?.own_modes}
         <Menu label={t("Режим")} class="acc" up>
-          {#snippet button()}{ownModes?.length ? (ownModes.find((m) => m.id === meta.agent_mode)?.name ?? t("Режим")) : MODES[meta.mode][0]} <Icon name="chevd" size={12} />{/snippet}
+          {#snippet button()}<span class="el">{ownModes?.length ? (ownModes.find((m) => m.id === meta.agent_mode)?.name ?? t("Режим")) : MODES[meta.mode][0]}</span><Icon name="chevd" size={12} />{/snippet}
           {#snippet children(close)}
             {#each ownModes ?? [] as mode (mode.id)}
               <button class={["mi two", { on: mode.id === meta.agent_mode }]} onclick={() => { link.to(row.id, { agent_mode: mode.id }); close(); }}>
@@ -481,7 +482,7 @@
         </Menu>
       {/if}
       <Menu label={t("Агент и модель")} class="acc" up>
-        {#snippet button()}{model?.name ?? ((!meta.switch && meta.model) || name(next))} <Icon name="chevd" size={12} />{/snippet}
+        {#snippet button()}<span class="el">{model?.name ?? ((!meta.switch && meta.model) || name(next))}</span><Icon name="chevd" size={12} />{/snippet}
         {#snippet children(close)}
           {#each agents as agent (agent.id)}
             <button class={["mi", { on: agent.id === next }]} disabled={!agent.installed} onclick={() => { choose(agent.id); close(); }}>
@@ -551,11 +552,17 @@
 </div>
 
 <style>
-  .composer { position: relative; width: calc(100% - 20px); max-width: 860px; margin: 0 auto 10px; padding: 8px 6px 6px 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; border: 1px solid var(--ln); border-radius: 7px; background: var(--sf); }
+  .composer { container-type: inline-size; position: relative; width: calc(100% - 20px); max-width: 860px; margin: 0 auto 10px; padding: 8px 6px 6px 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; border: 1px solid var(--ln); border-radius: 7px; background: var(--sf); }
   .composer:focus-within { border-color: var(--ac); }
   textarea { width: 100%; padding: 0; border: 0; outline: 0; background: none; resize: none; field-sizing: content; max-height: 40vh; }
   .hints { position: absolute; z-index: 3; left: 0; right: 0; bottom: calc(100% + 4px); padding: 4px; max-height: 320px; overflow: auto; border: 1px solid var(--ln); border-radius: 7px; background: var(--sf); box-shadow: 0 8px 24px rgb(16 20 21 / 0.18); }
-  .tools { flex-wrap: wrap; gap: 2px; margin-left: -5px; }
+  .tools { gap: 2px; margin-left: -5px; }
+  .tools :global(.acc) { min-width: 0; }
+  @container (width < 400px) {
+    .tools { flex-wrap: wrap; }
+    .tools :global(.acc), .tools::after { order: -1; }
+    .tools::after { content: ""; flex-basis: 100%; }
+  }
   .end { display: flex; align-items: center; gap: 2px; margin-left: auto; }
   .queued { padding-bottom: 6px; border-bottom: 1px solid var(--ln); }
   @media (width < 720px) { .queued { flex-wrap: wrap; justify-content: flex-end; } .queued .grow { flex-basis: 100%; } }
