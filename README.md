@@ -148,7 +148,7 @@ just test
 - `crates/desktop`: клиент на GPUI.
 - `web`: веб на Svelte.
 - `android`: приложение на Kotlin и Compose.
-- `words`: переводы сообщений программы, их читает приложение Android.
+- `words`: переводы сообщений программы, их читают все клиенты.
 - `docs`: план, уроки, макеты.
 - `assets`: значок.
 - `install.sh`, `justfile`: установка и рецепты.

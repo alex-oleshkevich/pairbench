@@ -1252,7 +1252,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:ed3883c78cfcf34b2bc8c8bc79827704af41b44637c16636349f885244fa42a0
+  content_hash: sha256:94779d220867ec5116f49a79a280674e9bf1fd49962ab90913645a6cb94677e4
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/live-testing/scripts/desk.py
@@ -2251,7 +2251,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:ed3883c78cfcf34b2bc8c8bc79827704af41b44637c16636349f885244fa42a0
+  content_hash: sha256:94779d220867ec5116f49a79a280674e9bf1fd49962ab90913645a6cb94677e4
 - kind: project-relative
   target: claude
   value: .claude/skills/live-testing/scripts/desk.py
@@ -2584,10 +2584,10 @@ local_deployed_files:
 - .claude/skills/wire-change/SKILL.md
 local_deployed_file_hashes:
   .agents/skills/interface/SKILL.md: sha256:a7190c9a7fae2b45ea9cce17b672f4f683b5b7565ac595f79eb940596727dc39
-  .agents/skills/live-testing/SKILL.md: sha256:ed3883c78cfcf34b2bc8c8bc79827704af41b44637c16636349f885244fa42a0
+  .agents/skills/live-testing/SKILL.md: sha256:94779d220867ec5116f49a79a280674e9bf1fd49962ab90913645a6cb94677e4
   .agents/skills/live-testing/scripts/desk.py: sha256:0eac9a21e1fb18915e9e9c674e2f481dbacb9322feb05c1dee4d4aed0a4731b5
   .agents/skills/wire-change/SKILL.md: sha256:ac8f69127d4fe007218c4c70568d32752039f347a1c398cd2751f5f5b2291bcb
   .claude/skills/interface/SKILL.md: sha256:a7190c9a7fae2b45ea9cce17b672f4f683b5b7565ac595f79eb940596727dc39
-  .claude/skills/live-testing/SKILL.md: sha256:ed3883c78cfcf34b2bc8c8bc79827704af41b44637c16636349f885244fa42a0
+  .claude/skills/live-testing/SKILL.md: sha256:94779d220867ec5116f49a79a280674e9bf1fd49962ab90913645a6cb94677e4
   .claude/skills/live-testing/scripts/desk.py: sha256:0eac9a21e1fb18915e9e9c674e2f481dbacb9322feb05c1dee4d4aed0a4731b5
   .claude/skills/wire-change/SKILL.md: sha256:ac8f69127d4fe007218c4c70568d32752039f347a1c398cd2751f5f5b2291bcb

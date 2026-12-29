@@ -120,7 +120,7 @@ fun Frame(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth >= 600.dp
+        val wide = wide(maxWidth)
         @Composable
         fun aside(modifier: Modifier) = Column(modifier.fillMaxHeight()) {
             Header(stringResource(title), actions = tools)

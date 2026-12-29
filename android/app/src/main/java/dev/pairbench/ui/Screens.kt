@@ -179,7 +179,7 @@ fun Remote(state: State, row: Row, device: Boolean, modifier: Modifier = Modifie
                     for (found in info?.get("devices").list().map { it.jsonObject }) {
                         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("${found["name"].text()}, ${found["version"].text()}", Modifier.weight(1f))
-                            TextButton({ act(obj("start" to found["id"].text())) }, enabled = info?.get("obstacle")?.text().isNullOrEmpty()) { Text(stringResource(R.string.start)) }
+                            TextButton({ act(obj("start" to found["id"].text())) }, enabled = info?.get("obstacle")?.text().isNullOrEmpty()) { Text(stringResource(R.string.run_flow)) }
                         }
                     }
                     if (info != null && info["devices"].list().isEmpty()) Muted(stringResource(R.string.no_devices))

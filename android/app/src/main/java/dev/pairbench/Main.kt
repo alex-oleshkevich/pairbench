@@ -1,5 +1,6 @@
 package dev.pairbench
 
+import androidx.compose.ui.platform.LocalConfiguration
 import android.app.Application
 import android.content.Context
 import android.content.Intent
@@ -67,7 +68,8 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) take(intent)
         setContent {
             val dark = when (state.theme) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
-            LaunchedEffect(dark) {
+            // The system puts its own icons back after a turn of the screen.
+            LaunchedEffect(dark, LocalConfiguration.current) {
                 val bars = if (dark) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0)
                 enableEdgeToEdge(bars, bars)
             }

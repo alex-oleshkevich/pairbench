@@ -1,5 +1,7 @@
 package dev.pairbench.ui
 
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalResources
 import dev.pairbench.R
 import android.net.Uri
@@ -133,7 +135,10 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
         }
     }
 
+    val focus = remember { FocusRequester() }
+
     fun take(text: String, images: List<String>, others: List<String>): String {
+        focus.requestFocus()
         val before = editing?.before ?: rewriting?.before ?: field.text
         if (editing == null && rewriting == null) box.aside = files.toList()
         files.clear()
@@ -421,7 +426,7 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
             val placeholder = stringResource(R.string.write_agent)
             BasicTextField(
                 field, ::change,
-                Modifier.fillMaxWidth().heightIn(max = 160.dp).padding(horizontal = 8.dp, vertical = 8.dp).semantics { contentDescription = placeholder },
+                Modifier.fillMaxWidth().heightIn(max = 160.dp).padding(horizontal = 8.dp, vertical = 8.dp).focusRequester(focus).semantics { contentDescription = placeholder },
                 readOnly = sending,
                 textStyle = style,
                 cursorBrush = SolidColor(colors.ac),
