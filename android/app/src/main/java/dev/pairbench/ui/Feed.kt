@@ -168,7 +168,7 @@ fun Feed(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) {
                         when {
                             head?.interrupting == true -> stringResource(R.string.stopping)
                             held -> stringResource(R.string.held)
-                            else -> head?.statusLine.orEmpty().ifEmpty { stringResource(R.string.state_running) }
+                            else -> LocalContext.current.said(head?.statusLine.orEmpty()).ifEmpty { stringResource(R.string.state_running) }
                         },
                     )
                 }
@@ -568,8 +568,8 @@ fun RequestCard(state: State, session: String, request: Request) {
                 if (request.options.isEmpty()) Field(instead, { instead = it }, stringResource(R.string.instead))
                 if (request.options.isNotEmpty()) {
                     for (option in request.options) {
-                        if (option.allows) Primary(plain(option.label), Modifier.fillMaxWidth()) { answer(Answer.option(option.id)) }
-                        else Secondary(plain(option.label), Modifier.fillMaxWidth()) { answer(Answer.option(option.id)) }
+                        if (option.allows) Primary(plain(context.said(option.label)), Modifier.fillMaxWidth()) { answer(Answer.option(option.id)) }
+                        else Secondary(plain(context.said(option.label)), Modifier.fillMaxWidth()) { answer(Answer.option(option.id)) }
                     }
                 } else if (words.isNotEmpty()) {
                     Primary(stringResource(R.string.deny_reply), Modifier.fillMaxWidth()) { answer(Answer.deny(words)) }

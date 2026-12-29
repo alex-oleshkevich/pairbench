@@ -192,7 +192,9 @@ fn reply(tool: &Tool) -> Option<&str> {
         "he user declined this and said: ",
         "he user wants changes to the plan: ",
     ];
-    let mut found = heads.iter().filter_map(|head| tool.output.split_once(*head));
+    let mut found = heads
+        .iter()
+        .filter_map(|head| tool.output.split_once(*head));
     let (_, said) = found.next()?;
     Some(said.trim()).filter(|said| tool.status == ToolStatus::Declined && !said.is_empty())
 }
@@ -1315,7 +1317,7 @@ impl Render for Feed {
                 _ if head.meta.held => t("Ждёт свободного места на воркере").to_owned(),
                 _ if head.interrupting => t("Останавливаю").to_owned(),
                 "" => t("Работает").to_owned(),
-                line => line.to_owned(),
+                line => ui::said(line),
             });
         let loaded = hub.is_loaded(&self.session);
         let sending: Vec<SharedString> = hub

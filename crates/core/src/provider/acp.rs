@@ -167,6 +167,14 @@ async fn connect(spec: &SessionSpec) -> Result<(Wire, Value)> {
         Err(error) => {
             let tail = wire.process.stderr_tail();
             wire.stop().await;
+            // The library refuses another version itself, in words of its own.
+            if let Some((_, theirs)) = error.to_string().split_once("peer negotiated ") {
+                let theirs = theirs.split(';').next().unwrap_or(theirs);
+                bail!(
+                    "{} speaks ACP version {theirs}, only version 1 is supported",
+                    spec.agent.name
+                )
+            }
             bail!("{} did not start: {error}\n{tail}", spec.agent.name)
         }
     }

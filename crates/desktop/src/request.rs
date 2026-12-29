@@ -401,7 +401,7 @@ impl Requests {
                 .map(|option| {
                     let button = plain(
                         id(&format!("choice-{}", option.id), own),
-                        visible(&option.label),
+                        visible(&ui::said(&option.label)),
                     );
                     let answer = Answer::Option(option.id.clone());
                     Self::button(button, own, answer, Remember::Once, cx)
