@@ -292,6 +292,7 @@
 ["This is not the name of a file.", "Это не имя файла."],
 ["This kernel has no Landlock, which the sandbox needs.", "В ядре нет Landlock, а он нужен песочнице."],
 ["This run does not wait for that.", "Запуск этого не ждёт."],
+["This server is no longer there.", "Этого сервера уже нет."],
 ["This server only lets people resolve discussions on the web.", "Этот сервер даёт закрывать обсуждения только в вебе."],
 ["This session is read-only right now.", "Сессия сейчас только для чтения."],
 ["This worker does not know this session any more.", "Этот воркер больше не знает эту сессию."],

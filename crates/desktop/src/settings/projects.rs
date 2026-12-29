@@ -1,3 +1,4 @@
+use super::servers::{self, Pool};
 use super::sources::Sources;
 use super::{line, list};
 use crate::hub::{Hub, Told, when_done};
@@ -27,6 +28,7 @@ fn example() -> [String; 5] {
 pub struct Projects {
     hub: Entity<Hub>,
     cards: BTreeMap<(String, PathBuf), Entity<Project>>,
+    pool: Entity<Pool>,
     _told: Subscription,
 }
 
@@ -39,6 +41,7 @@ impl Projects {
             }
         });
         let mut projects = Self {
+            pool: cx.new(|cx| Pool::new(hub.clone(), cx)),
             hub,
             cards: BTreeMap::new(),
             _told,
@@ -56,7 +59,8 @@ impl Projects {
         self.cards.retain(|key, _| all.contains(key));
         for key in all {
             self.cards.entry(key.clone()).or_insert_with(|| {
-                cx.new(|cx| Project::new(key.0, key.1, hub.clone(), window, cx))
+                let pool = self.pool.clone();
+                cx.new(|cx| Project::new(key.0, key.1, hub.clone(), pool, window, cx))
             });
         }
     }
@@ -105,6 +109,8 @@ struct Project {
     hub: Entity<Hub>,
     known: Option<Known>,
     sources: Entity<Sources>,
+    pool: Entity<Pool>,
+    _pool: Subscription,
     error: String,
     busy: bool,
     example: bool,
@@ -115,6 +121,7 @@ impl Project {
         worker: String,
         dir: PathBuf,
         hub: Entity<Hub>,
+        pool: Entity<Pool>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -126,6 +133,8 @@ impl Project {
             hub,
             known: None,
             sources,
+            _pool: cx.observe(&pool, |_, _, cx| cx.notify()),
+            pool,
             error: String::new(),
             busy: false,
             example: false,
@@ -217,6 +226,7 @@ impl Render for Project {
             rows.push(line().child(ui::problem(self.error.clone(), cx)));
         }
         rows.push(line().child(self.sources.clone()));
+        rows.push(servers::list(&self.pool, &self.dir, cx));
         match &self.known {
             Some(known) => {
                 let about = &known.about;

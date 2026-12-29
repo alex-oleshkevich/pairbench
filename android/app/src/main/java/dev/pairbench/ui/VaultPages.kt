@@ -11,12 +11,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.pairbench.*
 import dev.pairbench.R
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonElement
 
-private class Held(val vault: Vault?, val error: String, val reload: () -> Unit, val drop: (String, String) -> Unit)
+class Held(val vault: Vault?, val error: String, val reload: () -> Unit, val drop: (String, String) -> Unit)
 
 @Composable
-private fun held(state: State): Held {
+fun held(state: State): Held {
     var vault by remember { mutableStateOf<Vault?>(null) }
     var error by remember { mutableStateOf("") }
     var version by remember { mutableIntStateOf(0) }
@@ -59,6 +61,11 @@ private fun Entry(name: String, about: String, edit: () -> Unit, remove: () -> U
 @Composable
 private fun ProjectBoxes(state: State, chosen: List<String>, change: (List<String>) -> Unit) {
     Muted(stringResource(R.string.projects_none_all))
+    Boxes(state, chosen, change)
+}
+
+@Composable
+private fun Boxes(state: State, chosen: List<String>, change: (List<String>) -> Unit) {
     val all = (state.link.workers.values.flatMap { it.projects } + chosen).distinct()
     Column { for (dir in all) Tick(folderName(dir), dir in chosen) { change(if (it) chosen + dir else chosen - dir) } }
 }
@@ -171,7 +178,7 @@ fun ToolsAndSkills(state: State) {
         }
         Text(stringResource(R.string.mcp_servers), style = MaterialTheme.typography.titleSmall)
         if (vault.tools.isEmpty()) Muted(stringResource(R.string.no_servers))
-        for ((name, tool) in vault.tools) Entry(name, "${aboutTool(tool)}. ${inProjects(tool.projects)}", { editing = "tool" to name }) { held.drop("tool", name) }
+        for ((name, tool) in vault.tools) Entry(name, "${aboutTool(tool)}. ${if (tool.unassigned) stringResource(R.string.in_no_project) else inProjects(tool.projects)}", { editing = "tool" to name }) { held.drop("tool", name) }
         Text(stringResource(R.string.skills), style = MaterialTheme.typography.titleSmall)
         if (vault.skills.isEmpty()) Muted(stringResource(R.string.no_skills))
         for ((name, skill) in vault.skills) Entry(name, "${skill.about.removeSuffix(".")}. ${inProjects(skill.projects)}", { editing = "skill" to name }) { held.drop("skill", name) }
@@ -180,10 +187,38 @@ fun ToolsAndSkills(state: State) {
     if (vault != null) ToolForm(state, kind, old, vault) { editing = null; held.reload() }
 }
 
+@Composable
+fun ProjectServers(state: State, dir: String, held: Held) {
+    val vault = held.vault
+    var adding by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    val before = remember { Mutex() }
+    Muted(stringResource(R.string.host_mcp))
+    if (held.error.isNotEmpty()) Problem(held.error)
+    if (vault == null) {
+        if (held.error.isEmpty()) Muted(stringResource(R.string.loading))
+        return
+    }
+    if (vault.tools.isEmpty()) Muted(stringResource(R.string.no_servers))
+    for ((name, tool) in vault.tools) {
+        Tick(name, tool.everywhere || dir in tool.projects, if (tool.everywhere) stringResource(R.string.in_all_projects) else null, !tool.everywhere) { on ->
+            state.run {
+                before.withLock {
+                    attempt { state.api.host<JsonElement>("assign", listOf(name, dir, on)) }.onSuccess { error = "" }.onFailure { error = it.message.orEmpty() }
+                }
+                held.reload()
+            }
+        }
+    }
+    if (error.isNotEmpty()) Problem(error)
+    Secondary(stringResource(R.string.add_server)) { adding = true }
+    if (adding) ToolForm(state, "tool", "", vault, dir) { adding = false; held.reload() }
+}
+
 private data class KeyValue(val key: String, val value: String)
 
 @Composable
-private fun ToolForm(state: State, first: String, old: String, vault: Vault, close: () -> Unit) {
+fun ToolForm(state: State, first: String, old: String, vault: Vault, project: String? = null, close: () -> Unit) {
     var kind by remember { mutableStateOf(first) }
     val tool = if (first == "tool") vault.tools[old] else null
     val skill = if (first == "skill") vault.skills[old] else null
@@ -192,14 +227,15 @@ private fun ToolForm(state: State, first: String, old: String, vault: Vault, clo
     var pairs by remember { mutableStateOf((if (tool?.url.isNullOrEmpty()) tool?.env else tool.headers).orEmpty().map { KeyValue(it.key, it.value) }) }
     var about by remember { mutableStateOf(skill?.about.orEmpty()) }
     var text by remember { mutableStateOf(skill?.text.orEmpty()) }
-    var projects by remember { mutableStateOf((tool?.projects ?: skill?.projects).orEmpty()) }
+    var projects by remember { mutableStateOf(tool?.projects ?: skill?.projects ?: listOfNotNull(project)) }
+    var only by remember { mutableStateOf(tool?.everywhere != true) }
     var wrong by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val web = Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(target.trim())
     val exists = stringResource(R.string.name_exists)
     val badAddress = stringResource(R.string.address_scheme)
     val ready = !busy && name.matches(Regex("[A-Za-z0-9_-]+")) && if (kind == "tool") target.isNotBlank() else about.isNotBlank() && text.isNotBlank()
-    val title = if (old.isEmpty()) R.string.add else if (kind == "tool") R.string.change_server else R.string.change_skill
+    val title = if (project != null) R.string.add_server else if (old.isEmpty()) R.string.add else if (kind == "tool") R.string.change_server else R.string.change_skill
 
     Sheet(stringResource(title), close, stringResource(if (old.isEmpty()) R.string.add else R.string.save), ready, {
         wrong = when {
@@ -215,7 +251,8 @@ private fun ToolForm(state: State, first: String, old: String, vault: Vault, clo
                 val none = emptyMap<String, String>()
                 mapOf(
                     "url" to if (web) target.trim() else "", "command" to if (web) "" else target.trim(),
-                    "headers" to if (web) values else none, "env" to if (web) none else values, "projects" to projects,
+                    "headers" to if (web) values else none, "env" to if (web) none else values,
+                    "projects" to projects, "unassigned" to (only && projects.isEmpty()),
                 )
             }
             state.run {
@@ -223,7 +260,7 @@ private fun ToolForm(state: State, first: String, old: String, vault: Vault, clo
             }
         }
     }) {
-        if (old.isEmpty()) Segments(listOf("tool" to stringResource(R.string.mcp_server), "skill" to stringResource(R.string.skill)), kind) { kind = it }
+        if (old.isEmpty() && project == null) Segments(listOf("tool" to stringResource(R.string.mcp_server), "skill" to stringResource(R.string.skill)), kind) { kind = it }
         Muted(stringResource(R.string.name_latin))
         if (old.isEmpty()) Field(name, { name = it }, stringResource(R.string.name), mono = true) else Text(old, fontFamily = Mono)
         if (kind == "tool") {
@@ -259,7 +296,12 @@ private fun ToolForm(state: State, first: String, old: String, vault: Vault, clo
                 }
             }, stringResource(R.string.skill_hint), mono = true, lines = 6, most = 12)
         }
-        ProjectBoxes(state, projects) { projects = it }
+        if (kind == "tool") {
+            Muted(stringResource(R.string.projects))
+            Radio(stringResource(R.string.in_all_projects), null, !only) { only = false; projects = emptyList() }
+            Radio(stringResource(R.string.in_chosen_projects), if (only && projects.isEmpty()) stringResource(R.string.stays_in_pool) else null, only) { only = true }
+            if (only) Boxes(state, projects) { projects = it }
+        } else ProjectBoxes(state, projects) { projects = it }
         if (wrong.isNotEmpty()) Problem(wrong)
     }
 }

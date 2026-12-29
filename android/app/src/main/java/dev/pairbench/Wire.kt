@@ -256,7 +256,10 @@ val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
     val env: Map<String, String> = emptyMap(),
     val headers: Map<String, String> = emptyMap(),
     val projects: List<String> = emptyList(),
-)
+    val unassigned: Boolean = false,
+) {
+    val everywhere get() = !unassigned && projects.isEmpty()
+}
 @Serializable data class Skill(val about: String = "", val text: String = "", val projects: List<String> = emptyList())
 @Serializable data class Secret(val sites: List<String> = emptyList(), val header: String = "", val give: Boolean = false, val projects: List<String> = emptyList())
 @Serializable data class Use(val secret: String, val by: String = "", val time: Long = 0, val title: String? = null)

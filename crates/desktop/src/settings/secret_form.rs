@@ -23,7 +23,7 @@ pub fn in_projects(projects: &[PathBuf]) -> String {
     }
 }
 
-pub fn project_boxes<V: 'static>(
+pub fn boxes<V: 'static>(
     chosen: &[PathBuf],
     hub: &Entity<Hub>,
     own: fn(&mut V) -> &mut Vec<PathBuf>,
@@ -51,6 +51,15 @@ pub fn project_boxes<V: 'static>(
                 cx.notify();
             }))
     });
+    h_flex().flex_wrap().gap(px(14.)).children(boxes)
+}
+
+pub fn project_boxes<V: 'static>(
+    chosen: &[PathBuf],
+    hub: &Entity<Hub>,
+    own: fn(&mut V) -> &mut Vec<PathBuf>,
+    cx: &Context<V>,
+) -> Div {
     v_flex()
         .gap(px(4.))
         .child(
@@ -59,7 +68,7 @@ pub fn project_boxes<V: 'static>(
                 .child(div().font_weight(FontWeight::MEDIUM).child(t("Проекты")))
                 .child(muted(t("(ничего не отмечено — все)"), cx)),
         )
-        .child(h_flex().flex_wrap().gap(px(14.)).children(boxes))
+        .child(boxes(chosen, hub, own, cx))
 }
 
 /// `name` is of a secret to change, or of one to add under this name.

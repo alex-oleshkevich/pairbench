@@ -563,6 +563,12 @@
     <string name="with_secret">секрет %1$s</string>
     <string name="mcp_servers">MCP-серверы</string>
     <string name="no_servers">Серверов пока нет.</string>
+    <string name="host_mcp">MCP с хоста</string>
+    <string name="add_server">Добавить сервер</string>
+    <string name="in_all_projects">Во всех проектах</string>
+    <string name="in_chosen_projects">Только в выбранных</string>
+    <string name="in_no_project">Ни в одном проекте</string>
+    <string name="stays_in_pool">Сервер останется в пуле, агенты его не увидят</string>
     <string name="skills">Скиллы</string>
     <string name="no_skills">Скиллов пока нет.</string>
     <string name="mcp_server">MCP-сервер</string>

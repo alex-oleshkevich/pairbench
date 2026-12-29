@@ -329,6 +329,8 @@ export interface HostQuery {
   port: [{ worker: string; port: number }, number];
   vault: [null, Vault];
   set_tool: [[string, Tool], null];
+  /** Gives a project a server or takes it away. One that all projects have stays as it is. */
+  assign: [[string, string, boolean], null];
   set_skill: [[string, Skill], null];
   /** Without a value the old one stays. */
   set_secret: [[string, Secret & { value: string }], null];
@@ -450,7 +452,7 @@ export interface DeviceAbout {
 export interface Limit { minutes: number; used: number; resets: number; full: boolean }
 
 /** `url` or `command`. `${secret:NAME}` in a value of `env` or `headers` stands for a secret. No projects means all. */
-export interface Tool { url: string; command: string; env: Record<string, string>; headers: Record<string, string>; projects: string[] }
+export interface Tool { url: string; command: string; env: Record<string, string>; headers: Record<string, string>; projects: string[]; unassigned?: boolean }
 export interface Skill { about: string; text: string; projects: string[] }
 /** With `give` the agent gets the value if the person agrees. Otherwise the host adds `header` (`{}` is the value,
  * empty is `Authorization: Bearer {}`) to requests to `sites`. */

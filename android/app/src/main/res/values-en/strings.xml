@@ -548,6 +548,12 @@
     <string name="with_secret">secret %1$s</string>
     <string name="mcp_servers">MCP servers</string>
     <string name="no_servers">No servers yet.</string>
+    <string name="host_mcp">MCP servers of the host</string>
+    <string name="add_server">Add server</string>
+    <string name="in_all_projects">In all projects</string>
+    <string name="in_chosen_projects">Only in chosen ones</string>
+    <string name="in_no_project">In no project</string>
+    <string name="stays_in_pool">The server stays in the pool and agents do not see it</string>
     <string name="skills">Skills</string>
     <string name="no_skills">No skills yet.</string>
     <string name="mcp_server">MCP server</string>
