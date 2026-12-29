@@ -1,13 +1,33 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import AddProject from "./AddProject.svelte";
+  import { askHost } from "./api";
   import { link } from "./link.svelte";
   import Menu from "./Menu.svelte";
   import { t } from "./words";
   import SettingsProject from "./SettingsProject.svelte";
+  import type { Vault } from "./wire";
 
   const workers = $derived([...link.workers.values()].filter((w) => w.projects.length));
   const online = $derived([...link.workers.values()].filter((w) => w.online));
   let adding = $state<string | null>(null);
+  let vault = $state.raw<Vault | null>(null);
+  let error = $state("");
+  let count = 0;
+
+  async function load() {
+    const mine = ++count;
+    try {
+      const next = await askHost("vault", null);
+      if (mine !== count) return;
+      vault = next;
+      error = "";
+    } catch (e) {
+      if (mine === count) error = (e as Error).message;
+    }
+  }
+
+  onMount(() => void load());
 </script>
 
 <div class="row">
@@ -24,10 +44,11 @@
   {/if}
 </div>
 <p class="mu">{t("Хуки, MCP-серверы и команды из репозитория работают только после того, как вы доверяете проекту. Остальное работает и без этого.")}</p>
+{#if error}<p class="er" role="alert">{error} <button class="btn2" onclick={load}>{t("Повторить")}</button></p>{/if}
 {#each workers as worker (worker.name)}
   <h3>{worker.name}</h3>
   {#if worker.online}
-    {#each worker.projects as dir (dir)}<SettingsProject worker={worker.name} {dir} />{/each}
+    {#each worker.projects as dir (dir)}<SettingsProject worker={worker.name} {dir} {vault} reload={load} />{/each}
   {:else}
     <p class="wa">{t("Воркер не на связи.")}</p>
   {/if}

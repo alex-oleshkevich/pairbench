@@ -1,13 +1,14 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { askWorker } from "./api";
+  import ProjectServers from "./ProjectServers.svelte";
   import SettingsSources from "./SettingsSources.svelte";
   import { folderName } from "./text.svelte";
   import { plain, t } from "./words";
-  import type { Project } from "./wire";
+  import type { Project, Vault } from "./wire";
 
-  interface Props { worker: string; dir: string }
-  let { worker, dir }: Props = $props();
+  interface Props { worker: string; dir: string; vault: Vault | null; reload: () => Promise<void> }
+  let { worker, dir, vault, reload }: Props = $props();
 
   const EXAMPLE = `prepare: npm ci
 copy: [.env]
@@ -69,6 +70,7 @@ buttons:
   </div>
   {#if error}<div><p class="er" role="alert">{error}</p></div>{/if}
   <SettingsSources {worker} {dir} />
+  {#if vault}<ProjectServers {dir} {vault} {reload} />{/if}
   <div>
     <p class="grow mu sm">{t("Папка на диске останется")}</p>
     <button class="btn2" disabled={busy} onclick={drop}>{t("Убрать из списка")}</button>
