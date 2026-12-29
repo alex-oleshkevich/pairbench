@@ -1,5 +1,6 @@
 package dev.pairbench.ui
 
+import androidx.compose.ui.text.style.TextOverflow
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -134,7 +135,7 @@ private fun Devices(state: State) {
                 if (i > 0) Rule()
                 Row(Modifier.heightIn(min = 60.dp).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(key.name, maxLines = 1)
+                        Text(key.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val seen = ago(key.seen, now)
                         Muted(
                             when {

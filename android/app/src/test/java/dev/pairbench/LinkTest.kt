@@ -98,8 +98,13 @@ class LinkTest {
         }
         val scope = CoroutineScope(Job())
         val store = Memory().apply { put("key", "k"); put("host", "http://127.0.0.1:1") }
-        Link(scope, sockets, store) { "" }.start()
+        val link = Link(scope, sockets, store) { "" }.apply { start() }
         assertEquals("""{"hello":{"token":"k"}}""", sent.firstOrNull())
+        sent.clear()
+        val side = Side(scope, sockets, link, "w", {}, { _, _ -> })
+        side.connect()
+        side.send(obj("size" to 1))
+        assertEquals("""{"token":"k","worker":"w"}""", sent.firstOrNull())
         scope.cancel()
     }
 

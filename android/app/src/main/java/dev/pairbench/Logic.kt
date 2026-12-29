@@ -413,3 +413,8 @@ private val HIDDEN_MARKS = Regex("[\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f
 
 /** Marks that reorder or hide characters are shown as their numbers, so that a command reads as it runs. */
 fun plain(text: String) = HIDDEN_MARKS.replace(text.replace("\r\n", "\n")) { "⟨U+%04X⟩".format(it.value[0].code) }
+
+fun edited(old: String, new: String): Pair<Int, String> {
+    val same = new.commonPrefixWith(old).length
+    return old.length - same to new.substring(same)
+}

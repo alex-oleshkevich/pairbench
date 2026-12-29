@@ -67,7 +67,7 @@ fun Enter(state: State) {
             }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Muted("PIN")
-                Field(code, { code = it }, stringResource(R.string.pin_hint), mono = true, keyboard = KeyboardOptions(keyboardType = KeyboardType.Number), onDone = ::enter)
+                Field(code, { code = it }, stringResource(R.string.pin_hint), mono = true, secret = code.length > 6, keyboard = KeyboardOptions(keyboardType = KeyboardType.Number), onDone = ::enter)
             }
             if (error.isNotEmpty()) Problem(error)
             Primary(stringResource(if (busy) R.string.connecting else R.string.connect), Modifier.fillMaxWidth(), !busy && host.isNotBlank() && (code.isNotBlank() || "#pair=" in host), ::enter)

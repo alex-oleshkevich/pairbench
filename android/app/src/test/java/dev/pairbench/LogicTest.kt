@@ -400,5 +400,10 @@ class SaidTest {
         assertEquals("Pull request #3 needs work." to true, written("Pull request #3 needs work. It has conflicts."))
         assertNull(written("Continue. And add a test."))
     }
-}
 
+    @Test fun `a word that a keyboard composes is typed once`() {
+        assertEquals(0 to "b", edited("  a", "  ab"))
+        assertEquals(1 to "d", edited("  ac", "  ad"))
+        assertEquals(1 to "", edited("  ", " "))
+    }
+}

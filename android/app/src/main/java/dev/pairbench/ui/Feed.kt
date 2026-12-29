@@ -735,11 +735,17 @@ fun Markdown(text: String, open: (String, Int?) -> Unit, modifier: Modifier = Mo
                 is Block.Heading -> Text(styled(block.spans), style = if (block.level <= 2) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall)
                 is Block.Code -> Column(Modifier.clip(RoundedCornerShape(8.dp)).background(colors.bg)) {
                     val context = LocalContext.current
-                    Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Muted(block.language, Modifier.weight(1f), lines = 1)
-                        Tap(Glyph.Copy, stringResource(R.string.copy)) { context.copy(block.text) }
+                    val button = @Composable { Tap(Glyph.Copy, stringResource(R.string.copy)) { context.copy(block.text) } }
+                    if (block.language.isEmpty()) Row {
+                        Code(block.text, Modifier.weight(1f))
+                        button()
+                    } else {
+                        Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Muted(block.language, Modifier.weight(1f), lines = 1)
+                            button()
+                        }
+                        Code(block.text)
                     }
-                    Code(block.text)
                 }
                 is Block.Entry -> Row(Modifier.padding(start = (block.depth * 16).dp)) {
                     Text(block.marker, Modifier.widthIn(min = 20.dp).padding(end = 4.dp), colors.mu, style = MaterialTheme.typography.bodyLarge)

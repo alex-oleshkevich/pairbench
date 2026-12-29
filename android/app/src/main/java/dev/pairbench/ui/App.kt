@@ -1,5 +1,8 @@
 package dev.pairbench.ui
 
+import kotlinx.serialization.json.JsonObject
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -69,16 +72,21 @@ private fun Returning(enabled: Boolean, back: () -> Unit, content: @Composable (
     Box(Modifier.fillMaxSize().graphicsLayer { translationX = progress * size.width * .15f; scaleX = 1 - progress * .05f; scaleY = 1 - progress * .05f }) { content() }
 }
 
+// A phone on its side is wide too, so the screen itself has to be large.
+@Composable
+fun wide(width: Dp) = width >= 600.dp && LocalConfiguration.current.smallestScreenWidthDp >= 600
+
 @Composable
 fun Workspace(state: State) {
     val link = state.link
     BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = wide(maxWidth)
         val width = maxWidth
         val row = link.current?.let { link.rows[it] }
         if (state.settings != null) {
             val back = { state.settings = if (state.settings.isNullOrEmpty()) null else "" }
             Returning(true, back) { Settings(state, back) }
-        } else if (width >= 600.dp && state.screen != null) {
+        } else if (wide && state.screen != null) {
             Row(Modifier.fillMaxSize()) {
                 Rail(state)
                 VerticalDivider(color = colors.ln)
@@ -86,7 +94,7 @@ fun Workspace(state: State) {
             }
         } else if (state.screen != null) {
             Screens(state, true)
-        } else if (width >= 600.dp) {
+        } else if (wide) {
             Row(Modifier.fillMaxSize()) {
                 Rail(state)
                 VerticalDivider(color = colors.ln)
@@ -112,7 +120,7 @@ fun Workspace(state: State) {
             SessionList(state, Modifier.weight(1f))
             Bar(state)
         }
-        if (state.settings == null && state.screen == null) SideChat(state, Modifier.align(Alignment.CenterEnd).then(if (width >= 600.dp) Modifier.width(420.dp) else Modifier.fillMaxWidth()))
+        if (state.settings == null && state.screen == null) SideChat(state, Modifier.align(Alignment.CenterEnd).then(if (wide) Modifier.width(420.dp) else Modifier.fillMaxWidth()))
     }
 }
 
@@ -257,7 +265,12 @@ private fun FolderPick(state: State) {
 @Composable
 private fun LocalWork(state: State, row: Row, info: PullInfo) {
     val commit = stringResource(R.string.ask_commit)
-    val target = info.base?.ifEmpty { null } ?: stringResource(R.string.main_branch)
+    val origin = state.link.copy.head?.meta?.worktree?.let { (it as? JsonObject)?.get("origin") }.takeIf { state.folder == null }
+    var checkedOut by remember(row.id, origin) { mutableStateOf<String?>(null) }
+    LaunchedEffect(row.id, origin, info.base) {
+        if (origin != null && info.base.isNullOrEmpty()) attempt { state.api.pulls<PullInfo>(row.worker, row.project, "pull") }.onSuccess { checkedOut = it.branch }
+    }
+    val target = info.base?.ifEmpty { null } ?: checkedOut ?: stringResource(R.string.main_branch)
     val merge = stringResource(R.string.ask_merge, target, row.project)
     androidx.compose.foundation.layout.Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp)) {
         if (info.dirty > 0) Secondary(stringResource(R.string.commit_work)) { state.tell(row.id, commit) }
