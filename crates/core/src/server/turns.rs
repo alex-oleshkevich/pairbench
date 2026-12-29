@@ -268,6 +268,13 @@ impl Server {
 
     /// Sends what was taken out of the queue, and puts it back if that is not possible.
     fn submit_queued(&mut self, id: &str, prompt: Prompt) {
+        if self.must_wait(id) {
+            self.with(id, |s, store| {
+                s.meta.held = true;
+                s.put_back(prompt, store);
+            });
+            return;
+        }
         if !self.submit(id, prompt.clone(), When::Next, None) {
             self.with(id, |s, store| s.put_back(prompt, store));
         }

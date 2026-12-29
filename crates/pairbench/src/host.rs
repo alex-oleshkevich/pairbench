@@ -361,6 +361,7 @@ impl Hub {
                 .collect();
             let forget = |id: String| {
                 state.sessions.remove(&id);
+                self.programs.end(&id);
                 self.tell_all(&ToClient::Gone(id.clone()));
                 self.db.forget(id)
             };
@@ -664,6 +665,7 @@ async fn worker(Of(hub): Of<Shared>, headers: HeaderMap, upgrade: WebSocketUpgra
             let id = state.connections;
             state.doors.insert(id, (key.id, door));
             // A new link takes the place of one that is dead without anybody having noticed.
+            state.ports.retain(|(worker, ..), _| *worker != name);
             state.links.insert(
                 name.clone(),
                 Link {

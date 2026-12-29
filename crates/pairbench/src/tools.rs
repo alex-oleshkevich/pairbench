@@ -644,7 +644,13 @@ async fn agent(desk: &Desk, session: &str, args: &Value) -> Result<String> {
         }
         "send" => {
             let id = text("session");
-            own(&id)?;
+            let (helper, meta) = (own(&id)?, desk.meta(session));
+            let meta = meta.context("The session is gone.")?;
+            ensure!(
+                !matches!(meta.mode, Mode::Ask | Mode::Plan) || helper.mode == meta.mode,
+                "{} cannot work in the mode of this session.",
+                helper.agent
+            );
             let prompt = Prompt::from(text("task").as_str());
             ensure!(!prompt.is_empty(), "Say what to send.");
             let submit = Do::Submit {

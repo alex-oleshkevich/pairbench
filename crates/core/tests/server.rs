@@ -442,11 +442,17 @@ fn only_so_many_work_at_once(mut desk: Desk) {
     let two = desk.create("two");
     desk.until("the second waits", |d| d.sessions[&two].meta.held);
     assert!(!desk.sessions[&two].is_running());
+    let three = desk.create("three");
+    desk.until("the third waits", |d| d.sessions[&three].meta.held);
+    desk.to(&three, Do::StopAll);
+    desk.until("the stop", |d| !d.sessions[&three].meta.held);
     desk.mock.say.send("1").unwrap();
     desk.mock.say.send("2").unwrap();
     desk.until("the end", |d| d.ended(&two) == 1);
     assert!(!desk.sessions[&two].meta.held && desk.sessions[&two].meta.queue.is_empty());
     assert_eq!(desk.said(&two).last().unwrap(), "2");
+    let stopped = &desk.sessions[&three];
+    assert!(!stopped.is_running() && stopped.meta.queue.len() == 1);
 }
 
 fn a_question_is_answered_by_the_copy(mut desk: Desk) {

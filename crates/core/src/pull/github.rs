@@ -2,6 +2,7 @@
 
 use super::*;
 use serde_json::{Value, json};
+use std::os::unix::process::CommandExt as _;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::sync::mpsc::RecvTimeoutError;
@@ -27,12 +28,14 @@ const LONGEST: Duration = Duration::from_secs(3 * 60);
 /// Without this `gh` waits for ever on a network that does not answer.
 pub fn finish(command: &mut Command) -> Result<Output> {
     let child = command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    // Together with the git and ssh it starts, which would hold the output open.
+    let child = child.process_group(0);
     let child = child.spawn()?;
-    let id = child.id().to_string();
+    let group = format!("-{}", child.id());
     let (running, ended) = std::sync::mpsc::channel::<()>();
     std::thread::spawn(move || {
         if ended.recv_timeout(LONGEST) == Err(RecvTimeoutError::Timeout) {
-            let _ = Command::new("kill").args(["-KILL", &id]).status();
+            let _ = Command::new("kill").args(["-KILL", "--", &group]).status();
         }
     });
     let output = child.wait_with_output()?;

@@ -374,6 +374,7 @@ impl Hub {
         let kept = self.db.put(kind.name(), name.clone(), value.clone()).await;
         kept.and_then(|()| self.state().vault.put(kind.name(), name, &value))
             .map_err(|error| format!("{error:#}"))?;
+        self.programs.renew();
         self.tell_catalog();
         Ok(Value::Null)
     }
@@ -388,8 +389,10 @@ impl Hub {
             return Err("It is there already.".into());
         }
         let moved = self.carry(&session, &from, to).await;
-        let rest = Query::Move(Move::Drop(session));
-        let _ = self.ask_worker(&from, rest).await;
+        for worker in [&*from, to] {
+            let rest = Query::Move(Move::Drop(session.clone()));
+            let _ = self.ask_worker(worker, rest).await;
+        }
         moved
     }
 
@@ -603,6 +606,7 @@ pub(super) async fn host(
                     Kept::Secret => drop(vault.secrets.remove(&name)),
                 }
             }
+            hub.programs.renew();
             hub.tell_catalog();
             gone.map(|()| Value::Null)
                 .map_err(|error| format!("{error:#}"))

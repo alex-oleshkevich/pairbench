@@ -618,6 +618,10 @@ impl Session {
 
     /// Stops the turn. The queue waits until it is resumed.
     pub fn stop(&mut self, store: &Store) {
+        if self.meta.held {
+            self.meta.held = false;
+            self.save_meta(store);
+        }
         if self.meta.in_turn && !self.interrupting {
             self.interrupting = true;
             self.after_stop = 0;

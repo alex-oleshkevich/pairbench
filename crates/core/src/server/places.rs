@@ -133,7 +133,12 @@ impl Server {
             return then(self, Err("Choose an agent first.".into()));
         }
         let worktrees = self.store.worktrees_dir();
-        let trusted = self.store.is_trusted(&new.dir);
+        // What a session starts in its worktree belongs to the same project.
+        let parent = new.parent.as_ref().and_then(|id| self.sessions.find(id));
+        let parent = parent.and_then(|s| s.meta.worktree.clone());
+        let parent = parent.filter(|tree| new.dir.starts_with(&tree.path));
+        let origin = parent.as_ref().map_or(&new.dir, |tree| &tree.origin);
+        let trusted = self.store.is_trusted(origin);
         let name = slug(prompt.text.trim_start_matches("/goal "));
         // Its snapshots are kept under its name from the beginning.
         let id = SessionMeta::default().id;
@@ -142,10 +147,17 @@ impl Server {
             move || prepare(&new, &id, &name, &worktrees, trusted)
         };
         self.later(work, move |this, ready| {
-            let ready = match ready {
+            let mut ready = match ready {
                 Ok(ready) => ready,
                 Err(error) => return then(this, Err(error)),
             };
+            if let Some(parent) = parent {
+                ready.dir.clone_from(&parent.origin);
+                match &mut ready.worktree {
+                    Some(own) => own.origin = parent.origin,
+                    None => ready.worktree = Some(parent),
+                }
+            }
             // An agent with modes of its own knows nothing of ours, and nobody could change
             // it later.
             let agent = this.setup.agents.iter().find(|a| a.id == new.agent);

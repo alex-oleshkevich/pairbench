@@ -157,6 +157,22 @@ fn clear_caches(path: &Path) -> Result<u64> {
     Ok(freed)
 }
 
+/// Only the files that were looked at, so that Git refuses if there are more by now.
+fn put_aside(path: &Path, aside: &Path, names: &[String]) -> Result<()> {
+    if names.is_empty() {
+        return Ok(());
+    }
+    command(path, &["reset", "-q"])?;
+    for name in names {
+        let to = aside.join(name);
+        std::fs::create_dir_all(to.parent().unwrap_or(aside))?;
+        std::fs::rename(path.join(name), to)?;
+        // It fails for those that Git does not know.
+        let _ = command(path, &["checkout", "-q", "HEAD", "--", name]);
+    }
+    Ok(())
+}
+
 fn drop_merged(origin: &Path, branch: &str) -> Result<()> {
     let range = format!("{branch}@{{upstream}}..{branch}");
     if command(origin, &["rev-list", "--count", &range])? == "0" {
@@ -194,6 +210,9 @@ impl Tidy {
             .expect("nothing panics while it has this");
         let mut trees = self.trees();
         let before = trees.clone();
+        // One that was started by another begins with what that one has not committed.
+        let mut metas = metas.to_vec();
+        metas.sort_by_key(|meta| meta.parent.is_some());
         for meta in metas {
             let Some(info) = &meta.worktree else { continue };
             if info.path.starts_with(&self.folder) {
@@ -320,17 +339,19 @@ impl Tidy {
             if Self::users(path, &users()).iter().any(|user| user.busy) {
                 bail!("Something is running in it.");
             }
-            if !names.is_empty() {
-                command(path, &["reset", "-q"])?;
-            }
-            // Only those that were looked at, so that Git refuses if there are more by now.
-            for name in &names {
-                if command(path, &["checkout", "-q", "HEAD", "--", name]).is_err() {
-                    std::fs::remove_file(path.join(name))?;
+            let inside = PathBuf::from(command(path, &["rev-parse", "--absolute-git-dir"])?);
+            let aside = inside.join("aside");
+            let gone = put_aside(path, &aside, &names);
+            let gone = gone.and_then(|()| git::remove_worktree(&tree.info.origin, path));
+            if let Err(error) = gone {
+                for name in &names {
+                    let _ = std::fs::rename(aside.join(name), path.join(name));
                 }
+                return Err(error);
             }
+        } else {
+            git::remove_worktree(&tree.info.origin, path)?;
         }
-        git::remove_worktree(&tree.info.origin, path)?;
         let merged =
             !using.is_empty() && self.why(tree, &using) == Some("The pull request was merged.");
         if let Some(branch) = branch.filter(|_| merged) {
@@ -387,6 +408,9 @@ impl Tidy {
 }
 
 pub fn bring_back(info: &WorktreeInfo, trusted: bool) -> Result<()> {
+    if info.path.exists() {
+        return Ok(());
+    }
     let path = info.path.to_string_lossy();
     let branch = info.branch.as_deref().context("Its branch is not known.")?;
     command(&info.origin, &["worktree", "prune"])?;
@@ -407,7 +431,11 @@ pub fn bring_back(info: &WorktreeInfo, trusted: bool) -> Result<()> {
             &["worktree", "add", "-b", branch, &path, from],
         )?;
     }
-    customize::after_worktree(&info.origin, &info.path, trusted).map_err(anyhow::Error::msg)
+    let ready = customize::after_worktree(&info.origin, &info.path, trusted);
+    ready.map_err(|error| {
+        let _ = command(&info.origin, &["worktree", "remove", "--force", &path]);
+        anyhow::Error::msg(error)
+    })
 }
 
 #[cfg(test)]
@@ -534,6 +562,11 @@ mod tests {
         std::fs::write(meta.cwd.join("work"), "x").unwrap();
         assert!(place.run(std::slice::from_ref(&meta), false).is_empty());
         assert!(meta.cwd.join(".env.local").exists());
+        let names = [".env.local".to_owned()];
+        let aside = place.root.path().join("aside");
+        put_aside(&meta.cwd, &aside, &names).unwrap();
+        assert!(!meta.cwd.join(".env.local").exists() && aside.join(".env.local").exists());
+        std::fs::rename(aside.join(".env.local"), meta.cwd.join(".env.local")).unwrap();
         std::fs::remove_file(meta.cwd.join("work")).unwrap();
         assert_eq!(place.run(std::slice::from_ref(&meta), false).len(), 1);
         assert!(!meta.cwd.exists());

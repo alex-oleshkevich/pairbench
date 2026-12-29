@@ -285,6 +285,7 @@ struct Program {
     used: Mutex<u64>,
     said: Arc<Mutex<String>>,
     gone: AtomicBool,
+    greeted: tokio::sync::Mutex<bool>,
     _child: Child,
 }
 
@@ -351,6 +352,15 @@ impl Programs {
         });
     }
 
+    /// Those started from now on get the commands and secrets as they are now.
+    pub fn renew(&self) {
+        let mut all = self
+            .running
+            .lock()
+            .expect("nothing panics while it has this");
+        all.clear();
+    }
+
     pub fn end(&self, session: &str) {
         let mut all = self
             .running
@@ -370,14 +380,14 @@ impl Programs {
         command: &str,
         env: Vec<(String, String)>,
         fresh: bool,
-    ) -> Result<(Arc<Program>, bool)> {
+    ) -> Result<Arc<Program>> {
         let mut all = self
             .running
             .lock()
             .expect("nothing panics while it has this");
         let there = |program: &&Arc<Program>| !fresh && !program.gone.load(Ordering::Relaxed);
         if let Some(program) = all.get(&key).filter(there) {
-            return Ok((program.clone(), false));
+            return Ok(program.clone());
         }
         let mut child = tokio::process::Command::new("bash")
             .args(["-c", command])
@@ -409,6 +419,7 @@ impl Programs {
             used: Mutex::new(now()),
             said,
             gone: AtomicBool::new(false),
+            greeted: tokio::sync::Mutex::new(fresh),
             _child: child,
         });
         let known = Arc::downgrade(&program);
@@ -441,7 +452,7 @@ impl Programs {
             }
         });
         all.insert(key, program.clone());
-        Ok((program, true))
+        Ok(program)
     }
 
     async fn ask(
@@ -455,7 +466,7 @@ impl Programs {
         let message: Value = serde_json::from_slice(body).context("this is not a message")?;
         let fresh = message["method"] == "initialize";
         let key = (session.to_owned(), name.clone());
-        let (program, new) = self.get(key.clone(), command, env, fresh)?;
+        let program = self.get(key.clone(), command, env, fresh)?;
         *program
             .used
             .lock()
@@ -468,15 +479,27 @@ impl Programs {
             if fresh {
                 greetings.insert(key.clone(), message.clone());
             }
-            greetings.get(&key).filter(|_| new && !fresh).cloned()
+            greetings.get(&key).cloned().unwrap_or_else(greeting)
         };
-        if let Some(greeting) = greeting {
-            program.tell(&name, &greeting).await?;
-            let done = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
-            program.tell(&name, &done).await?;
+        {
+            let mut greeted = program.greeted.lock().await;
+            if !*greeted {
+                program.tell(&name, &greeting).await?;
+                let done = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
+                program.tell(&name, &done).await?;
+                *greeted = true;
+            }
         }
         program.tell(&name, &message).await
     }
+}
+
+/// For a program that an agent greeted before the host was started again.
+fn greeting() -> Value {
+    json!({ "jsonrpc": "2.0", "id": "pairbench", "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {},
+        "clientInfo": { "name": "pairbench", "version": env!("CARGO_PKG_VERSION") }
+    } })
 }
 
 /// `window` has a permit for every piece that may be on its way. Closing it ends the fetch.
@@ -661,6 +684,7 @@ mod tests {
         };
         let mut said = Vec::new();
         for body in [
+            r#"{"jsonrpc":"2.0","id":7,"method":"initialize"}"#,
             r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
             r#"{"jsonrpc":"2.0","id":7,"method":"tools/list"}"#,
         ] {
@@ -673,13 +697,13 @@ mod tests {
             .await;
             said.push(parts.into_inner().unwrap());
         }
-        assert!(matches!(said[0][0], Part::Head { status: 202, .. }));
-        let Part::Data(data) = &said[1][1] else {
+        assert!(matches!(said[1][0], Part::Head { status: 202, .. }));
+        let Part::Data(data) = &said[2][1] else {
             panic!("{said:?}")
         };
         let data = String::from_utf8(STANDARD.decode(data).unwrap()).unwrap();
         assert!(data.contains("key s3cret"), "{data}");
-        assert_eq!(said[1][2], Part::End(None));
+        assert_eq!(said[2][2], Part::End(None));
 
         let greeting = json!({ "id": 1, "method": "initialize" });
         let key = || ("s".to_owned(), "again".to_owned());

@@ -694,7 +694,12 @@ pub async fn run(config: Config, stop: impl Future<Output = ()>) -> Result<()> {
     };
     let end = |(number, tell, answer): Ended, running: &mut HashSet<u64>| {
         if let Some(tell) = tell {
-            let _ = tell.send(answer);
+            // A session was made, but whoever wanted it has been stopped meanwhile.
+            if let Err(Ok(id)) = tell.send(answer)
+                && !id.is_empty()
+            {
+                desk.send(What::Ask(Ask::To(id, Do::StopAll)));
+            }
         } else if number > 0 {
             running.remove(&number);
             desk.done(number, answer);
@@ -761,9 +766,11 @@ pub async fn run(config: Config, stop: impl Future<Output = ()>) -> Result<()> {
                     if let What::Ask(Ask::To(id, what)) = &what
                         && desk.meta(id).is_none()
                     {
-                        desk.remember_gone(id.clone());
                         desk.done(number, match what {
-                            Do::Delete => Ok(String::new()),
+                            Do::Delete => {
+                                desk.remember_gone(id.clone());
+                                Ok(String::new())
+                            }
                             _ => Err("This worker does not know this session any more.".into()),
                         });
                         continue;
@@ -838,6 +845,7 @@ async fn stay_connected(desk: Arc<Desk>, messages: UnboundedSender<ToWorker>) {
             log::info!("no link to the host: {error:#}");
         }
         desk.state().connected = false;
+        desk.tools.disconnected();
         pause = match met {
             Met::Host => Duration::from_millis(250),
             Met::Closed => REFUSED,
@@ -929,7 +937,13 @@ async fn connect(desk: &Desk, messages: &UnboundedSender<ToWorker>, met: &mut Me
                 number: *n,
                 answer: answer.clone(),
             });
-            gone.chain(steps).chain(done).collect::<Vec<_>>()
+            let info = FromWorker::Worker(state.info.clone());
+            let first = std::iter::once(info);
+            first
+                .chain(gone)
+                .chain(steps)
+                .chain(done)
+                .collect::<Vec<_>>()
         };
         let (found, mut answers) = unbounded_channel();
         let mut shown = desk.terminals.connected();
