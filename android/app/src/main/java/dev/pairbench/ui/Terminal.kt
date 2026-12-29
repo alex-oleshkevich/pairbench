@@ -265,7 +265,10 @@ private fun TermView(state: State, row: Row, id: String, command: String?, modif
                         Key.DirectionDown -> arrow('B')
                         Key.DirectionRight -> arrow('C')
                         Key.DirectionLeft -> arrow('D')
-                        else -> if (it.isCtrlPressed && letter in 64..127) type(((letter.toChar().uppercaseChar().code) and 0x1f).toChar().toString()) else return@onPreviewKeyEvent false
+                        // The field is emptied only at the next frame, so keys that come faster would be sent again.
+                        else -> if (it.isCtrlPressed && letter in 64..127) type(((letter.toChar().uppercaseChar().code) and 0x1f).toChar().toString())
+                        else if (!it.isCtrlPressed && it.nativeKeyEvent.unicodeChar >= 32) type(String(Character.toChars(it.nativeKeyEvent.unicodeChar)))
+                        else return@onPreviewKeyEvent false
                     }
                     true
                 },
