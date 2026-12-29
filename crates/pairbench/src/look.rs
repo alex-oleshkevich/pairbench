@@ -165,7 +165,9 @@ pub enum Of {
 }
 
 pub fn run(dir: &Path, args: &[&str]) -> Result<String> {
-    let done = Command::new("git").current_dir(dir).args(args).output()?;
+    let mut git = Command::new("git");
+    git::guard(&mut git, dir, false)?;
+    let done = git.current_dir(dir).args(args).output()?;
     ensure!(
         done.status.success(),
         "{}",
@@ -488,6 +490,19 @@ mod tests {
             ..SessionMeta::default()
         };
         (root, meta)
+    }
+
+    #[test]
+    fn a_repository_cannot_name_a_program_to_run() {
+        let (root, meta) = session();
+        let mark = root.path().join("ran");
+        let program = format!("touch {}; true", mark.display());
+        run(&meta.cwd, &["config", "core.fsmonitor", &program]).unwrap();
+        assert!(!is_android(&meta.cwd));
+        std::fs::write(meta.cwd.join("AndroidManifest.xml"), "").unwrap();
+        run(&meta.cwd, &["add", "."]).unwrap();
+        assert!(is_android(&meta.cwd));
+        assert!(!mark.exists());
     }
 
     #[test]

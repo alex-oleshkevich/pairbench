@@ -23,7 +23,7 @@
 <fieldset>
   <legend>{t("Проекты")}</legend>
   <label><input type="radio" name={uid} checked={!only} onchange={() => ((only = false), set([]))} />{t("Во всех проектах")}</label>
-  <label><input type="radio" name={uid} checked={only} onchange={() => (only = true)} />{t("Только в выбранных")}</label>
+  <label><input type="radio" name={uid} checked={only} disabled={!choices.length} onchange={() => (only = true)} />{t("Только в выбранных")}</label>
   {#if only}
     <div>
       {#each choices as [dir, name] (dir)}

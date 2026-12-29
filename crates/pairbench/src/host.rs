@@ -5,7 +5,7 @@ use crate::terminal::Shown;
 use crate::tunnel::Pipes;
 use crate::vault::{self, Fetch, Part, Programs, Vault};
 use crate::wire::{
-    self, BEAT, Frame, FromClient, FromWorker, Kind, LARGEST, Outbox, Row, SILENCE,
+    self, BEAT, Frame, FromClient, FromWorker, Kind, LARGEST, Outbox, Pieces, Row, SILENCE,
     State as SessionState, ToClient, ToWorker, What, WorkerInfo,
 };
 use anyhow::{Context as _, Result};
@@ -20,7 +20,7 @@ use debil_core::event::TurnEnd;
 use debil_core::session::Head;
 use debil_core::store::now;
 use futures_util::stream::{SplitSink, SplitStream};
-use futures_util::{SinkExt as _, StreamExt as _};
+use futures_util::{SinkExt as _, Stream, StreamExt as _};
 use serde::{Serialize, de::DeserializeOwned};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::Permissions;
@@ -488,8 +488,10 @@ async fn hear<T: DeserializeOwned>(input: &mut In, patience: Duration) -> Option
 }
 
 // Packed ones only come from who has shown a key.
-async fn hear_packed<T: DeserializeOwned>(input: &mut In) -> Option<T> {
-    let mut pieces = wire::Pieces::default();
+async fn hear_packed<T: DeserializeOwned>(
+    input: &mut (impl Stream<Item = Result<Message, axum::Error>> + Unpin),
+    pieces: &mut Pieces,
+) -> Option<T> {
     loop {
         let message = timeout(SILENCE, input.next()).await.ok()??.ok()?;
         let text = match message {
@@ -890,7 +892,9 @@ impl Drop for Windows {
 
 async fn hear_worker(hub: &Shared, name: &str, mut input: In, out: &UnboundedSender<ToWorker>) {
     let mut windows = Windows::default();
-    while let Some(message) = hear_packed(&mut input).await {
+    // Outlives a message, because small ones come in between the pieces of a large one.
+    let mut pieces = Pieces::default();
+    while let Some(message) = hear_packed(&mut input, &mut pieces).await {
         match message {
             FromWorker::Worker(info) => hub.set_worker(WorkerInfo {
                 name: name.into(),
@@ -958,5 +962,27 @@ async fn hear_worker(hub: &Shared, name: &str, mut input: In, out: &UnboundedSen
             }
             FromWorker::Hello { .. } | FromWorker::Beat => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_small_message_does_not_spoil_a_large_one() {
+        let large: String = (0..200_000u32)
+            .map(|n| format!("{:x}", n.wrapping_mul(n) % 7919))
+            .collect();
+        let packed = crate::wire::packed(&serde_json::to_string(&large).unwrap()).unwrap();
+        let mut frames: Vec<_> = packed.into_iter().map(Message::binary).collect();
+        assert!(frames.len() > 2);
+        frames.insert(1, Message::text("\"small\""));
+        let mut input = futures_util::stream::iter(frames.into_iter().map(Ok));
+        let mut pieces = Pieces::default();
+        let first: String = hear_packed(&mut input, &mut pieces).await.unwrap();
+        assert_eq!(first, "small");
+        let second: String = hear_packed(&mut input, &mut pieces).await.unwrap();
+        assert_eq!(second, large);
     }
 }

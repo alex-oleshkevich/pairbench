@@ -104,7 +104,9 @@ pub struct Tidy {
 }
 
 fn command(dir: &Path, args: &[&str]) -> Result<String> {
-    let done = Command::new("git").current_dir(dir).args(args).output()?;
+    let mut git = Command::new("git");
+    git::guard(&mut git, dir, false)?;
+    let done = git.current_dir(dir).args(args).output()?;
     if !done.status.success() {
         bail!("{}", String::from_utf8_lossy(&done.stderr).trim());
     }
@@ -114,7 +116,9 @@ fn command(dir: &Path, args: &[&str]) -> Result<String> {
 /// The files that are not committed, and how many of them are not as they were in `base`.
 fn loose(path: &Path, base: Option<&str>) -> Result<(Vec<String>, usize)> {
     let args = ["status", "--porcelain", "-z", "--no-renames", "-uall"];
-    let done = Command::new("git").current_dir(path).args(args).output()?;
+    let mut git = Command::new("git");
+    git::guard(&mut git, path, false)?;
+    let done = git.current_dir(path).args(args).output()?;
     if !done.status.success() {
         bail!("{}", String::from_utf8_lossy(&done.stderr).trim());
     }
