@@ -6,11 +6,13 @@
   import Menu from "./Menu.svelte";
   import { t } from "./words";
   import SettingsProject from "./SettingsProject.svelte";
+  import ToolForm from "./ToolForm.svelte";
   import type { Vault } from "./wire";
 
   const workers = $derived([...link.workers.values()].filter((w) => w.projects.length));
   const online = $derived([...link.workers.values()].filter((w) => w.online));
   let adding = $state<string | null>(null);
+  let serverFor = $state<string | null>(null);
   let vault = $state.raw<Vault | null>(null);
   let error = $state("");
   let count = 0;
@@ -48,7 +50,7 @@
 {#each workers as worker (worker.name)}
   <h3>{worker.name}</h3>
   {#if worker.online}
-    {#each worker.projects as dir (dir)}<SettingsProject worker={worker.name} {dir} {vault} reload={load} />{/each}
+    {#each worker.projects as dir (dir)}<SettingsProject worker={worker.name} {dir} {vault} addServer={() => (serverFor = dir)} reload={load} />{/each}
   {:else}
     <p class="wa">{t("Воркер не на связи.")}</p>
   {/if}
@@ -57,4 +59,7 @@
 {/each}
 {#if adding}
   <AddProject worker={adding} added={() => (adding = null)} close={() => (adding = null)} />
+{/if}
+{#if serverFor && vault}
+  <ToolForm kind="tool" old={null} {vault} project={serverFor} saved={() => void load()} close={() => (serverFor = null)} />
 {/if}

@@ -1,15 +1,13 @@
 <script lang="ts">
   import { askHost } from "./api";
-  import ToolForm from "./ToolForm.svelte";
   import { folderName } from "./text.svelte";
   import { t } from "./words";
   import type { Tool, Vault } from "./wire";
 
-  interface Props { dir: string; vault: Vault; reload: () => Promise<void> }
-  let { dir, vault, reload }: Props = $props();
+  interface Props { dir: string; vault: Vault; add: () => void; reload: () => Promise<void> }
+  let { dir, vault, add, reload }: Props = $props();
 
   const uid = $props.id();
-  let adding = $state(false);
   let error = $state("");
   let before = Promise.resolve();
 
@@ -51,12 +49,8 @@
     {/if}
     {#if error}<p class="er sm" role="alert">{error}</p>{/if}
   </div>
-  <button class="btn2" aria-label={t("Добавить MCP-сервер в {0}", folderName(dir))} onclick={() => (adding = true)}>{t("Добавить сервер")}</button>
+  <button class="btn2" aria-label={t("Добавить MCP-сервер в {0}", folderName(dir))} onclick={add}>{t("Добавить сервер")}</button>
 </div>
-
-{#if adding}
-  <ToolForm kind="tool" old={null} {vault} project={dir} saved={() => void reload()} close={() => (adding = false)} />
-{/if}
 
 <style>
   .grow { min-width: 220px; }
