@@ -57,6 +57,7 @@ async fn note_files(folders: Vec<PathBuf>, owner: String) -> Vec<Event> {
 type Job = Box<dyn FnOnce(watch::Receiver<bool>) -> Pin<Box<dyn Future<Output = ()>>> + Send>;
 
 pub type Given = Arc<dyn Fn(&crate::store::SessionMeta) -> Vec<McpServer> + Send + Sync>;
+pub type Hide = Arc<dyn Fn(Event) -> Event + Send + Sync>;
 
 pub struct Runtime {
     /// Given to sessions that can use a browser.
@@ -68,6 +69,8 @@ pub struct Runtime {
     pub computer: Option<Arc<Computer>>,
     /// More MCP servers for a session.
     pub given: Option<Given>,
+    /// Covers secrets in what agents say, before it is shown or saved.
+    pub hide: Option<Hide>,
     pub logins: Arc<Logins>,
     /// Sign-ins that were renewed or are of no use any more, for whoever stores them.
     pub renewed: Option<UnboundedReceiver<Change>>,
@@ -122,6 +125,7 @@ impl Runtime {
             android: None,
             computer: None,
             given: None,
+            hide: None,
             logins,
             renewed: Some(renewed),
             jobs: Mutex::new(Some(jobs)),

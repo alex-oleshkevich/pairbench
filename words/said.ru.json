@@ -292,6 +292,7 @@
 ["This is not a number.", "Это не число."],
 ["This is not a project here.", "Здесь это не проект."],
 ["This is not a whole number.", "Это не целое число."],
+["This repository has no remote, so the other worker cannot tell it is the same.", "У этого репозитория нет remote, поэтому другой воркер не узнает, что это тот же проект."],
 ["This is not a workflow.", "Это не воркфлоу."],
 ["This is not an address.", "Это не адрес."],
 ["This is not an issue.", "Это не задача."],

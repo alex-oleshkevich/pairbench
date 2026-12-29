@@ -11,14 +11,14 @@ use axum::routing::{any, post};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use debil_core::bridge::HOST;
 use debil_core::customize::{McpConfig, McpServer, Scope};
-use debil_core::event::{self, Mode, Prompt, Request, RequestKind};
+use debil_core::event::{self, Event, Mode, Prompt, Request, RequestKind};
 use debil_core::provider::supported_modes;
 use debil_core::server::{Ask, Do, NewSession, Own, Place};
 use debil_core::session::When;
 use debil_core::store::SessionMeta;
 use futures_util::{StreamExt as _, stream};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -39,6 +39,31 @@ struct Shared {
     parts: HashMap<u64, UnboundedSender<Part>>,
     values: HashMap<u64, oneshot::Sender<Answer>>,
     asked: HashMap<String, oneshot::Sender<event::Answer>>,
+    granted: HashSet<(String, String)>,
+    hidden: BTreeSet<String>,
+}
+
+fn cover(value: &mut Value, hidden: &BTreeSet<String>) -> bool {
+    match value {
+        Value::String(text) => {
+            let before = text.len();
+            let mut found = false;
+            for secret in hidden.iter().filter(|secret| before >= secret.len()) {
+                if text.contains(secret.as_str()) {
+                    *text = text.replace(secret.as_str(), "••••");
+                    found = true;
+                }
+            }
+            found
+        }
+        Value::Array(all) => all
+            .iter_mut()
+            .fold(false, |any, one| cover(one, hidden) || any),
+        Value::Object(all) => all
+            .values_mut()
+            .fold(false, |any, one| cover(one, hidden) || any),
+        _ => false,
+    }
 }
 
 #[derive(Default)]
@@ -60,6 +85,22 @@ impl Tools {
 
     pub fn learn(&self, catalog: Catalog) {
         self.shared().catalog = catalog;
+    }
+
+    /// Covers the secrets that agents were given. A value that comes in pieces is only covered
+    /// once the whole text is there.
+    pub fn hide(&self, event: Event) -> Event {
+        let shared = self.shared();
+        if shared.hidden.is_empty() {
+            return event;
+        }
+        let Ok(mut value) = serde_json::to_value(&event) else {
+            return event;
+        };
+        match cover(&mut value, &shared.hidden) {
+            true => serde_json::from_value(value).unwrap_or(event),
+            false => event,
+        }
     }
 
     pub fn fetched(&self, number: u64, what: Part) {
@@ -481,6 +522,7 @@ async fn secret_for(
         "This is not a name."
     );
     let project = desk.meta(session).context("The session is gone.")?;
+    let grant = (session.to_owned(), name.to_owned());
     let known = || {
         let shared = desk.tools.shared();
         let known = shared.catalog.secrets.get(name).cloned();
@@ -507,7 +549,9 @@ async fn secret_for(
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-    } else if known().is_some_and(|known| known.give) {
+    } else if known().is_some_and(|known| known.give)
+        && !desk.tools.shared().granted.contains(&grant)
+    {
         let detail = json!({ "name": name, "why": why });
         if !ask(
             desk,
@@ -547,7 +591,16 @@ async fn secret_for(
     });
     ensure!(sent, "The host is not connected.");
     match value.await {
-        Ok(Ok(value)) => Ok(value),
+        Ok(Ok(value)) => {
+            let mut shared = desk.tools.shared();
+            shared.granted.insert(grant);
+            // A shorter one would cover half of every text.
+            let whole = value.trim();
+            if whole.len() >= 4 {
+                shared.hidden.insert(whole.into());
+            }
+            Ok(value)
+        }
         Ok(Err(error)) => bail!("{error}"),
         Err(_) => bail!("The connection to the host was lost."),
     }
@@ -711,4 +764,24 @@ async fn answer_of(desk: &Desk, id: &str, args: &Value) -> Result<String> {
         Ok(()) => format!("Session {id}:\n\n{answer}"),
         Err(_) => format!("Session {id} still works. Ask again with “read”.\n\n{answer}"),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use debil_core::event::{Body, Item};
+
+    #[test]
+    fn a_given_secret_is_covered_wherever_it_stands() {
+        let tools = Tools::default();
+        let event = |text: &str| {
+            let text = text.into();
+            Event::Item(Item::new("a", None, Body::Assistant { text }))
+        };
+        let said = event("DB=p\"ss wörd and p\"ss wörd");
+        assert_eq!(tools.hide(said.clone()), said);
+        tools.shared().hidden.insert("p\"ss wörd".into());
+        assert_eq!(tools.hide(said), event("DB=•••• and ••••"));
+        assert_eq!(tools.hide(event("nothing")), event("nothing"));
+    }
 }

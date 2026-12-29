@@ -708,7 +708,11 @@ pub(super) async fn file(
         .await
     {
         Ok(about) => about["size"].as_u64().unwrap_or_default(),
-        Err(error) => return (StatusCode::BAD_GATEWAY, error).into_response(),
+        // It names folders of the worker, and whoever has the link may be a stranger.
+        Err(error) => {
+            log::warn!("a shared file could not be read: {error}");
+            return StatusCode::NOT_FOUND.into_response();
+        }
     };
     let part = range(&headers, size);
     let (from, to) = part.unwrap_or((0, size));
