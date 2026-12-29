@@ -3,6 +3,7 @@
   import { link } from "./link.svelte";
   import MoveSession from "./MoveSession.svelte";
   import { folderName } from "./text.svelte";
+  import { t } from "./words";
   import type { Row } from "./wire";
 
   interface Props { row: Row; close: () => void; rename: () => void }
@@ -28,6 +29,13 @@
     work();
   }
 
+  function unread() {
+    // The session on screen is read again at once.
+    const { id } = row;
+    if (link.current === id) link.open(null);
+    link.to(id, { unread: true });
+  }
+
   function later(hours: number) {
     const time = new Date();
     if (hours) time.setHours(time.getHours() + hours);
@@ -48,40 +56,40 @@
 </script>
 
 {#if sure}
-  <p class="sure">Удалить сессию и разговор? Коммиты останутся в ветке.</p>
-  <button class="mi bad" onclick={() => run(() => link.to(row.id, "delete"))}>Удалить</button>
-  <button class="mi" onclick={() => (sure = false)}>Отмена</button>
+  <p class="sure">{t("Удалить сессию и разговор? Коммиты останутся в ветке.")}</p>
+  <button class="mi bad" onclick={() => run(() => link.to(row.id, "delete"))}>{t("Удалить")}</button>
+  <button class="mi" onclick={() => (sure = false)}>{t("Отмена")}</button>
 {:else if adding}
   {#each free as dir (dir)}
     <button class="mi" title={dir} onclick={() => run(() => link.to(row.id, { add_folder: dir }))}>{folderName(dir)}<span class="mu sm el">{dir}</span></button>
   {:else}
-    <p class="mu sure">Других проектов на этом воркере нет.</p>
+    <p class="mu sure">{t("Других проектов на этом воркере нет.")}</p>
   {/each}
-  <button class="mi" onclick={() => (adding = false)}>Назад</button>
+  <button class="mi" onclick={() => (adding = false)}>{t("Назад")}</button>
 {:else}
-  <button class="mi" onclick={() => run(rename)}>Переименовать</button>
+  <button class="mi" onclick={() => run(rename)}>{t("Переименовать")}</button>
   <button class="mi" onclick={() => run(() => link.to(row.id, { folder: row.folder === "pinned" ? null : "pinned" }))}>
-    {row.folder === "pinned" ? "Открепить" : "Закрепить"}
+    {row.folder === "pinned" ? t("Открепить") : t("Закрепить")}
   </button>
   {#if row.folder?.startsWith("later:")}
-    <button class="mi" onclick={() => run(() => link.to(row.id, { folder: null }))}>Вернуть из отложенных</button>
+    <button class="mi" onclick={() => run(() => link.to(row.id, { folder: null }))}>{t("Вернуть из отложенных")}</button>
   {:else}
-    <button class="mi" onclick={() => run(() => later(3))}>Отложить на 3 часа</button>
-    <button class="mi" onclick={() => run(() => later(0))}>Отложить до завтра</button>
+    <button class="mi" onclick={() => run(() => later(3))}>{t("Отложить на 3 часа")}</button>
+    <button class="mi" onclick={() => run(() => later(0))}>{t("Отложить до завтра")}</button>
   {/if}
-  <button class="mi" onclick={() => run(() => link.to(row.id, { unread: true }))}>Отметить непрочитанной</button>
-  <button class="mi" onclick={() => run(fork)}>Сделать копию</button>
+  <button class="mi" onclick={() => run(unread)}>{t("Отметить непрочитанной")}</button>
+  <button class="mi" onclick={() => run(fork)}>{t("Сделать копию")}</button>
   {#if meta}
-    <button class="mi" disabled={working} onclick={() => (adding = true)}>Добавить папку…</button>
+    <button class="mi" disabled={working} onclick={() => (adding = true)}>{t("Добавить папку…")}</button>
     {#each extra as dir (dir)}
-      <button class="mi" title={dir} disabled={working} onclick={() => run(() => link.to(row.id, { drop_folder: dir }))}>Убрать папку {folderName(dir)}</button>
+      <button class="mi" title={dir} disabled={working} onclick={() => run(() => link.to(row.id, { drop_folder: dir }))}>{t("Убрать папку {0}", folderName(dir))}</button>
     {/each}
-    {#if working && extra.length}<p class="mu sm sure">Папки меняются, когда агент не работает.</p>{/if}
+    {#if working && extra.length}<p class="mu sm sure">{t("Папки меняются, когда агент не работает.")}</p>{/if}
   {/if}
-  {#if movable}<button class="mi" onclick={() => run(move)}>Перенести на другой воркер…</button>{/if}
-  <button class="mi" onclick={() => run(() => link.to(row.id, { done: !row.archived }))}>{row.archived ? "Вернуть в работу" : "Завершить"}</button>
+  {#if movable}<button class="mi" onclick={() => run(move)}>{t("Перенести на другой воркер…")}</button>{/if}
+  <button class="mi" onclick={() => run(() => link.to(row.id, { done: !row.archived }))}>{row.archived ? t("Вернуть в работу") : t("Завершить")}</button>
   <div class="line"></div>
-  <button class="mi bad" onclick={() => (sure = true)}>Удалить</button>
+  <button class="mi bad" onclick={() => (sure = true)}>{t("Удалить")}</button>
 {/if}
 
 <style>

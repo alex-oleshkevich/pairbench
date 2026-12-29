@@ -3,6 +3,7 @@
   import { askHost } from "./api";
   import SecretForm, { inProjects, rowActions } from "./SecretForm.svelte";
   import { ago } from "./text.svelte";
+  import { t } from "./words";
   import type { Vault } from "./wire";
 
   const together = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
@@ -43,19 +44,19 @@
 
 <div class="row">
   <span class="grow"></span>
-  <button class="btn" disabled={!vault} onclick={() => (editing = null)}>Добавить секрет</button>
+  <button class="btn" disabled={!vault} onclick={() => (editing = null)}>{t("Добавить секрет")}</button>
 </div>
-{#if together}<p class="wa">Хост и воркер на одной машине: агент может прочитать базу хоста вместе с секретами.</p>{/if}
+{#if together}<p class="wa">{t("Хост и воркер на одной машине: агент может прочитать базу хоста вместе с секретами.")}</p>{/if}
 {#if error}<p class="er" role="alert">{error}</p>{/if}
 {#if vault}
   {#if secrets.length}
-    <ul class="card" aria-label="Секреты">
+    <ul class="card" aria-label={t("Секреты")}>
       {#each secrets as [name, secret] (name)}
         <li>
           <div class="grow">
             <p class="name">{name}</p>
             <p class="mu sm">
-              {secret.give ? "Выдаётся агенту после разрешения" : `Хост подставляет в запросы к ${secret.sites.join(", ")}`}. {inProjects(secret.projects)}
+              {secret.give ? t("Выдаётся агенту после разрешения") : t("Хост подставляет в запросы к {0}", secret.sites.join(", "))}. {inProjects(secret.projects)}
             </p>
           </div>
           {@render rowActions(name, asked === name, () => (editing = name), (on) => (asked = on ? name : ""), () => remove(name))}
@@ -63,16 +64,16 @@
       {/each}
     </ul>
   {:else}
-    <p class="mu">Секретов пока нет. Агент попросит нужный сам, или добавьте его заранее.</p>
+    <p class="mu">{t("Секретов пока нет. Агент попросит нужный сам, или добавьте его заранее.")}</p>
   {/if}
   {#if vault.uses.length}
-    <h3>Последние обращения</h3>
-    <ul class="card" aria-label="Последние обращения">
+    <h3>{t("Последние обращения")}</h3>
+    <ul class="card" aria-label={t("Последние обращения")}>
       {#each vault.uses as used, n (n)}
         <li>
           <div class="grow">
             <p class="name">{used.secret}</p>
-            <p class="mu sm">{used.title ?? "Сессия удалена"}, {used.by === "agent" ? "выдан агенту" : `для ${used.by}`}</p>
+            <p class="mu sm">{used.title ?? t("Сессия удалена")}, {used.by === "agent" ? t("выдан агенту") : t("для {0}", used.by)}</p>
           </div>
           <span class="mu sm">{ago(used.time)}</span>
         </li>
@@ -80,7 +81,7 @@
     </ul>
   {/if}
 {:else if !error}
-  <p class="mu">Загрузка…</p>
+  <p class="mu">{t("Загрузка…")}</p>
 {/if}
 {#if editing !== undefined && vault}
   <SecretForm name={editing} {vault} close={() => { editing = undefined; load(); }} />

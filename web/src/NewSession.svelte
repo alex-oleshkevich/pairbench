@@ -8,8 +8,9 @@
   import SettingsOffer from "./SettingsOffer.svelte";
   import { folderName } from "./text.svelte";
   import type { Mode } from "./wire";
+  import { t } from "./words";
 
-  const MODES: [Mode, string][] = [["ask", "Спрашивает"], ["plan", "Планирует"], ["smart", "Работает сам"], ["bypass", "Полный доступ"]];
+  const MODES: [Mode, string][] = [["ask", t("Только отвечает")], ["plan", t("Планирует")], ["code", t("Правит сам")], ["smart", t("Работает сам")], ["bypass", t("Полный доступ")]];
   const DRAFT = "pairbench.new";
   const last = localStorage.getItem("pairbench.dir") ?? "";
 
@@ -89,12 +90,12 @@
 
 {#if workers.length}
   <div class="new">
-    <h1>Новая сессия</h1>
+    <h1>{t("Новая сессия")}</h1>
     <div class="box">
-      <textarea aria-label="Задача" placeholder="Что сделать?" rows="4" bind:value={text} oninput={keep} onkeydown={pressed} {@attach focus}></textarea>
+      <textarea aria-label={t("Задача")} placeholder={t("Что сделать?")} rows="4" bind:value={text} oninput={keep} onkeydown={pressed} {@attach focus}></textarea>
       <div class="tools">
-        <Menu label="Проект: {dir || 'не выбран'}{extra.length ? `, ещё папок: ${extra.length}` : ''}" title={[dir, ...extra].join("\n") || "Проект"} class="acc">
-          {#snippet button()}<Icon name="folder" size={13} /><span class="el">{dir ? folderName(dir) : "Проект"}</span>{#if extra.length}<span>+{extra.length}</span>{/if}<Icon name="chevd" size={12} />{/snippet}
+        <Menu label={t("Проект: {0}", dir || t("не выбран")) + (extra.length ? t(", ещё папок: {0}", extra.length) : "")} title={[dir, ...extra].join("\n") || t("Проект")} class="acc">
+          {#snippet button()}<Icon name="folder" size={13} /><span class="el">{dir ? folderName(dir) : t("Проект")}</span>{#if extra.length}<span>+{extra.length}</span>{/if}<Icon name="chevd" size={12} />{/snippet}
           {#snippet children(close)}
             {#each dirs as d (d)}
               <button type="button" class={["mi", { on: d === dir }]} onclick={() => { picked = d; close(); }}>
@@ -103,7 +104,7 @@
             {/each}
             {#if dirs.length}<div class="line"></div>{/if}
             {#if others.length}
-              <p class="mu sm also">Ещё папки</p>
+              <p class="mu sm also">{t("Ещё папки")}</p>
               {#each others as d (d)}
                 <label class="mi" title={d}>
                   <input type="checkbox" checked={more.includes(d)} onchange={(e) => (more = e.currentTarget.checked ? [...more, d] : more.filter((m) => m !== d))} />
@@ -112,32 +113,32 @@
               {/each}
               <div class="line"></div>
             {/if}
-            <button type="button" class="mi" disabled={!worker?.online} onclick={() => { close(); adding = true; }}><Icon name="plus" size={13} />Добавить проект…</button>
+            <button type="button" class="mi" disabled={!worker?.online} onclick={() => { close(); adding = true; }}><Icon name="plus" size={13} />{t("Добавить проект…")}</button>
           {/snippet}
         </Menu>
         {#if workers.length > 1}
-          <Menu label="Воркер: {worker?.name}" title="Воркер" class="acc">
+          <Menu label={t("Воркер: {0}", worker?.name ?? "")} title={t("Воркер")} class="acc">
             {#snippet button()}<span class="el">{worker?.name}</span><Icon name="chevd" size={12} />{/snippet}
             {#snippet children(close)}
               {#each workers as w (w.name)}
                 <button type="button" class={["mi", { on: w.name === worker?.name }]} onclick={() => { move(w.name); close(); }}>
-                  {w.name}{#if !w.online}<span class="wa sm">не на связи</span>{/if}
+                  {w.name}{#if !w.online}<span class="wa sm">{t("не на связи")}</span>{/if}
                 </button>
               {/each}
             {/snippet}
           </Menu>
         {/if}
-        <Menu label="Агент: {agent?.name ?? 'нет'}" title="Агент" class="acc">
-          {#snippet button()}<span class="el">{agent?.name ?? "Нет агента"}</span><Icon name="chevd" size={12} />{/snippet}
+        <Menu label={t("Агент: {0}", agent?.name ?? t("нет"))} title={t("Агент")} class="acc">
+          {#snippet button()}<span class="el">{agent?.name ?? t("Нет агента")}</span><Icon name="chevd" size={12} />{/snippet}
           {#snippet children(close)}
             {#each worker?.agents ?? [] as a (a.id)}
               <button type="button" class={["mi", { on: a.id === agent?.id }]} disabled={!a.installed} onclick={() => { chosenAgent = a.id; close(); }}>
-                {a.name}{#if !a.installed}<span class="sm">не установлен</span>{/if}
+                {a.name}{#if !a.installed}<span class="sm">{t("не установлен")}</span>{/if}
               </button>
             {/each}
           {/snippet}
         </Menu>
-        <Menu label="Режим: {MODES.find(([m]) => m === mode)![1]}" title="Режим" class={["acc", mode === "bypass" ? "danger" : ""].join(" ")}>
+        <Menu label={t("Режим: {0}", MODES.find(([m]) => m === mode)![1])} title={t("Режим")} class={["acc", mode === "bypass" ? "danger" : ""].join(" ")}>
           {#snippet button()}<span>{MODES.find(([m]) => m === mode)![1]}</span><Icon name="chevd" size={12} />{/snippet}
           {#snippet children(close)}
             {#each MODES as [value, name] (value)}
@@ -145,14 +146,14 @@
             {/each}
           {/snippet}
         </Menu>
-        <label class="acc"><input type="checkbox" bind:checked={worktree} onchange={() => localStorage.setItem("pairbench.worktree", String(worktree))} />Отдельный worktree</label>
+        <label class="acc"><input type="checkbox" bind:checked={worktree} onchange={() => localStorage.setItem("pairbench.worktree", String(worktree))} />{t("Отдельный worktree")}</label>
         <span class="grow"></span>
-        <button class="btn" disabled={!ready} onclick={start}>{busy ? "Создаю" : "Начать"}</button>
+        <button class="btn" disabled={!ready} onclick={start}>{busy ? t("Создаю") : t("Начать")}</button>
       </div>
     </div>
-    {#if dir && worker?.online}<button class="btn2 old" onclick={() => (importing = true)}>Продолжить разговор из Claude Code или Codex</button>{/if}
+    {#if dir && worker?.online}<button class="btn2 old" onclick={() => (importing = true)}>{t("Продолжить разговор из Claude Code или Codex")}</button>{/if}
     {#if error}<p class="er" role="alert">{error}</p>{/if}
-    {#if worker && !worker.online}<p class="wa">Воркер {worker.name} не на связи.</p>{/if}
+    {#if worker && !worker.online}<p class="wa">{t("Воркер {0} не на связи.", worker.name)}</p>{/if}
   </div>
   {#if adding && worker}
     <AddProject worker={worker.name} added={(d) => { picked = d; adding = false; }} close={() => (adding = false)} />
@@ -160,8 +161,8 @@
   {#if importing && worker}<ImportTalks worker={worker.name} {dir} close={() => (importing = false)} />{/if}
 {:else if link.state === "open"}
   <section>
-    <h1>Подключите первый воркер</h1>
-    <p class="mu">Воркер запускает агентов на вашей машине. Выполните на ней эту команду:</p>
+    <h1>{t("Подключите первый воркер")}</h1>
+    <p class="mu">{t("Воркер запускает агентов на вашей машине. Выполните на ней эту команду:")}</p>
     <SettingsOffer kind="worker" />
   </section>
 {/if}

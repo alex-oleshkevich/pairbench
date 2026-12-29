@@ -1,5 +1,6 @@
 <script lang="ts" module>
   import { SvelteMap } from "svelte/reactivity";
+  import { t } from "./words";
 
   const chosen = new SvelteMap<string, string>();
 
@@ -30,8 +31,8 @@
   // ponytail: a regex, which also changes picture syntax quoted in code; a marked renderer if that matters.
   const unpictured = (text: string) =>
     text
-      .replace(/!\[([^\]]*)\](\([^)]*\)|\[[^\]]*\])/g, (_, alt) => `*(картинка не показана${alt ? `: ${alt}` : ""})*`)
-      .replace(/<img\b[^>]*>/gi, "*(картинка не показана)*");
+      .replace(/!\[([^\]]*)\](\([^)]*\)|\[[^\]]*\])/g, (_, alt) => `*(${t("картинка не показана")}${alt ? `: ${alt}` : ""})*`)
+      .replace(/<img\b[^>]*>/gi, `*(${t("картинка не показана")})*`);
 </script>
 
 <script lang="ts">
@@ -125,25 +126,25 @@
   {/each}
 {/snippet}
 
-<Screen title="Доки" open={path !== null} back={() => chosen.delete(at.key)}>
+<Screen title={t("Доки")} open={path !== null} back={() => chosen.delete(at.key)}>
   {#snippet tools()}
-    <button class="ib" aria-label="Обновить список" title="Обновить" onclick={() => (void load(), path !== null && void read(path))}><Icon name="reload" size={14} /></button>
+    <button class="ib" aria-label={t("Обновить список")} title={t("Обновить")} onclick={() => (void load(), path !== null && void read(path))}><Icon name="reload" size={14} /></button>
   {/snippet}
 
   {#snippet list()}
     {#if off}
-      <p class="mu note">Документы не показываются. <button class="btn2" onclick={() => (view.settings = "projects")}>Настроить</button></p>
+      <p class="mu note">{t("Документы не показываются.")} <button class="btn2" onclick={() => (view.settings = "projects")}>{t("Настроить")}</button></p>
     {:else}
       {#if listError}<p class="er sm note" role="alert">{listError}</p>{/if}
       {#if paths?.length}
-        <input class="field" type="search" aria-label="Найти документ" placeholder="Найти документ" bind:value={query} />
+        <input class="field" type="search" aria-label={t("Найти документ")} placeholder={t("Найти документ")} bind:value={query} />
       {/if}
       {#if paths && !paths.length}
-        <p class="mu note">В проекте нет файлов .md.</p>
+        <p class="mu note">{t("В проекте нет файлов .md.")}</p>
       {:else if paths && !found.length}
-        <p class="mu note">Ничего не нашлось.</p>
+        <p class="mu note">{t("Ничего не нашлось.")}</p>
       {:else if !paths && !listError}
-        <p class="mu note">Загружаю…</p>
+        <p class="mu note">{t("Загружаю…")}</p>
       {/if}
       {@render folder(root)}
     {/if}
@@ -151,21 +152,21 @@
 
   {#snippet bar()}
     <span class="mu el grow">{path}</span>
-    <button class="btn" onclick={ask}>Спросить агента</button>
+    <button class="btn" onclick={ask}>{t("Спросить агента")}</button>
   {/snippet}
 
   {#if path === null}
-    <p class="empty">Выберите документ слева.</p>
+    <p class="empty">{t("Выберите документ слева.")}</p>
   {:else}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="body" bind:this={body} onclickcapture={clicked}>
       <div class="column">
         {#if error}
-          <p class="er" role="alert">{error} <button class="btn2" onclick={() => read(path)}>Повторить</button></p>
+          <p class="er" role="alert">{error} <button class="btn2" onclick={() => read(path)}>{t("Повторить")}</button></p>
         {:else if doc === null}
-          <p class="mu">Загружаю…</p>
+          <p class="mu">{t("Загружаю…")}</p>
         {:else if !doc.trim()}
-          <p class="mu">Файл пуст.</p>
+          <p class="mu">{t("Файл пуст.")}</p>
         {:else}
           <Markdown text={unpictured(doc)} />
         {/if}

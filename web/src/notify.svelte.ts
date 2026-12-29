@@ -1,5 +1,6 @@
 import { link } from "./link.svelte";
 import type { Row } from "./wire";
+import { t } from "./words";
 
 const KEY = "pairbench.notify";
 
@@ -23,10 +24,10 @@ export const notify = new Notify();
 
 function news(row: Row, old: Row): string | null {
   if (row.state === old.state) return null;
-  if (row.state === "waiting") return "Ждёт вас";
-  if (row.state === "failed") return "Ошибка";
+  if (row.state === "waiting") return t("Ждёт вас");
+  if (row.state === "failed") return t("Ошибка");
   // The host counts a session in a hidden tab as looked at, so it never becomes unread.
-  if (row.state === "ready" && (row.unread || (row.id === link.current && document.hidden))) return "Готово";
+  if (row.state === "ready" && (row.unread || (row.id === link.current && document.hidden))) return t("Готово");
   return null;
 }
 
@@ -36,7 +37,7 @@ link.heard = (row, old) => {
   const body = news(row, old);
   if (!body) return;
   try {
-    const shown = new Notification(row.title || "Новая сессия", { body, tag: row.id });
+    const shown = new Notification(row.title || t("Новая сессия"), { body, tag: row.id });
     shown.onclick = () => {
       window.focus();
       link.go(row.id);

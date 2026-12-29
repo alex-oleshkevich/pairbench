@@ -11,6 +11,7 @@
   import { fold, keyOf, pairs, type DiffFile, type Line, type Pair, type Shown } from "./DiffParse";
   import DiffPart from "./DiffPart.svelte";
   import Icon from "./Icon.svelte";
+  import { many, t } from "./words";
 
   interface Props {
     file: DiffFile;
@@ -71,20 +72,20 @@
 </script>
 
 {#snippet number(i: number, line: Line, value: number)}
-  <button class="no" aria-label="Замечание к строке {value}" onclick={(e) => chosen(i, e)}>{value || ""}</button>
+  <button class="no" aria-label={t("Замечание к строке {0}", value)} onclick={(e) => chosen(i, e)}>{value || ""}</button>
 {/snippet}
 
 {#snippet code(line: Line)}
-  <span class="text">{line.text}{#if line.noeol}<span class="mu" title="Нет перевода строки в конце файла"> ⊘</span>{/if}</span>
+  <span class="text">{line.text}{#if line.noeol}<span class="mu" title={t("Нет перевода строки в конце файла")}> ⊘</span>{/if}</span>
 {/snippet}
 
 {#snippet card(note: Note)}
   <div class="card">
     <div class="grow">
-      <div class="mu sm">Вы, строка {place(note)}</div>
+      <div class="mu sm">{t("Вы, строка {0}", place(note))}</div>
       <div class="said">{note.text}</div>
     </div>
-    <button class="ib" aria-label="Удалить замечание" onclick={() => drop(note.id)}><Icon name="x" size={14} /></button>
+    <button class="ib" aria-label={t("Удалить замечание")} onclick={() => drop(note.id)}><Icon name="x" size={14} /></button>
   </div>
 {/snippet}
 
@@ -93,11 +94,11 @@
   {#each under.get(key) ?? [] as note (note.id)}{@render card(note)}{/each}
   {#if mine && key === editorAt}
     <div class="card editor">
-      <textarea rows="2" {@attach focus} aria-label="Замечание" placeholder="Что здесь не так?" bind:value={draft!.text} onkeydown={typed}></textarea>
+      <textarea rows="2" {@attach focus} aria-label={t("Замечание")} placeholder={t("Что здесь не так?")} bind:value={draft!.text} onkeydown={typed}></textarea>
       <div class="row">
         <span class="grow"></span>
-        <button class="btn2" onclick={() => (draft = null)}>Отмена</button>
-        <button class="btn2" disabled={!mine.text.trim()} onclick={save}>Оставить замечание</button>
+        <button class="btn2" onclick={() => (draft = null)}>{t("Отмена")}</button>
+        <button class="btn2" disabled={!mine.text.trim()} onclick={save}>{t("Оставить замечание")}</button>
       </div>
     </div>
   {/if}
@@ -105,17 +106,17 @@
 
 <div class={["diff", { split }]} style:--widest="{widest}ch">
   {#each lost as note (note.id)}{@render card(note)}{/each}
-  {#if file.from}<p class="about">Переименован из {file.from}</p>{/if}
+  {#if file.from}<p class="about">{t("Переименован из {0}", file.from)}</p>{/if}
   {#if file.binary}
-    <p class="about">Двоичный файл, изменения не показать.</p>
+    <p class="about">{t("Двоичный файл, изменения не показать.")}</p>
   {:else if !file.lines.length}
-    <p class="about">{file.status === "added" ? "Пустой новый файл." : file.status === "deleted" ? "Пустой файл удалён." : "Содержимое не изменилось."}</p>
+    <p class="about">{file.status === "added" ? t("Пустой новый файл.") : file.status === "deleted" ? t("Пустой файл удалён.") : t("Содержимое не изменилось.")}</p>
   {/if}
   {#each parts as part, p (p)}
     <DiffPart guess={part.length * tall} force={under.size > 0 && part.some((r) => "at" in r && under.has(keyOf(file.lines[r.at]!)))}>
       {#each part as row, r (r)}
         {#if "from" in row}
-          <button class="gap" onclick={() => open.add(keyOf(file.lines[row.from - 3]!))}>Показать {row.to - row.from} строк</button>
+          <button class="gap" onclick={() => open.add(keyOf(file.lines[row.from - 3]!))}>{t("Показать {0}", many(row.to - row.from, "строку", "строки", "строк"))}</button>
         {:else if "at" in row}
           {const line = $derived(file.lines[row.at]!)}
           {#if line.kind === "@"}

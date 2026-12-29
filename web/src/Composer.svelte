@@ -2,6 +2,7 @@
   import { SvelteMap } from "svelte/reactivity";
   import { askSession, askWorker } from "./api";
   import { clock } from "./text.svelte";
+  import { language, t } from "./words";
   import type { Row } from "./wire";
 
   export const planned = new SvelteMap<string, { what?: [number, string] | null; problem?: string }>();
@@ -29,7 +30,7 @@
     const date = new Date(second * 1000);
     const near = !day && date.toDateString() === new Date(clock.now).toDateString();
     const far = second * 1000 - clock.now > 6 * 86_400_000;
-    return date.toLocaleString("ru", { ...(!near && (far ? { day: "numeric", month: "short" } : { weekday: "short" })), hour: "2-digit", minute: "2-digit" });
+    return date.toLocaleString(language, { ...(!near && (far ? { day: "numeric", month: "short" } : { weekday: "short" })), hour: "2-digit", minute: "2-digit" });
   }
 </script>
 
@@ -48,13 +49,13 @@
   let { copy, row, worker }: Props = $props();
 
   const MODES: Record<Mode, [string, string]> = {
-    ask: ["Спрашивает", "Перед каждой командой и правкой"],
-    plan: ["Планирует", "Только читает и предлагает план"],
-    code: ["Правит сам", "Файлы меняет сам, о командах спрашивает"],
-    smart: ["Работает сам", "Спрашивает только о рискованном"],
-    bypass: ["Полный доступ", "Без вопросов"],
+    ask: [t("Только отвечает"), t("Файлы не меняет, команды не запускает")],
+    plan: [t("Планирует"), t("Только читает и предлагает план")],
+    code: [t("Правит сам"), t("Файлы меняет сам, о командах спрашивает")],
+    smart: [t("Работает сам"), t("Спрашивает только о рискованном")],
+    bypass: [t("Полный доступ"), t("Без вопросов")],
   };
-  const EFFORTS: Record<string, string> = { minimal: "минимум", low: "мало", medium: "средне", high: "много", xhigh: "очень много", max: "максимум" };
+  const EFFORTS: Record<string, string> = { minimal: t("минимум"), low: t("мало"), medium: t("средне"), high: t("много"), xhigh: t("очень много"), max: t("максимум") };
   const PART = 192 * 1024;
 
   interface File { name: string; path: string; image: boolean; done: number; size: number; error?: string }
@@ -73,7 +74,8 @@
   let editing = $state<{ at: number; text: string } | null>(null);
 
   const meta = $derived(copy.head?.meta);
-  const models = $derived(copy.head?.models ?? []);
+  // The list is of the agent that works now, not of the one that is next.
+  const models = $derived(meta?.switch ? [] : (copy.head?.models ?? []));
   const model = $derived(models.find((m) => m.id === (copy.head?.current_model ?? meta?.model)));
   const agents = $derived(worker?.agents ?? []);
   const next = $derived(meta?.switch?.agent ?? row.agent);
@@ -116,7 +118,7 @@
   function times(): [string, number][] {
     const now = new Date();
     const at = (days: number, hour: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, hour).getTime() / 1000;
-    const all: [string, number][] = [["Через час", Math.floor(now.getTime() / 1000) + 3600], ["Сегодня вечером", at(0, 19)], ["Завтра в 9", at(1, 9)]];
+    const all: [string, number][] = [[t("Через час"), Math.floor(now.getTime() / 1000) + 3600], [t("Сегодня вечером"), at(0, 19)], [t("Завтра в 9"), at(1, 9)]];
     return all.filter(([, second]) => second * 1000 > now.getTime());
   }
 
@@ -151,7 +153,7 @@
     const word = typed.slice(1).toLowerCase();
     if (typed.startsWith("/")) {
       const own = [
-        { id: "goal", description: "Работать, пока условие не выполнено" },
+        { id: "goal", description: t("Работать, пока условие не выполнено") },
         ...(copy.head?.agent_commands ?? []),
       ];
       return own
@@ -165,7 +167,7 @@
     const sessions = [...link.rows.values()].filter((r) => r.id !== row.id && r.worker === row.worker && r.title.toLowerCase().includes(word));
     return [
       ...found.slice(0, 9).map((name) => ({ kind: "file", label: name.split("/").pop()!, about: name, insert: `@${name} ` }) as const),
-      ...sessions.slice(0, 4).map((r) => ({ kind: "session", label: r.title, about: "Сессия", insert: `@session:${r.id} ` }) as const),
+      ...sessions.slice(0, 4).map((r) => ({ kind: "session", label: r.title, about: t("Сессия"), insert: `@session:${r.id} ` }) as const),
     ];
   });
 
@@ -241,7 +243,7 @@
 
   async function prompt(): Promise<Prompt> {
     const ready = files.filter((f) => f.path);
-    const others = ready.filter((f) => !f.image).map((f) => `Приложен файл ${f.name}: ${f.path}`);
+    const others = ready.filter((f) => !f.image).map((f) => t("Приложен файл {0}: {1}", f.name, f.path));
     const sessions = [...text.matchAll(/@session:([\w-]+)/g)].map((m) => m[1]!);
     const about = await Promise.all(sessions.map((id) => askWorker(row.worker, "history", id).catch(() => null)));
     const context = [...others, ...about.filter((line) => line !== null)].join("\n\n");
@@ -307,7 +309,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="composer" ondragover={(e) => e.preventDefault()} ondrop={dropped}>
   {#if hints.length}
-    <div class="hints" role="listbox" id="{uid}-hints" aria-label="Подсказки">
+    <div class="hints" role="listbox" id="{uid}-hints" aria-label={t("Подсказки")}>
       {#each hints as hint, n (hint.insert)}
         <button class={["mi", { on: n === chosen }]} role="option" aria-selected={n === chosen} onpointerdown={(e) => e.preventDefault()} onclick={() => take(hint)}>
           <Icon name={hint.kind === "file" ? "file" : hint.kind === "session" ? "chat" : "play"} size={14} />
@@ -319,30 +321,30 @@
   {#each meta?.queue ?? [] as { text }, at (at)}
     <div class="row queued">
       <span class="grow el">{text}</span>
-      <button class="btn2" onclick={() => link.to(row.id, { send_now: { at, text } })}>Отправить сейчас</button>
-      <button class="ib" aria-label="Изменить" title="Изменить" onclick={() => edit({ at, text })}><Icon name="more" size={14} /></button>
-      <button class="ib" aria-label="Убрать из очереди" title="Убрать" onclick={() => link.to(row.id, { unqueue: { at, text } })}><Icon name="x" size={14} /></button>
+      <button class="btn2" onclick={() => link.to(row.id, { send_now: { at, text } })}>{t("Отправить сейчас")}</button>
+      <button class="ib" aria-label={t("Изменить")} title={t("Изменить")} onclick={() => edit({ at, text })}><Icon name="edit" size={14} /></button>
+      <button class="ib" aria-label={t("Убрать из очереди")} title={t("Убрать")} onclick={() => link.to(row.id, { unqueue: { at, text } })}><Icon name="x" size={14} /></button>
     </div>
   {/each}
   {#if meta?.queue_paused && meta.queue.length}
-    <button class="btn2" onclick={() => link.to(row.id, "resume_queue")}>Продолжить очередь</button>
+    <button class="btn2 resume" onclick={() => link.to(row.id, "resume_queue")}>{t("Продолжить очередь")}</button>
   {/if}
   {#if meta?.goal}
     <p class="row note sm">
-      <span class="grow el" title={meta.goal}>Цель: {meta.goal}</span>
-      <button onclick={() => link.to(row.id, "drop_goal")}>Снять</button>
+      <span class="grow el" title={meta.goal}>{t("Цель: {0}", meta.goal)}</span>
+      <button onclick={() => link.to(row.id, "drop_goal")}>{t("Снять")}</button>
     </p>
   {/if}
   {#if meta?.switch}
     <p class="row note sm">
-      Следующее сообщение получит {name(meta.switch.agent)}
-      <button onclick={() => choose(row.agent)}>Отменить</button>
+      {t("Следующее сообщение получит {0}", name(meta.switch.agent))}
+      <button onclick={() => choose(row.agent)}>{t("Отменить")}</button>
     </p>
   {/if}
   {#if plan}
     <p class="row note sm">
-      <span class="grow el" title={plan[1]}>Отправится {when(plan[0])}: {plan[1]}</span>
-      <button onclick={() => later(row, [0, ""])}>Отменить</button>
+      <span class="grow el" title={plan[1]}>{t("Отправится {0}: {1}", when(plan[0]), plan[1])}</span>
+      <button onclick={() => later(row, [0, ""])}>{t("Отменить")}</button>
     </p>
   {/if}
   {#if planned.get(row.id)?.problem}<p class="er sm" role="alert">{planned.get(row.id)!.problem}</p>{/if}
@@ -351,8 +353,8 @@
       {#each files as file, n (n)}
         <span class={["file sm", { er: file.error }]} title={file.error ?? file.path}>
           <span class="el">{file.name}</span>
-          <span class="mu">{file.error ? "не загружен" : file.path ? bytes(file.size) : `${Math.round((file.done / file.size) * 100)} %`}</span>
-          <button aria-label="Убрать {file.name}" onclick={() => files.splice(n, 1)}><Icon name="x" size={12} /></button>
+          <span class="mu">{file.error ? t("не загружен") : file.path ? bytes(file.size) : `${Math.round((file.done / file.size) * 100)} %`}</span>
+          <button aria-label={t("Убрать {0}", file.name)} onclick={() => files.splice(n, 1)}><Icon name="x" size={12} /></button>
         </span>
       {/each}
     </div>
@@ -363,20 +365,21 @@
       {#if dictation.problem}
         <span class="er sm grow" role="alert">{dictation.problem}</span>
       {:else}
-        <i class="rec"></i><span class="grow">Слушаю, {Math.floor(dictation.seconds / 60)}:{String(dictation.seconds % 60).padStart(2, "0")}</span>
+        <i class="rec"></i><span class="grow">{t("Слушаю, {0}", `${Math.floor(dictation.seconds / 60)}:${String(dictation.seconds % 60).padStart(2, "0")}`)}</span>
       {/if}
-      <button class="btn2" onclick={() => heard(false)}>Отмена</button>
-      <button class="btn" onclick={() => heard(true)} {@attach (button) => button.focus()}>Готово</button>
+      <button class="btn2" onclick={() => heard(false)}>{t("Отмена")}</button>
+      <button class="btn" onclick={() => heard(true)} {@attach (button) => button.focus()}>{t("Готово")}</button>
     </div>
-    {#if warned}<p class="mu sm">Речь распознаёт браузер, запись может уйти его разработчику.</p>{/if}
+    {#if warned}<p class="mu sm">{t("Речь распознаёт браузер, запись может уйти его разработчику.")}</p>{/if}
   {/if}
   <textarea
     class={{ off: dictation.on }}
     bind:this={box}
+    {@attach (b) => { if (document.activeElement === document.body && !matchMedia("(pointer: coarse)").matches) b.focus(); }}
     rows="2"
-    aria-label="Сообщение агенту"
+    aria-label={t("Сообщение агенту")}
     aria-controls="{uid}-hints"
-    placeholder="Напишите агенту"
+    placeholder={t("Напишите агенту")}
     bind:value={text}
     oninput={changed}
     onclick={changed}
@@ -385,10 +388,10 @@
     onblur={() => (typed = "")}
   ></textarea>
   <div class={["row tools", { off: dictation.on }]}>
-    <button class="ib" aria-label="Приложить файл" title="Приложить файл" onclick={() => picker.click()}><Icon name="clip" /></button>
+    <button class="ib" aria-label={t("Приложить файл")} title={t("Приложить файл")} onclick={() => picker.click()}><Icon name="clip" /></button>
     <input bind:this={picker} type="file" multiple hidden onchange={(e) => { add([...(e.currentTarget.files ?? [])]); e.currentTarget.value = ""; }} />
     {#if meta}
-      <Menu label="Режим" class="acc" up>
+      <Menu label={t("Режим")} class="acc" up>
         {#snippet button()}{MODES[meta.mode][0]} <Icon name="chevd" size={12} />{/snippet}
         {#snippet children(close)}
           {#each Object.entries(MODES) as [mode, [label, about]] (mode)}
@@ -398,12 +401,12 @@
           {/each}
         {/snippet}
       </Menu>
-      <Menu label="Агент и модель" class="acc" up>
-        {#snippet button()}{model?.name ?? name(next)} <Icon name="chevd" size={12} />{/snippet}
+      <Menu label={t("Агент и модель")} class="acc" up>
+        {#snippet button()}{model?.name ?? ((!meta.switch && meta.model) || name(next))} <Icon name="chevd" size={12} />{/snippet}
         {#snippet children(close)}
           {#each agents as agent (agent.id)}
             <button class={["mi", { on: agent.id === next }]} disabled={!agent.installed} onclick={() => { choose(agent.id); close(); }}>
-              {agent.name}{#if !agent.installed}<span class="mu sm">не установлен</span>{/if}
+              {agent.name}{#if !agent.installed}<span class="mu sm">{t("не установлен")}</span>{/if}
             </button>
           {/each}
           {#if models.length}
@@ -416,9 +419,9 @@
           {/if}
           {#if model?.efforts.length}
             <div class="line"></div>
-            <label class="mi">Рассуждения <span class="grow"></span>
+            <label class="mi">{t("Рассуждения")} <span class="grow"></span>
               <select value={meta.tuning.effort ?? ""} onchange={(e) => tune(meta.model, { ...meta.tuning, effort: e.currentTarget.value || null })}>
-                <option value="">как обычно</option>
+                <option value="">{t("как обычно")}</option>
                 {#each model.efforts as effort (effort)}<option value={effort}>{EFFORTS[effort] ?? effort}</option>{/each}
               </select>
             </label>
@@ -433,22 +436,22 @@
     {/if}
     <div class="end">
       {#if meta?.in_turn}
-        <button class="ib" aria-label="Стоп" title="Остановить агента" disabled={copy.head?.interrupting} onclick={() => link.to(row.id, "stop")}><Icon name="stop" /></button>
+        <button class="ib" aria-label={t("Стоп")} title={t("Остановить агента")} disabled={copy.head?.interrupting} onclick={() => link.to(row.id, "stop")}><Icon name="stop" /></button>
       {/if}
       {#if canDictate}
-        <button class="ib" aria-label="Продиктовать" title="Продиктовать" onclick={dictate}><Icon name="mic" /></button>
+        <button class="ib" aria-label={t("Продиктовать")} title={t("Продиктовать")} onclick={dictate}><Icon name="mic" /></button>
       {/if}
-      <button class="btn" disabled={(!text.trim() && !files.length) || loading} title="Enter. Ctrl+Enter отправляет сразу, не дожидаясь конца хода" onclick={() => send()}>{meta?.in_turn ? "В очередь" : "Отправить"}</button>
-      <Menu label="Отправить позже" class="ib" up>
+      <button class="btn" disabled={(!text.trim() && !files.length) || loading} title={t("Enter. Ctrl+Enter отправляет сразу, не дожидаясь конца хода")} onclick={() => send()}>{meta?.in_turn ? t("В очередь") : t("Отправить")}</button>
+      <Menu label={t("Отправить позже")} class="ib" up>
         {#snippet button()}<Icon name="chevd" size={14} />{/snippet}
         {#snippet children(close)}
-          <p class="mu sm head">{files.length ? "Отложить можно только текст, без файлов" : text.trim() ? "Отправить позже" : "Отправить позже: сначала напишите"}</p>
+          <p class="mu sm head">{files.length ? t("Отложить можно только текст, без файлов") : text.trim() ? t("Отправить позже") : t("Отправить позже: сначала напишите")}</p>
           {#each times() as [label, second] (label)}
             <button class="mi" disabled={!deferrable} onclick={() => (close(), defer(second))}>{label}<span class="grow"></span><span class="mu sm">{when(second)}</span></button>
           {/each}
           <form class="own" onsubmit={(e) => chosenTime(e, close)}>
-            <label>Своё время <input type="datetime-local" name="time" required /></label>
-            <button class="btn2" disabled={!deferrable}>Назначить</button>
+            <label>{t("Своё время")} <input type="datetime-local" name="time" required /></label>
+            <button class="btn2" disabled={!deferrable}>{t("Назначить")}</button>
           </form>
         {/snippet}
       </Menu>
@@ -457,13 +460,14 @@
 </div>
 
 <style>
-  .composer { position: relative; width: calc(100% - 20px); max-width: 860px; margin: 0 auto 10px; padding: 8px 6px 6px 10px; display: grid; gap: 6px; border: 1px solid var(--ln); border-radius: 7px; background: var(--sf); }
+  .composer { position: relative; width: calc(100% - 20px); max-width: 860px; margin: 0 auto 10px; padding: 8px 6px 6px 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; border: 1px solid var(--ln); border-radius: 7px; background: var(--sf); }
   .composer:focus-within { border-color: var(--ac); }
   textarea { width: 100%; padding: 0; border: 0; outline: 0; background: none; resize: none; field-sizing: content; max-height: 40vh; }
   .hints { position: absolute; z-index: 3; left: 0; right: 0; bottom: calc(100% + 4px); padding: 4px; max-height: 320px; overflow: auto; border: 1px solid var(--ln); border-radius: 7px; background: var(--sf); box-shadow: 0 8px 24px rgb(16 20 21 / 0.18); }
   .tools { flex-wrap: wrap; gap: 2px; margin-left: -5px; }
   .end { display: flex; align-items: center; gap: 2px; margin-left: auto; }
   .queued { padding-bottom: 6px; border-bottom: 1px solid var(--ln); }
+  .resume { justify-self: start; }
   .note { color: var(--ac); }
   .note button { text-decoration: underline; }
   .files { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -476,6 +480,6 @@
   .own { padding: 4px 9px; display: flex; flex-wrap: wrap; align-items: end; gap: 6px; }
   .own label { display: grid; gap: 2px; }
   .own input { height: 26px; border: 1px solid var(--ln); border-radius: 4px; background: var(--sf); }
-  @media (pointer: coarse) { .own input { height: 44px; } }
+  @media (pointer: coarse) { .own input, textarea { min-height: 44px; } }
   select { height: 24px; border: 1px solid var(--ln); border-radius: 4px; background: var(--sf); }
 </style>

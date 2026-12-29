@@ -3,6 +3,7 @@
   import Icon from "./Icon.svelte";
   import { many } from "./text.svelte";
   import type { Item } from "./wire";
+  import { t } from "./words";
 
   interface Props { items: Item[] }
   let { items }: Props = $props();
@@ -12,26 +13,29 @@
   const tools = $derived(items.filter((i): i is Tool => i.kind === "tool"));
   const running = $derived(tools.findLast((t) => t.status === "running"));
   const failed = $derived(tools.filter((t) => t.status === "failed").length);
+  const declined = $derived(tools.filter((t) => t.status === "declined").length);
   const summary = $derived.by(() => {
-    const files = new Set(tools.filter((t) => t.tool === "edit").map((t) => t.title)).size;
-    const commands = tools.filter((t) => t.tool === "execute").length;
-    const rest = tools.length - tools.filter((t) => t.tool === "edit" || t.tool === "execute").length;
+    const tried = tools.filter((t) => t.status !== "declined");
+    const files = new Set(tried.filter((t) => t.tool === "edit").map((t) => t.title)).size;
+    const commands = tried.filter((t) => t.tool === "execute").length;
+    const rest = tried.length - tried.filter((t) => t.tool === "edit" || t.tool === "execute").length;
+    const one = (n: number) => n % 10 === 1 && n % 100 !== 11;
     const parts = [
-      files && `изменено ${many(files, "файл", "файла", "файлов")}`,
-      commands && `выполнено ${many(commands, "команда", "команды", "команд")}`,
+      files && (one(files) ? t("изменён {0}", many(files, "файл", "файла", "файлов")) : t("изменено {0}", many(files, "файл", "файла", "файлов"))),
+      commands && (one(commands) ? t("выполнена {0}", many(commands, "команда", "команды", "команд")) : t("выполнено {0}", many(commands, "команда", "команды", "команд"))),
       rest && many(rest, "другое действие", "других действия", "других действий"),
     ].filter(Boolean);
-    const text = parts.join(", ") || "рассуждения";
-    return text[0]!.toUpperCase() + text.slice(1);
+    const text = parts.join(", ") || (tools.length ? "" : t("рассуждения"));
+    return text.charAt(0).toUpperCase() + text.slice(1);
   });
 </script>
 
 <details>
   <summary class="mu sm">
     {#if running}
-      <i></i><span class="el">{running.name}: {running.title}</span>
+      <i></i><span class="el">{running.name}{running.title ? `: ${running.title}` : ""}</span>
     {:else}
-      <span>{summary}</span>{#if failed}<span class="er">с ошибкой: {failed}</span>{/if}
+      {#if summary}<span>{summary}</span>{/if}{#if declined}<span class="wa">{t("Отклонено: {0}", declined)}</span>{/if}{#if failed}<span class="er">{t("с ошибкой: {0}", failed)}</span>{/if}
     {/if}
     <Icon name="chev" size={12} />
   </summary>

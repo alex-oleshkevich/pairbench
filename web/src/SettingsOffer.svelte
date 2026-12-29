@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { askHost } from "./api";
+  import { t } from "./words";
   import type { HostQuery } from "./wire";
 
   interface Props { kind: "client" | "worker" }
@@ -31,9 +32,9 @@
   async function copy(text: string) {
     try {
       await navigator.clipboard.writeText(text);
-      copied = "Скопировано";
+      copied = t("Скопировано");
     } catch {
-      copied = "Не скопировалось, выделите вручную";
+      copied = t("Не скопировалось, выделите вручную");
     }
   }
 
@@ -47,28 +48,28 @@
 {#if offer && left}
   {#if kind === "client"}
     <div class="pair">
-      {#if offer.qr}<img src="data:image/svg+xml,{encodeURIComponent(offer.qr)}" alt="QR-код для подключения" width="140" height="140" />{/if}
+      {#if offer.qr}<img src="data:image/svg+xml,{encodeURIComponent(offer.qr)}" alt={t("QR-код для подключения")} width="140" height="140" />{/if}
       <div class="how">
-        <p>Наведите камеру телефона на код или введите PIN:</p>
+        <p>{t("Наведите камеру телефона на код или введите PIN:")}</p>
         <p class="pin">{offer.pin.slice(0, 3)} {offer.pin.slice(3)}</p>
         <code class="link">{offer.link}</code>
-        <button class="btn2" onclick={() => copy(offer!.link)}>Скопировать ссылку</button>
+        <button class="btn2" onclick={() => copy(offer!.link)}>{t("Скопировать ссылку")}</button>
       </div>
     </div>
-    <p class="mu sm">Код действует ещё {time}, для одного устройства. <span role="status">{copied}</span></p>
+    <p class="mu sm">{t("Код действует ещё {0}, для одного устройства.", time)} <span role="status">{copied}</span></p>
   {:else}
     <code class="command">{command}</code>
     <div class="row wrap">
-      <button class="btn" onclick={() => copy(command)}>Скопировать</button>
-      <span class="mu sm">Код одноразовый, действует ещё {time}. <span role="status">{copied}</span></span>
+      <button class="btn" onclick={() => copy(command)}>{t("Скопировать")}</button>
+      <span class="mu sm">{t("Код одноразовый, действует ещё {0}.", time)} <span role="status">{copied}</span></span>
     </div>
   {/if}
 {:else if busy}
-  <p class="mu">Получаю код</p>
+  <p class="mu">{t("Получаю код")}</p>
 {:else}
   <div class="row wrap">
-    <button class="btn" onclick={get}>Получить новый код</button>
-    {#if !error}<span class="mu sm">Старый код истёк.</span>{/if}
+    <button class="btn" onclick={get}>{t("Получить новый код")}</button>
+    {#if !error}<span class="mu sm">{t("Старый код истёк.")}</span>{/if}
   </div>
 {/if}
 {#if error}<p class="er" role="alert">{error}</p>{/if}

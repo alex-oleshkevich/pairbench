@@ -4,6 +4,7 @@
   import { slug } from "./PullText";
   import { view } from "./view.svelte";
   import type { PullInfo, Row } from "./wire";
+  import { t } from "./words";
 
   interface Props { row: Row; panel: Panel; info: PullInfo }
   let { row, panel, info }: Props = $props();
@@ -29,33 +30,33 @@
   }
 
   function agent() {
-    view.insert = { session: row.id, text: `Подготовь pull request${panel.dir ? ` в папке ${panel.dir}` : ""}: закоммить изменения, напиши заголовок и описание и создай PR через gh.` };
+    view.insert = { session: row.id, text: t("Подготовь pull request{0}: закоммить изменения, напиши заголовок и описание и создай PR через gh.", panel.dir ? t(" в папке {0}", panel.dir) : "") };
     view.part = "agent";
   }
 </script>
 
 <form onsubmit={create}>
-  <label>Название <input class="field" required pattern=".*\S.*" bind:value={() => title, (v) => (draft.title = v)} /></label>
-  <label>Описание <textarea class="field" rows="6" bind:value={draft.body}></textarea></label>
+  <label>{t("Название")} <input class="field" required pattern=".*\S.*" bind:value={() => title, (v) => (draft.title = v)} /></label>
+  <label>{t("Описание")} <textarea class="field" rows="6" bind:value={draft.body}></textarea></label>
   <div class="two">
-    <label>Ветка <input class="field mono" required spellcheck="false" autocapitalize="off" bind:value={() => branch, (v) => (draft.branch = v)} /></label>
-    <label>Куда <input class="field mono" required spellcheck="false" autocapitalize="off" bind:value={() => base, (v) => (draft.base = v)} /></label>
+    <label>{t("Ветка")} <input class="field mono" required spellcheck="false" autocapitalize="off" bind:value={() => branch, (v) => (draft.branch = v)} /></label>
+    <label>{t("Куда")} <input class="field mono" required spellcheck="false" autocapitalize="off" bind:value={() => base, (v) => (draft.base = v)} /></label>
   </div>
-  <label class="check"><input type="checkbox" bind:checked={draft.draft} /> Черновик</label>
+  <label class="check"><input type="checkbox" bind:checked={draft.draft} /> {t("Черновик")}</label>
   {#if info.dirty > 0}
     <div class="dirty">
-      <p class="wa">Не закоммичено файлов: {info.dirty}</p>
-      <label class="check"><input type="checkbox" bind:checked={draft.all} /> Закоммитить всё перед созданием</label>
+      <p class="wa">{t("Не закоммичено файлов: {0}", info.dirty)}</p>
+      <label class="check"><input type="checkbox" bind:checked={draft.all} /> {t("Закоммитить всё перед созданием")}</label>
       {#if draft.all}
-        <label>Сообщение коммита <input class="field" required pattern=".*\S.*" bind:value={() => message, (v) => (draft.message = v)} /></label>
+        <label>{t("Сообщение коммита")} <input class="field" required pattern=".*\S.*" bind:value={() => message, (v) => (draft.message = v)} /></label>
       {:else}
-        <p class="mu sm">Эти изменения не попадут в PR.</p>
+        <p class="mu sm">{t("Эти изменения не попадут в PR.")}</p>
       {/if}
     </div>
   {/if}
   <div class="do">
-    <button class="btn" disabled={busy} aria-busy={panel.busy === "create"}>{panel.busy === "create" ? "Создаю…" : "Создать PR"}</button>
-    <button type="button" class="btn2" disabled={busy} onclick={agent}>Пусть опишет агент</button>
+    <button class="btn" disabled={busy} aria-busy={panel.busy === "create"}>{panel.busy === "create" ? t("Создаю…") : t("Создать PR")}</button>
+    <button type="button" class="btn2" disabled={busy} onclick={agent}>{t("Пусть опишет агент")}</button>
   </div>
   {#if panel.failed?.at === "create"}<p class="er said" role="alert">{panel.failed.text}</p>{/if}
 </form>

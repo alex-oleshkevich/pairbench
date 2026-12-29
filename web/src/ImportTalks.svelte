@@ -5,6 +5,7 @@
   import { link } from "./link.svelte";
   import { ago, folderName } from "./text.svelte";
   import type { Talk } from "./wire";
+  import { t } from "./words";
 
   interface Props { worker: string; dir: string; close: () => void }
   let { worker, dir, close }: Props = $props();
@@ -35,14 +36,14 @@
   });
 </script>
 
-<dialog aria-label="Продолжить старый разговор" {@attach (d) => d.showModal()} onclose={close}>
+<dialog aria-label={t("Продолжить старый разговор")} {@attach (d) => d.showModal()} onclose={close}>
   <div class="row">
-    <h2 class="grow">Продолжить старый разговор</h2>
-    <button class="ib" aria-label="Закрыть" onclick={close}><Icon name="x" /></button>
+    <h2 class="grow">{t("Продолжить старый разговор")}</h2>
+    <button class="ib" aria-label={t("Закрыть")} onclick={close}><Icon name="x" /></button>
   </div>
-  <p class="mu sm">Разговоры Claude Code и Codex из папки {folderName(dir)}. Откроется копия, исходный останется как есть.</p>
-  <input class="field" aria-label="Найти разговор" placeholder="Найти" bind:value={word} />
-  <ul aria-label="Разговоры">
+  <p class="mu sm">{t("Разговоры Claude Code и Codex из папки {0}. Откроется копия, исходный останется как есть.", folderName(dir))}</p>
+  <input class="field" aria-label={t("Найти разговор")} placeholder={t("Найти")} bind:value={word} />
+  <ul aria-label={t("Разговоры")}>
     {#each shown as talk (talk.file)}
       <li>
         <button class="mi" disabled={!!waited} title={talk.title} onclick={() => { link.problem = null; waited = link.importTalk(worker, talk.file); }}>
@@ -51,7 +52,7 @@
         </button>
       </li>
     {:else}
-      <li class="mu none">{error || (talks ? "Разговоров нет." : "Ищу")}</li>
+      <li class="mu none">{error || (talks ? t("Разговоров нет.") : t("Ищу"))}</li>
     {/each}
   </ul>
 </dialog>

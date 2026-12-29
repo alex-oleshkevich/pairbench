@@ -6,6 +6,7 @@
   import Icon from "./Icon.svelte";
   import { bytes } from "./text.svelte";
   import type { Row } from "./wire";
+  import { t } from "./words";
 
   interface Props { row: Row; dir: string | undefined; version: number; target: { path: string; line?: number } | null }
   let { row, dir, version, target = $bindable() }: Props = $props();
@@ -80,7 +81,7 @@
   }
 
   function shown(data: Uint8Array<ArrayBuffer>, size: number, type: string | undefined) {
-    if (type) return size > MOST ? { other: "Картинка слишком большая, чтобы показать." } : { image: new Blob([data], { type }) };
+    if (type) return size > MOST ? { other: t("Картинка слишком большая, чтобы показать.") } : { image: new Blob([data], { type }) };
     if (!data.subarray(0, 8000).includes(0)) {
       try {
         // As a stream, so that a letter cut in half at the limit is not an error.
@@ -88,7 +89,7 @@
         return { lines: text.replace(/\n$/, "").split("\n") };
       } catch {}
     }
-    return { other: "Это не текст, здесь его не показать." };
+    return { other: t("Это не текст, здесь его не показать.") };
   }
 
   $effect(() => {
@@ -134,9 +135,9 @@
     if (of !== path) return;
     try {
       await navigator.clipboard.writeText(address);
-      said = { text: "Ссылка скопирована, работает 24 часа" };
+      said = { text: t("Ссылка скопирована, работает 24 часа") };
     } catch {
-      said = { text: "Скопируйте ссылку, она работает 24 часа", address };
+      said = { text: t("Скопируйте ссылку, она работает 24 часа"), address };
     }
   }
 
@@ -154,51 +155,51 @@
 
 <div class={["all", { picked: path }]}>
   <div class="names">
-    <input class="field" type="search" aria-label="Найти файл" placeholder="Найти файл" bind:value={find} />
+    <input class="field" type="search" aria-label={t("Найти файл")} placeholder={t("Найти файл")} bind:value={find} />
     <div class="list">
       {#if listFailed}
         <p class="er note" role="alert">{listFailed}</p>
-        <button class="btn2" onclick={list}>Повторить</button>
+        <button class="btn2" onclick={list}>{t("Повторить")}</button>
       {:else if !names}
-        <p class="mu note">Загружаю…</p>
+        <p class="mu note">{t("Загружаю…")}</p>
       {:else if !matches.length}
-        <p class="mu note">{names.length ? "Ничего не нашлось." : "Файлов нет."}</p>
+        <p class="mu note">{names.length ? t("Ничего не нашлось.") : t("Файлов нет.")}</p>
       {/if}
       {#each matches.slice(0, MATCHES) as name (name)}
         <button class={["mi", { on: name === path }]} title={name} aria-current={name === path} onclick={() => (target = { path: name })}>
           <Icon name="file" size={13} /><span class="el name">{base(name)}</span><span class="el mu sm dir">{folder(name)}</span>
         </button>
       {/each}
-      {#if matches.length > MATCHES}<p class="mu note">Ещё {matches.length - MATCHES}, уточните поиск.</p>{/if}
+      {#if matches.length > MATCHES}<p class="mu note">{t("Ещё {0}, уточните поиск.", matches.length - MATCHES)}</p>{/if}
     </div>
   </div>
   <div class="view">
     {#if path}
       <div class="bar">
-        <button class="ib back" aria-label="К списку файлов" onclick={() => (target = null)}><Icon name="back" /></button>
+        <button class="ib back" aria-label={t("К списку файлов")} onclick={() => (target = null)}><Icon name="back" /></button>
         <span class="grow el" title={path}>{base(path)} {#if content}<span class="mu sm">{bytes(content.size)}</span>{/if}</span>
-        <button class="btn2" aria-label="Ссылка на 24 часа" title="Ссылка на 24 часа" onclick={link}><Icon name="link" size={13} /><span>Ссылка на 24 часа</span></button>
-        <button class="btn2" aria-label="Скачать" title="Скачать" onclick={save}><Icon name="down" size={13} /><span>Скачать</span></button>
+        <button class="btn2" aria-label={t("Ссылка на 24 часа")} title={t("Ссылка на 24 часа")} onclick={link}><Icon name="link" size={13} /><span>{t("Ссылка на 24 часа")}</span></button>
+        <button class="btn2" aria-label={t("Скачать")} title={t("Скачать")} onclick={save}><Icon name="down" size={13} /><span>{t("Скачать")}</span></button>
       </div>
       {#if said}
         <div class={["said", { er: said.bad }]} role="status">
           {said.text}
-          {#if said.address}<input class="field" readonly aria-label="Ссылка" value={said.address} onfocus={(e) => e.currentTarget.select()} />{/if}
+          {#if said.address}<input class="field" readonly aria-label={t("Ссылка")} value={said.address} onfocus={(e) => e.currentTarget.select()} />{/if}
         </div>
       {/if}
       {#if failed}
-        <div class="said er" role="alert">{failed} <button class="btn2" onclick={() => read(path)}>Повторить</button></div>
+        <div class="said er" role="alert">{failed} <button class="btn2" onclick={() => read(path)}>{t("Повторить")}</button></div>
       {/if}
       {#if !content}
-        {#if !failed}<p class="empty">Загружаю…</p>{/if}
+        {#if !failed}<p class="empty">{t("Загружаю…")}</p>{/if}
       {:else if "image" in content}
         <div class="picture"><img src={url} alt={base(path)} /></div>
       {:else if "other" in content}
-        <div class="empty"><p>{content.other}</p><button class="btn2" onclick={save}>Скачать файл</button></div>
+        <div class="empty"><p>{content.other}</p><button class="btn2" onclick={save}>{t("Скачать файл")}</button></div>
       {:else}
-        {#if content.size > MOST}<div class="said wa">Показано начало файла: первые 2 МБ.</div>{/if}
+        {#if content.size > MOST}<div class="said wa">{t("Показано начало файла: первые 2 МБ.")}</div>{/if}
         <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-        <div class="scroll" bind:this={box} tabindex="0" role="region" aria-label="Содержимое файла">
+        <div class="scroll" bind:this={box} tabindex="0" role="region" aria-label={t("Содержимое файла")}>
           <div class="code" style:--widest="{widest}ch">
             {#each parts as first (first)}
               <DiffPart guess={Math.min(PART, lines.length - first) * tall} force={marked > first && marked <= first + PART}>
@@ -211,7 +212,7 @@
         </div>
       {/if}
     {:else}
-      <p class="empty">Выберите файл.</p>
+      <p class="empty">{t("Выберите файл.")}</p>
     {/if}
   </div>
 </div>

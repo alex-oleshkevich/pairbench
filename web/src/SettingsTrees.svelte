@@ -3,6 +3,7 @@
   import { askWorker } from "./api";
   import { link } from "./link.svelte";
   import { bytes, many } from "./text.svelte";
+  import { t } from "./words";
   import { view } from "./view.svelte";
   import type { Rules, Tree } from "./wire";
 
@@ -10,10 +11,10 @@
   let { worker }: Props = $props();
 
   const KEPT: Record<string, string> = {
-    "It is in use.": "Используется",
-    "Something is running in it.": "В нём что-то работает",
-    "It is locked with git worktree lock.": "Заблокирован через git worktree lock",
-    "No session is known for it, so it is left alone.": "Сессии нет, сам не удаляется",
+    "It is in use.": t("Используется"),
+    "Something is running in it.": t("В нём что-то работает"),
+    "It is locked with git worktree lock.": t("Заблокирован через git worktree lock"),
+    "No session is known for it, so it is left alone.": t("Сессии нет, сам не удаляется"),
   };
 
   let trees = $state.raw<Tree[] | null>(null);
@@ -28,7 +29,7 @@
 
   function why(kept: string) {
     const dirty = /(\d+) files are not committed/.exec(kept);
-    return KEPT[kept] ?? (dirty ? `Не закоммичено файлов: ${dirty[1]}` : kept);
+    return KEPT[kept] ?? (dirty ? t("Не закоммичено файлов: {0}", dirty[1]!) : kept);
   }
 
   async function count() {
@@ -86,40 +87,40 @@
 </script>
 
 <div class="row">
-  <span class="grow">Место worktree{trees ? `: ${bytes(total)}, ${many(trees.length, "папка", "папки", "папок")}` : ""}</span>
-  <button class="btn2" disabled={counting} onclick={count}>{counting ? "Считаю" : "Посчитать место"}</button>
+  <span class="grow">{t("Место worktree")}{trees ? `: ${bytes(total)}, ${many(trees.length, "папка", "папки", "папок")}` : ""}</span>
+  <button class="btn2" disabled={counting} onclick={count}>{counting ? t("Считаю") : t("Посчитать место")}</button>
 </div>
 {#if treesError}<p class="er" role="alert">{treesError}</p>{/if}
 {#if trees?.length}
-  <ul class="card" aria-label="Worktree на {worker}">
+  <ul class="card" aria-label={t("Worktree на {0}", worker)}>
     {#each trees as tree (tree.path)}
       <li>
         <div class="grow">
           <code class="path">{tree.path}</code>
           <p class="mu sm">
-            {tree.branch ?? "без ветки"} · {bytes(tree.size)}
+            {tree.branch ?? t("без ветки")}, {bytes(tree.size)}
             {#each tree.sessions as id (id)}
-              {" · "}{#if link.rows.has(id)}<button class="go" onclick={() => show(id)}>{link.rows.get(id)!.title || "Новая сессия"}</button>{:else}{id}{/if}
+              {", "}{#if link.rows.has(id)}<button class="go" onclick={() => show(id)}>{link.rows.get(id)!.title || t("Новая сессия")}</button>{:else}{id}{/if}
             {/each}
           </p>
           {#if tree.kept}<p class="sm wa">{why(tree.kept)}</p>{/if}
         </div>
         {#if !tree.kept}
-          <button class="btn2" disabled={!!removing} aria-label="Убрать сейчас {tree.path}" onclick={() => tidy(tree.path)}>{removing === tree.path ? "Убираю" : "Убрать сейчас"}</button>
+          <button class="btn2" disabled={!!removing} aria-label={t("Убрать сейчас {0}", tree.path)} onclick={() => tidy(tree.path)}>{removing === tree.path ? t("Убираю") : t("Убрать сейчас")}</button>
         {/if}
       </li>
     {/each}
   </ul>
 {:else if trees}
-  <p class="mu">Worktree нет.</p>
+  <p class="mu">{t("Worktree нет.")}</p>
 {/if}
 
 {#if rules}
   <fieldset>
-    <legend class="mu sm">Правила уборки</legend>
-    <label class="row"><input type="checkbox" checked={rules.on} onchange={(e) => save({ on: e.currentTarget.checked })} />Убирать worktree самому</label>
-    <label class="row">Через <input class="field" type="number" min="0" step="1" disabled={!rules.on} value={rules.done_days} onchange={(e) => days("done_days", e.currentTarget)} /> дней после завершения сессии</label>
-    <label class="row">Через <input class="field" type="number" min="0" step="1" disabled={!rules.on} value={rules.idle_days} onchange={(e) => days("idle_days", e.currentTarget)} /> дней без работы</label>
+    <legend class="mu sm">{t("Правила уборки")}</legend>
+    <label class="row"><input type="checkbox" checked={rules.on} onchange={(e) => save({ on: e.currentTarget.checked })} />{t("Убирать worktree самому")}</label>
+    <label class="row">{t("Через")} <input class="field" type="number" min="0" step="1" disabled={!rules.on} value={rules.done_days} onchange={(e) => days("done_days", e.currentTarget)} /> {t("дней после завершения сессии")}</label>
+    <label class="row">{t("Через")} <input class="field" type="number" min="0" step="1" disabled={!rules.on} value={rules.idle_days} onchange={(e) => days("idle_days", e.currentTarget)} /> {t("дней без работы")}</label>
   </fieldset>
 {/if}
 {#if rulesError}<p class="er" role="alert">{rulesError}</p>{/if}

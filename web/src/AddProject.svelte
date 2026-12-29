@@ -2,7 +2,9 @@
   import { onDestroy, onMount } from "svelte";
   import { askWorker } from "./api";
   import Icon from "./Icon.svelte";
+  import { link } from "./link.svelte";
   import type { Query } from "./wire";
+  import { t } from "./words";
 
   interface Props { worker: string; added: (dir: string) => void; close: () => void }
   let { worker, added, close }: Props = $props();
@@ -37,6 +39,7 @@
     error = "";
     try {
       const dir = await work();
+      link.addProject(worker, dir);
       if (!gone) added(dir);
     } catch (e) {
       error = (e as Error).message;
@@ -67,21 +70,21 @@
   onMount(() => void browse("~"));
 </script>
 
-<dialog aria-label="Добавить проект" {@attach (d) => d.showModal()} onclose={close}>
+<dialog aria-label={t("Добавить проект")} {@attach (d) => d.showModal()} onclose={close}>
   <div class="row">
-    <h2 class="grow">Добавить проект</h2>
-    <button class="ib" aria-label="Закрыть" onclick={close}><Icon name="x" /></button>
+    <h2 class="grow">{t("Добавить проект")}</h2>
+    <button class="ib" aria-label={t("Закрыть")} onclick={close}><Icon name="x" /></button>
   </div>
-  <div class="seg" role="group" aria-label="Откуда">
-    <button aria-pressed={tab === "folder"} onclick={() => { tab = "folder"; error = ""; }}>Папка на {worker}</button>
-    <button aria-pressed={tab === "clone"} onclick={() => { tab = "clone"; error = ""; }}>Клонировать</button>
+  <div class="seg" role="group" aria-label={t("Откуда")}>
+    <button aria-pressed={tab === "folder"} onclick={() => { tab = "folder"; error = ""; }}>{t("Папка на {0}", worker)}</button>
+    <button aria-pressed={tab === "clone"} onclick={() => { tab = "clone"; error = ""; }}>{t("Клонировать")}</button>
   </div>
   {#if tab === "folder"}
     <form class="row" onsubmit={typed}>
-      <button type="button" class="ib" aria-label="Наверх" title="Наверх" disabled={!here || here.dir === "/"} onclick={() => browse(here!.dir.replace(/\/[^/]+\/?$/, "") || "/")}><Icon name="up" /></button>
-      <input class="field path" aria-label="Папка" spellcheck="false" autocapitalize="off" bind:value={path} />
+      <button type="button" class="ib" aria-label={t("Наверх")} title={t("Наверх")} disabled={!here || here.dir === "/"} onclick={() => browse(here!.dir.replace(/\/[^/]+\/?$/, "") || "/")}><Icon name="up" /></button>
+      <input class="field path" aria-label={t("Папка")} spellcheck="false" autocapitalize="off" bind:value={path} />
     </form>
-    <ul aria-label="Папки">
+    <ul aria-label={t("Папки")}>
       {#each here?.folders ?? [] as [name, git] (name)}
         <li>
           <button class="mi" onclick={() => browse(child(name))}>
@@ -89,20 +92,20 @@
           </button>
         </li>
       {:else}
-        <li class="mu none">{here ? "Вложенных папок нет." : "Загружаю"}</li>
+        <li class="mu none">{here ? t("Вложенных папок нет.") : t("Загружаю")}</li>
       {/each}
     </ul>
     {#if error}<p class="er" role="alert">{error}</p>{/if}
     <div class="row">
-      <span class="grow mu sm">{here?.git && here.dir === path ? "Это репозиторий git" : ""}</span>
-      <button class="btn" disabled={busy || !here} onclick={choose}>Добавить</button>
+      <span class="grow mu sm">{here?.git && here.dir === path ? t("Это репозиторий git") : ""}</span>
+      <button class="btn" disabled={busy || !here} onclick={choose}>{t("Добавить")}</button>
     </div>
   {:else}
     <form class="clone" onsubmit={clone}>
-      <label>Адрес репозитория <input class="field path" required spellcheck="false" autocapitalize="off" placeholder="git@github.com:team/app.git" bind:value={address} /></label>
-      <label>В папку <input class="field path" required spellcheck="false" autocapitalize="off" bind:value={into} /></label>
+      <label>{t("Адрес репозитория")} <input class="field path" required spellcheck="false" autocapitalize="off" placeholder="git@github.com:team/app.git" bind:value={address} /></label>
+      <label>{t("В папку")} <input class="field path" required spellcheck="false" autocapitalize="off" bind:value={into} /></label>
       {#if error}<p class="er" role="alert">{error}</p>{/if}
-      <div class="row"><span class="grow"></span><button class="btn" disabled={busy}>{busy ? "Клонирую" : "Клонировать"}</button></div>
+      <div class="row"><span class="grow"></span><button class="btn" disabled={busy}>{busy ? t("Клонирую") : t("Клонировать")}</button></div>
     </form>
   {/if}
 </dialog>

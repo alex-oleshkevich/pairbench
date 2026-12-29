@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
+  import { t } from "./words";
   import SettingsDevices from "./SettingsDevices.svelte";
   import SettingsGeneral from "./SettingsGeneral.svelte";
   import SettingsProjects from "./SettingsProjects.svelte";
@@ -9,13 +10,13 @@
   import { view } from "./view.svelte";
 
   const SECTIONS = [
-    ["general", "Общие"],
-    ["devices", "Устройства"],
-    ["workers", "Воркеры"],
-    ["projects", "Проекты"],
-    ["tools", "MCP и скиллы"],
-    ["secrets", "Секреты"],
-    ["about", "О программе"],
+    ["general", t("Общие")],
+    ["devices", t("Устройства")],
+    ["workers", t("Воркеры")],
+    ["projects", t("Проекты")],
+    ["tools", t("MCP и скиллы")],
+    ["secrets", t("Секреты")],
+    ["about", t("О программе")],
   ] as const;
 
   const section = $derived(SECTIONS.find(([id]) => id === view.settings) ?? SECTIONS[0]);
@@ -30,12 +31,12 @@
 
 <div class={["settings", { list: !view.settings }]}>
   <header>
-    <button class="ib phone" aria-label="Назад" onclick={() => (view.settings = view.settings ? "" : null)}><Icon name="back" /></button>
-    <h1 class="wide">Настройки</h1>
-    <h1 class="phone">{view.settings ? section[1] : "Настройки"}</h1>
+    <button class="ib phone" aria-label={t("Назад")} onclick={() => (view.settings = view.settings ? "" : null)}><Icon name="back" /></button>
+    <h1 class="wide">{t("Настройки")}</h1>
+    <h1 class="phone">{view.settings ? section[1] : t("Настройки")}</h1>
   </header>
-  <nav aria-label="Разделы настроек">
-    <button class="mi mu wide" {@attach (b) => b.focus()} onclick={() => (view.settings = null)}><Icon name="back" size={14} />К сессиям</button>
+  <nav aria-label={t("Разделы настроек")}>
+    <button class="mi mu wide" {@attach (b) => b.focus()} onclick={() => (view.settings = null)}><Icon name="back" size={14} />{t("К сессиям")}</button>
     {#each SECTIONS as [id, name] (id)}
       <button class={["mi", { on: id === section[0] }]} aria-current={id === section[0] ? "page" : undefined} onclick={() => (view.settings = id)}>
         <span class="grow">{name}</span><span class="phone"><Icon name="chev" /></span>
@@ -58,7 +59,7 @@
       {:else if section[0] === "secrets"}
         <SettingsSecrets />
       {:else}
-        <p>Телеметрии нет, все данные на вашем хосте.</p>
+        <p>{t("Телеметрии нет, все данные на вашем хосте.")}</p>
       {/if}
     </div>
   </main>

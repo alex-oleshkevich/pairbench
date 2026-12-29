@@ -6,6 +6,7 @@
   import { askHost } from "./api";
   import type { IconName } from "./icons";
   import { link } from "./link.svelte";
+  import { t } from "./words";
   import { view } from "./view.svelte";
 
   interface Entry { icon: IconName; label: string; about: string; said: true; run: () => void }
@@ -31,7 +32,7 @@
         const found = await askHost("search", wanted);
         if (stale) return;
         entries = found.flatMap(({ session, hits }) =>
-          hits.map((hit): Entry => ({ icon: "chat", label: hit.text, about: link.rows.get(session)?.title || "Новая сессия", said: true, run: () => open(session, hit.item) })),
+          hits.map((hit): Entry => ({ icon: "chat", label: hit.text, about: link.rows.get(session)?.title || t("Новая сессия"), said: true, run: () => open(session, hit.item) })),
         );
       } catch (e) {
         if (!stale) problem = (e as Error).message;

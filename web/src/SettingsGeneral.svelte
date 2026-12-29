@@ -1,14 +1,15 @@
 <script lang="ts">
   import { notify } from "./notify.svelte";
   import { applyTheme, theme, type Theme } from "./Settings.theme";
+  import { language, speak, t } from "./words";
 
-  const THEMES: [Theme, string][] = [["", "Как в системе"], ["light", "Светлая"], ["dark", "Тёмная"]];
+  const THEMES: [Theme, string][] = [["", t("Как в системе")], ["light", t("Светлая")], ["dark", t("Тёмная")]];
   const KEYS = [
-    ["Ctrl+K", "Палитра команд"],
-    ["Ctrl+B", "Список сессий"],
-    ["Ctrl+J", "Рабочая зона"],
-    ["Alt+N", "Новая сессия"],
-    ["Ctrl+Enter", "Отправить сразу"],
+    ["Ctrl+K", t("Палитра команд")],
+    ["Ctrl+B", t("Список сессий")],
+    ["Ctrl+J", t("Рабочая зона")],
+    ["Alt+N", t("Новая сессия")],
+    ["Ctrl+Enter", t("Отправить сразу")],
   ];
 
   let chosen = $state(theme());
@@ -21,29 +22,36 @@
 
 <div class="card">
   <div>
-    <div class="grow about"><b>Тема</b><p class="mu sm">Меняется сразу на этом устройстве</p></div>
-    <div class="seg" role="group" aria-label="Тема">
+    <div class="grow about"><b>{t("Тема")}</b><p class="mu sm">{t("Меняется сразу на этом устройстве")}</p></div>
+    <div class="seg" role="group" aria-label={t("Тема")}>
       {#each THEMES as [value, name] (value)}
         <button aria-pressed={chosen === value} onclick={() => choose(value)}>{name}</button>
       {/each}
     </div>
   </div>
   <div>
+    <div class="grow about"><b>{t("Язык")}</b><p class="mu sm">{t("Страница откроется заново")}</p></div>
+    <div class="seg" role="group" aria-label={t("Язык")}>
+      <button lang="ru" aria-pressed={language === "ru"} onclick={() => speak("ru")}>{"\u0420\u0443\u0441\u0441\u043a\u0438\u0439"}</button>
+      <button lang="en" aria-pressed={language === "en"} onclick={() => speak("en")}>English</button>
+    </div>
+  </div>
+  <div>
     <div class="grow about">
-      <b>Уведомления</b>
-      <p class="mu sm">Когда агент ждёт вас, закончил или упал, а вы смотрите в другое место</p>
+      <b>{t("Уведомления")}</b>
+      <p class="mu sm">{t("Когда агент ждёт вас, закончил или упал, а вы смотрите в другое место")}</p>
       {#if !notify.can}
-        <p class="er sm">Этот браузер не умеет уведомления.</p>
+        <p class="er sm">{t("Этот браузер не умеет уведомления.")}</p>
       {:else if notify.permission === "denied"}
-        <p class="er sm" role="alert">Браузер запретил уведомления. Разрешите их в настройках сайта.</p>
+        <p class="er sm" role="alert">{t("Браузер запретил уведомления. Разрешите их в настройках сайта.")}</p>
       {/if}
     </div>
-    <input type="checkbox" role="switch" aria-label="Уведомления" checked={notify.on} disabled={!notify.can}
+    <input type="checkbox" role="switch" aria-label={t("Уведомления")} checked={notify.on} disabled={!notify.can}
       onchange={async (e) => { const box = e.currentTarget; await notify.set(box.checked); box.checked = notify.on; }} />
   </div>
 </div>
 
-<h3>Клавиши</h3>
+<h3>{t("Клавиши")}</h3>
 <ul class="card">
   {#each KEYS as [key, what] (key)}
     <li class="key"><span class="grow">{what}</span><kbd class="mu">{key}</kbd></li>

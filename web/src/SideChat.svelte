@@ -1,5 +1,6 @@
 <script lang="ts" module>
   import { link } from "./link.svelte";
+  import { t } from "./words";
 
   let asking = false;
 
@@ -14,7 +15,7 @@
       const id = await link.copyOf(of, "side_chat");
       if (link.current === of) link.openBeside(id);
     } catch (e) {
-      link.problem = (e as Error).message || "Боковой чат не открылся.";
+      link.problem = (e as Error).message || t("Боковой чат не открылся.");
     } finally {
       asking = false;
     }
@@ -42,10 +43,10 @@
 
 {#if row}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <aside bind:this={panel} aria-label="Боковой чат" onkeydown={pressed}>
+  <aside bind:this={panel} aria-label={t("Боковой чат")} onkeydown={pressed}>
     <div class="bar">
-      <span class="grow el" title="Боковой чат: основной агент его не видит"><b>Боковой чат:</b> <span class="mu">основной агент его не видит</span></span>
-      <button class="ib" aria-label="Закрыть боковой чат" title="Закрыть" onclick={() => link.openBeside(null)}><Icon name="x" /></button>
+      <span class="grow el" title={t("Боковой чат: основной агент его не видит")}><b>{t("Боковой чат:")}</b> <span class="mu">{t("основной агент его не видит")}</span></span>
+      <button class="ib" aria-label={t("Закрыть боковой чат")} title={t("Закрыть")} onclick={() => link.openBeside(null)}><Icon name="x" /></button>
     </div>
     {#key row.id}
       <Feed copy={link.besideCopy} session={row.id} />

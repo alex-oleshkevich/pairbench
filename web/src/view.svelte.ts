@@ -16,7 +16,7 @@ function kept<T>(name: string, first: T): T {
 /** What is open on this device. */
 class View {
   sidebar = $state(kept("sidebar", true));
-  work = $state(kept("work", true));
+  work = $state(kept("work", !globalThis.matchMedia?.("(720px <= width < 1000px)").matches));
   /** The part of the width that the agent takes, in percent. */
   split = $state(kept("split", 42));
   tab = $state<Tab>("files");

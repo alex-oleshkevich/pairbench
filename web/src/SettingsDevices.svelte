@@ -4,6 +4,7 @@
   import SettingsConnect from "./SettingsConnect.svelte";
   import SettingsRevoke from "./SettingsRevoke.svelte";
   import { ago } from "./text.svelte";
+  import { t } from "./words";
   import type { Key } from "./wire";
 
   let keys = $state.raw<Key[] | null>(null);
@@ -26,21 +27,21 @@
   onMount(() => void load());
 </script>
 
-<div class="row"><span class="grow"></span><button class="btn" onclick={() => (adding = true)}>Подключить устройство</button></div>
+<div class="row"><span class="grow"></span><button class="btn" onclick={() => (adding = true)}>{t("Подключить устройство")}</button></div>
 {#if error}<p class="er" role="alert">{error}</p>{/if}
 {#if keys?.length}
-  <ul class="card" aria-label="Устройства">
+  <ul class="card" aria-label={t("Устройства")}>
     {#each keys as key (key.id)}
       <li>
-        <div class="grow"><p class="el">{key.name}</p><p class="mu sm">{ago(key.seen) === "сейчас" ? "На связи сейчас" : `Было на связи: ${ago(key.seen)}`}</p></div>
+        <div class="grow"><p class="el">{key.name}</p><p class="mu sm">{ago(key.seen) === t("сейчас") ? t("На связи сейчас") : t("Было на связи: {0}", ago(key.seen))}</p></div>
         <SettingsRevoke id={key.id} name={key.name} done={load} />
       </li>
     {/each}
   </ul>
 {:else if keys}
-  <p class="mu">Подключённых устройств нет.</p>
+  <p class="mu">{t("Подключённых устройств нет.")}</p>
 {:else if !error}
-  <p class="mu">Загружаю</p>
+  <p class="mu">{t("Загружаю")}</p>
 {/if}
 {#if adding}
   <SettingsConnect kind="client" close={() => { adding = false; load(); }} />

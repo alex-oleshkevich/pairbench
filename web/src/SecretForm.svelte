@@ -3,11 +3,12 @@
   import { link } from "./link.svelte";
   import Menu from "./Menu.svelte";
   import { folderName } from "./text.svelte";
+  import { t } from "./words";
 
   export { projectBoxes, rowActions };
 
   export function inProjects(projects: string[]) {
-    return `Проекты: ${projects.map(folderName).join(", ") || "все"}`;
+    return t("Проекты: {0}", projects.map(folderName).join(", ") || t("все"));
   }
 
   function choices(extra: string[]) {
@@ -40,9 +41,9 @@
   async function save(event: SubmitEvent) {
     event.preventDefault();
     const to = sites.split(",").map((s) => s.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "")).filter(Boolean);
-    if (name === null && called in vault.secrets) return void (error = "Такое имя уже есть.");
-    if (!give && !to.length) return void (error = "Укажите хотя бы один сайт.");
-    if (!give && header && !(header.includes(":") && header.includes("{}"))) return void (error = "Заголовок пишется как «X-Api-Key: {}».");
+    if (name === null && called in vault.secrets) return void (error = t("Такое имя уже есть."));
+    if (!give && !to.length) return void (error = t("Укажите хотя бы один сайт."));
+    if (!give && header && !(header.includes(":") && header.includes("{}"))) return void (error = t("Заголовок пишется как «X-Api-Key: {}»."));
     busy = true;
     error = "";
     try {
@@ -57,7 +58,7 @@
 
 {#snippet projectBoxes(chosen: string[], set: (next: string[]) => void)}
   <fieldset class="projects">
-    <legend>Проекты <span class="mu">(ничего не отмечено — все)</span></legend>
+    <legend>{t("Проекты")} <span class="mu">{t("(ничего не отмечено — все)")}</span></legend>
     {#each choices(chosen) as dir (dir)}
       <label title={dir}>
         <input type="checkbox" checked={chosen.includes(dir)} onchange={(e) => set(e.currentTarget.checked ? [...chosen, dir] : chosen.filter((p) => p !== dir))} />
@@ -69,51 +70,51 @@
 
 {#snippet rowActions(label: string, asked: boolean, edit: () => void, ask: (on: boolean) => void, remove: () => void)}
   {#if asked}
-    <button class="btn2 er" aria-label="Да, удалить {label}" onclick={remove}>Да, удалить</button>
-    <button class="btn2" {@attach (b) => b.focus()} onclick={() => ask(false)}>Отмена</button>
+    <button class="btn2 er" aria-label={t("Да, удалить {0}", label)} onclick={remove}>{t("Да, удалить")}</button>
+    <button class="btn2" {@attach (b) => b.focus()} onclick={() => ask(false)}>{t("Отмена")}</button>
   {:else}
-    <Menu label="Действия: {label}" title="Действия" class="ib">
+    <Menu label={t("Действия: {0}", label)} title={t("Действия")} class="ib">
       {#snippet button()}<Icon name="more" />{/snippet}
       {#snippet children(hide)}
-        <button class="mi" onclick={() => (hide(), edit())}>Изменить</button>
-        <button class="mi bad" onclick={() => (hide(), ask(true))}>Удалить</button>
+        <button class="mi" onclick={() => (hide(), edit())}>{t("Изменить")}</button>
+        <button class="mi bad" onclick={() => (hide(), ask(true))}>{t("Удалить")}</button>
       {/snippet}
     </Menu>
   {/if}
 {/snippet}
 
-<dialog bind:this={dialog} class="form" aria-label={name === null ? "Добавить секрет" : "Изменить секрет"} {@attach (d) => d.showModal()} onclose={close}>
+<dialog bind:this={dialog} class="form" aria-label={name === null ? t("Добавить секрет") : t("Изменить секрет")} {@attach (d) => d.showModal()} onclose={close}>
   <form onsubmit={save}>
     <div class="row">
-      <h2 class="grow">{name === null ? "Добавить секрет" : "Изменить секрет"}</h2>
-      <button type="button" class="ib" aria-label="Закрыть" onclick={() => dialog.close()}><Icon name="x" /></button>
+      <h2 class="grow">{name === null ? t("Добавить секрет") : t("Изменить секрет")}</h2>
+      <button type="button" class="ib" aria-label={t("Закрыть")} onclick={() => dialog.close()}><Icon name="x" /></button>
     </div>
     <div class="two">
-      <label>Название
-        <input class="field code" bind:value={called} readonly={name !== null} required pattern={name === null ? "[A-Z0-9_]+" : undefined} title="Заглавные латинские буквы, цифры и _" placeholder="SENTRY_TOKEN" autocomplete="off" spellcheck="false" />
+      <label>{t("Название")}
+        <input class="field code" bind:value={called} readonly={name !== null} required pattern={name === null ? "[A-Z0-9_]+" : undefined} title={t("Заглавные латинские буквы, цифры и _")} placeholder="SENTRY_TOKEN" autocomplete="off" spellcheck="false" />
       </label>
-      <label>Значение
-        <input class="field" type="password" bind:value required={name === null} placeholder={name === null ? "" : "Пусто — оставить старое"} autocomplete="new-password" />
+      <label>{t("Значение")}
+        <input class="field" type="password" bind:value required={name === null} placeholder={name === null ? "" : t("Пусто — оставить старое")} autocomplete="new-password" />
       </label>
     </div>
     <fieldset>
-      <legend>Как использовать</legend>
-      <label class="radio"><input type="radio" name="how" checked={!give} onchange={() => (give = false)} /><span>Подставляет хост<br /><span class="sm mu">Агент значение не увидит. Работает для HTTP и MCP</span></span></label>
-      <label class="radio"><input type="radio" name="how" checked={give} onchange={() => (give = true)} /><span>Выдавать агенту с разрешения<br /><span class="sm mu">Для паролей базы и файлов .env</span></span></label>
+      <legend>{t("Как использовать")}</legend>
+      <label class="radio"><input type="radio" name="how" checked={!give} onchange={() => (give = false)} /><span>{t("Подставляет хост")}<br /><span class="sm mu">{t("Агент значение не увидит. Работает для HTTP и MCP")}</span></span></label>
+      <label class="radio"><input type="radio" name="how" checked={give} onchange={() => (give = true)} /><span>{t("Выдавать агенту с разрешения")}<br /><span class="sm mu">{t("Для паролей базы и файлов .env")}</span></span></label>
     </fieldset>
     {#if !give}
       <div class="two">
-        <label>Только для сайтов
+        <label>{t("Только для сайтов")}
           <input class="field" bind:value={sites} placeholder="sentry.io, api.github.com" spellcheck="false" />
         </label>
-        <label>Заголовок, если нужен
+        <label>{t("Заголовок, если нужен")}
           <input class="field code" bind:value={header} placeholder={"Authorization: Bearer {}"} spellcheck="false" />
         </label>
       </div>
     {/if}
     {@render projectBoxes(projects, (next) => (projects = next))}
     {#if error}<p class="er" role="alert">{error}</p>{/if}
-    <div><button class="btn" disabled={busy}>Сохранить</button></div>
+    <div><button class="btn" disabled={busy}>{t("Сохранить")}</button></div>
   </form>
 </dialog>
 

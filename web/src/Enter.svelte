@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { pair } from "./api";
   import { link } from "./link.svelte";
+  import { t } from "./words";
 
   let code = $state(link.code);
   let error = $state("");
@@ -9,7 +10,7 @@
 
   function device() {
     const about = navigator.userAgent;
-    const browser = ["Firefox", "Edg", "Chrome", "Safari"].find((name) => about.includes(name))?.replace("Edg", "Edge") ?? "Браузер";
+    const browser = ["Firefox", "Edg", "Chrome", "Safari"].find((name) => about.includes(name))?.replace("Edg", "Edge") ?? t("Браузер");
     const system = ["Android", "iPhone", "iPad", "Mac", "Windows", "Linux"].find((name) => about.includes(name));
     return system ? `${browser}, ${system}` : browser;
   }
@@ -34,11 +35,12 @@
 </script>
 
 <form onsubmit={enter}>
-  <h1>Подключить это устройство</h1>
-  <p class="mu">Введите PIN. Его показывают «Настройки → Устройства» на уже подключённом устройстве или команда <code>pairbench pair</code> на хосте.</p>
-  <input class="field" aria-label="PIN" autocomplete="one-time-code" inputmode="numeric" placeholder="6 цифр" required bind:value={code} />
+  <h1>{t("Подключить это устройство")}</h1>
+  <p class="mu">{t("Введите PIN. Его показывают «Настройки → Устройства» на уже подключённом устройстве или команда")} <code>pairbench pair</code> {t("на хосте.")}</p>
+  {#if link.key && !link.code}<p class="wa" role="status">{t("Хост больше не пускает это устройство.")}</p>{/if}
+  <input class="field" aria-label="PIN" autocomplete="one-time-code" inputmode="numeric" placeholder={t("6 цифр")} required bind:value={code} />
   {#if error}<p class="er" role="alert">{error}</p>{/if}
-  <button class="btn" disabled={busy}>{busy ? "Подключаю" : "Подключить"}</button>
+  <button class="btn" disabled={busy}>{busy ? t("Подключаю") : t("Подключить")}</button>
 </form>
 
 <style>

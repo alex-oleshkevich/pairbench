@@ -4,6 +4,7 @@
   import { link } from "./link.svelte";
   import { many } from "./text.svelte";
   import type { Row } from "./wire";
+  import { t } from "./words";
 
   interface Props { row: Row; close: () => void }
   let { row, close }: Props = $props();
@@ -45,35 +46,35 @@
   }
 </script>
 
-<dialog bind:this={dialog} aria-label="Перенести на другой воркер" onclose={close} oncancel={(e) => busy && e.preventDefault()}>
+<dialog bind:this={dialog} aria-label={t("Перенести на другой воркер")} onclose={close} oncancel={(e) => busy && e.preventDefault()}>
   <div class="all">
-    <h1>Перенести на другой воркер</h1>
+    <h1>{t("Перенести на другой воркер")}</h1>
     {#if moved}
-      <p role="status">Сессия перенесена на {moved}. Завершить старую на {row.worker}?</p>
+      <p role="status">{t("Сессия перенесена на {0}. Завершить старую на {1}?", moved, row.worker)}</p>
       <div class="row">
         <span class="grow"></span>
-        <button class="btn2" onclick={() => dialog.close()}>Оставить</button>
-        <button class="btn" onclick={finish}>Завершить старую</button>
+        <button class="btn2" onclick={() => dialog.close()}>{t("Оставить")}</button>
+        <button class="btn" onclick={finish}>{t("Завершить старую")}</button>
       </div>
     {:else}
-      <div class="choice" role="radiogroup" aria-label="Куда">
+      <div class="choice" role="radiogroup" aria-label={t("Куда")}>
         {#each others as worker (worker.name)}
           <label>
             <input type="radio" name="worker" checked={worker === chosen} disabled={busy} onchange={() => (to = worker.name)} />
-            <span>{worker.name}<br /><span class="mu sm">{runs(worker.name) ? `Работает ${many(runs(worker.name), "сессия", "сессии", "сессий")}` : "Свободен"}</span></span>
+            <span>{worker.name}<br /><span class="mu sm">{runs(worker.name) ? t("Работает {0}", many(runs(worker.name), "сессия", "сессии", "сессий")) : t("Свободен")}</span></span>
           </label>
         {:else}
-          <p class="mu">Других воркеров на связи нет.</p>
+          <p class="mu">{t("Других воркеров на связи нет.")}</p>
         {/each}
       </div>
-      <p class="mu">Коммиты, незакоммиченные правки и разговор. Файлы, которых Git не видит, останутся.</p>
-      {#if working}<p class="wa">Агент работает. Дождитесь конца хода или остановите его, тогда сессию можно перенести.</p>{/if}
+      <p class="mu">{t("Коммиты, незакоммиченные правки и разговор. Файлы, которых Git не видит, останутся.")}</p>
+      {#if working}<p class="wa">{t("Агент работает. Дождитесь конца хода или остановите его, тогда сессию можно перенести.")}</p>{/if}
       {#if problem}<p class="er" role="alert">{problem}</p>{/if}
       <div class="row">
         <span class="grow"></span>
-        <button class="btn2" disabled={busy} onclick={() => dialog.close()}>Отмена</button>
-        {#if working}<button class="btn2" onclick={() => link.to(row.id, "stop")}>Остановить агента</button>{/if}
-        <button class="btn" disabled={busy || working || !chosen} onclick={move}>{busy ? "Переношу…" : chosen ? `Перенести на ${chosen.name}` : "Перенести"}</button>
+        <button class="btn2" disabled={busy} onclick={() => dialog.close()}>{t("Отмена")}</button>
+        {#if working}<button class="btn2" onclick={() => link.to(row.id, "stop")}>{t("Остановить агента")}</button>{/if}
+        <button class="btn" disabled={busy || working || !chosen} onclick={move}>{busy ? t("Переношу…") : chosen ? t("Перенести на {0}", chosen.name) : t("Перенести")}</button>
       </div>
     {/if}
   </div>

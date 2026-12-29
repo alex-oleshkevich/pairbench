@@ -1,5 +1,6 @@
 <script lang="ts" module>
   import { link } from "./link.svelte";
+  import { t } from "./words";
   import { view } from "./view.svelte";
   import type { Prompt } from "./wire";
 
@@ -16,7 +17,7 @@
   export async function startSession({ worker, dir }: Place, prompt: Prompt) {
     const agents = link.workers.get(worker)?.agents.filter((a) => a.installed) ?? [];
     const agent = agents.find((a) => a.id === "claude") ?? agents[0];
-    if (!agent) throw new Error("На воркере нет установленного агента.");
+    if (!agent) throw new Error(t("На воркере нет установленного агента."));
     const from = view.screen;
     try {
       const id = await link.create(
@@ -73,12 +74,12 @@
       {@render tools?.()}
     </div>
     {#if place}
-      <Menu label="Проект: {folderName(place.dir)} на {place.worker}" title={place.dir} class="acc project">
+      <Menu label={t("Проект: {0} на {1}", folderName(place.dir), place.worker)} title={place.dir} class="acc project">
         {#snippet button()}<Icon name="folder" size={13} /><span class="el">{folderName(place.dir)}</span><Icon name="chevd" size={12} />{/snippet}
         {#snippet children(close)}
           {#each all as p (p.key)}
             <button class={["mi", { on: p.key === place.key }]} onclick={() => (choose(p.key), close())}>
-              <span>{folderName(p.dir)}</span><span class="mu sm el">{p.worker}{p.online ? "" : ", не на связи"}</span>
+              <span>{folderName(p.dir)}</span><span class="mu sm el">{p.worker}{p.online ? "" : t(", не на связи")}</span>
             </button>
           {/each}
         {/snippet}
@@ -89,7 +90,7 @@
   <section class="content" aria-label={title}>
     {#if open}
       <div class="bar">
-        <button class="ib phone" aria-label="Назад к списку" onclick={back}><Icon name="back" /></button>
+        <button class="ib phone" aria-label={t("Назад к списку")} onclick={back}><Icon name="back" /></button>
         {@render bar?.()}
       </div>
     {/if}

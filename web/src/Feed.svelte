@@ -20,6 +20,7 @@
   import RequestCard from "./RequestCard.svelte";
   import { jump } from "./Search.svelte";
   import { clock } from "./text.svelte";
+  import { t } from "./words";
 
   interface Props { copy: Copy; session: string }
   let { copy, session }: Props = $props();
@@ -155,7 +156,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-<section class="feed" aria-label="Разговор" tabindex="0" bind:this={box} onscroll={scrolled}>
+<section class="feed" aria-label={t("Разговор")} tabindex="0" bind:this={box} onscroll={scrolled}>
   <div class="inner" bind:this={inner}>
     {#each { length: parts }, n (n)}
       <FeedPart entries={copy.entries} first={n * PART} count={Math.min(PART, copy.entries.length - n * PART)} last={n === parts - 1} wanted={n === wanted} />
@@ -163,41 +164,41 @@
     {#each sending as command (command.id)}
       <div class="me sending">
         {command.message?.text}
-        <span class="mu sm">{command.accepted ? "Доставлено хосту" : "Отправляется"}</span>
+        <span class="mu sm">{command.accepted ? t("Доставлено хосту") : t("Отправляется")}</span>
       </div>
     {/each}
     {#each head?.requests ?? [] as request (request.id)}
       <RequestCard {request} {session} />
     {/each}
     {#if head?.meta.in_turn && !head.requests.length}
-      <p class="mu" role="status">{head.interrupting ? "Останавливаю" : head.status_line || "Работает"}</p>
+      <p class="mu" role="status">{head.interrupting ? t("Останавливаю") : head.status_line || t("Работает")}</p>
     {/if}
     {#if failed !== null}
-      <section class="ask" aria-label="Ход не закончился">
-        <strong>Ход не закончился</strong>
+      <section class="ask" aria-label={t("Ход не закончился")}>
+        <strong>{t("Ход не закончился")}</strong>
         <p class="why">{failed}</p>
-        {#if plan}<p role="status">Продолжит в {when(plan[0])}</p>{/if}
+        {#if plan}<p role="status">{t("Продолжит в {0}", when(plan[0]))}</p>{/if}
         {#if planned.get(session)?.problem}<p class="er" role="alert">{planned.get(session)!.problem}</p>{/if}
         <div class="row">
           {#if plan}
-            <button class="btn2" onclick={() => later(row!, [0, ""])}>Отменить</button>
+            <button class="btn2" onclick={() => later(row!, [0, ""])}>{t("Отменить")}</button>
           {:else if reset && row}
-            <button class="btn" onclick={() => later(row!, [reset!, "Continue."])}>Продолжить в {when(reset)}</button>
+            <button class="btn" onclick={() => later(row!, [reset!, "Continue."])}>{t("Продолжить в {0}", when(reset))}</button>
           {/if}
-          <button class={reset || plan ? "btn2" : "btn"} disabled={sending.length > 0} onclick={again}>Повторить</button>
+          <button class={reset || plan ? "btn2" : "btn"} disabled={sending.length > 0} onclick={again}>{t("Повторить")}</button>
         </div>
       </section>
     {/if}
     {#if head?.meta.limit_hit}
-      <section class="ask" aria-label="Предел расходов">
-        <strong>Сессия дошла до предела ${head.meta.limit}</strong>
-        <div><button class="btn" onclick={() => link.to(session, { limit: null })}>Продолжить без предела</button></div>
+      <section class="ask" aria-label={t("Предел расходов")}>
+        <strong>{t("Сессия дошла до предела ${0}", head.meta.limit!)}</strong>
+        <div><button class="btn" onclick={() => link.to(session, { limit: null })}>{t("Продолжить без предела")}</button></div>
       </section>
     {/if}
   </div>
 </section>
 {#if !atEnd}
-  <button class="btn2 end" onclick={toEnd}>{head?.requests.length ? "Агент ждёт ответа" : "К концу"}</button>
+  <button class="btn2 end" onclick={toEnd}>{head?.requests.length ? t("Агент ждёт ответа") : t("К концу")}</button>
 {/if}
 <Doing {copy} {session} {show} />
 

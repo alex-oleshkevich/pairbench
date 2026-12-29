@@ -10,11 +10,12 @@
   import { view } from "./view.svelte";
   import { many } from "./text.svelte";
   import type { Item } from "./wire";
+  import { t } from "./words";
 
   interface Props { item: Item }
   let { item }: Props = $props();
 
-  const TOOL = { running: "идёт", done: "", failed: "ошибка", declined: "отклонено", stopped: "остановлено" };
+  const TOOL = { running: t("идёт"), done: "", failed: t("ошибка"), declined: t("отклонено"), stopped: t("остановлено") };
 
   const handoff = $derived(item.id.startsWith("handoff-") && item.kind === "notice" ? item.text.split(" handed over to ") : null);
 
@@ -23,6 +24,15 @@
   const under = $derived(feed.under.get(item.id) ?? []);
   let open = $state(false);
   const page = $derived(shownPage(item));
+
+  const attached = $derived.by(() => {
+    if (item.kind !== "user") return [];
+    const images = (item.images ?? []).map((path) => path.split("/").pop()!.replace(/^[0-9a-z]{8}-/, ""));
+    const others = [...(item.context ?? "").matchAll(/\/files\/[0-9a-z]{8}-([^/\n]+)$/gm)].map((m) => m[1]!);
+    return [...images, ...others];
+  });
+
+  const said = (text: string) => text.replace(/@session:([\w-]+)/g, (all, id) => (link.rows.get(id)?.title ? `@${link.rows.get(id)!.title}` : all));
 
   function rewrite(files: boolean) {
     const { session } = feed;
@@ -34,15 +44,15 @@
 
 {#if item.kind === "user"}
   <div class="item me" data-item={item.id}>
-    {item.text}
+    <div class="text">{said(item.text)}</div>{#if attached.length}<span class="attached mu sm">{#each attached as name, n (n)}<span><Icon name="clip" size={12} />{name}</span>{/each}</span>{/if}
     <span class="again">
-      <Menu label="Изменить сообщение" class="ib">
+      <Menu label={t("Изменить сообщение")} class="ib">
         {#snippet button()}<Icon name="back" />{/snippet}
         {#snippet children(close)}
-          <button class="mi" onclick={() => (close(), rewrite(false))}>Изменить, файлы оставить</button>
-          {#if known}<button class="mi" onclick={() => (close(), rewrite(true))}>Изменить и вернуть файлы</button>{/if}
-          <button class="mi" onclick={() => (close(), navigator.clipboard?.writeText(item.kind === "user" ? item.text : ""))}>Копировать</button>
-          <p class="mu sm note">Разговор после этого сообщения исчезнет.</p>
+          <button class="mi" onclick={() => (close(), rewrite(false))}>{t("Изменить, файлы оставить")}</button>
+          {#if known}<button class="mi" onclick={() => (close(), rewrite(true))}>{t("Изменить и вернуть файлы")}</button>{/if}
+          <button class="mi" onclick={() => (close(), navigator.clipboard?.writeText(item.kind === "user" ? item.text : ""))}>{t("Копировать")}</button>
+          <p class="mu sm note">{t("Разговор после этого сообщения исчезнет.")}</p>
         {/snippet}
       </Menu>
     </span>
@@ -52,7 +62,7 @@
 {:else if item.kind === "thought"}
   {#if item.text}
     <details class="item mu">
-      <summary>Рассуждения</summary>
+      <summary>{t("Рассуждения")}</summary>
       <div class="text">{item.text}</div>
     </details>
   {/if}
@@ -61,16 +71,16 @@
 {:else if item.kind === "tool" && (item.tool === "agent" || under.length)}
   <details class="item tool" data-item={item.id} bind:open>
     <summary class="row">
-      <span class="mu">Субагент</span>
+      <span class="mu">{t("Субагент")}</span>
       <span class="grow el">{item.title}</span>
       {#if under.length}<span class="mu sm">{many(under.length, "запись", "записи", "записей")}</span>{/if}
-      <span class="sm {item.status}">{item.status === "done" ? "готово" : TOOL[item.status]}</span>
+      <span class="sm {item.status}">{item.status === "done" ? t("готово") : TOOL[item.status]}</span>
     </summary>
     {#if open}
       <div class="under">
         {#each under as child (child.item.id)}<FeedItem item={child.item} />{/each}
         {#if item.output}<Markdown text={item.output} />{/if}
-        {#if !under.length && !item.output}<p class="mu sm">Пока ничего не видно.</p>{/if}
+        {#if !under.length && !item.output}<p class="mu sm">{t("Пока ничего не видно.")}</p>{/if}
       </div>
     {/if}
   </details>
@@ -85,7 +95,7 @@
     {#if item.output}<pre>{item.output}</pre>{/if}
   </details>
 {:else if handoff}
-  <div class="item handoff mu sm"><span>{handoff[0]} передал разговор {handoff[1]}</span></div>
+  <div class="item handoff mu sm"><span>{t("{0} передал разговор {1}", handoff[0]!, handoff[1]!)}</span></div>
 {:else}
   <p class="item sm {item.level}">{item.text}</p>
 {/if}
@@ -93,11 +103,13 @@
 <style>
   .me { align-self: flex-end; max-width: 84%; padding: 7px 10px; border-radius: 7px; background: var(--bg); }
   .me { position: relative; }
-  .again { position: absolute; right: 100%; top: 2px; padding-right: 4px; opacity: 0; }
+  .again { position: absolute; right: 100%; top: 2px; padding-right: 4px; opacity: 0; white-space: normal; }
   .me:hover .again, .again:focus-within { opacity: 1; }
   @media (hover: none) { .again { opacity: .6; } }
   .note { padding: 4px 9px; max-width: 240px; }
-  .me, .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .attached { display: flex; flex-wrap: wrap; gap: 4px 10px; white-space: normal; }
+  .attached span { display: inline-flex; align-items: center; gap: 4px; }
+  .text { white-space: pre-wrap; overflow-wrap: anywhere; }
   .tool { border: 1px solid var(--ln); border-radius: 7px; }
   .tool summary { padding: 4px 10px; cursor: pointer; }
   .under { padding: 8px 10px; display: grid; gap: 6px; border-top: 1px solid var(--ln); }

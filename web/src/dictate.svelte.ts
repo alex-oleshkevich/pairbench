@@ -1,14 +1,16 @@
+import { t } from "./words";
+
 // Not in the DOM types of TypeScript.
 const Recognition = (globalThis as any).SpeechRecognition ?? (globalThis as any).webkitSpeechRecognition;
 
 export const canDictate = !!Recognition;
 
 const PROBLEMS: Record<string, string> = {
-  "not-allowed": "Браузер не дал доступ к микрофону.",
-  "service-not-allowed": "Браузер не дал распознавать речь.",
-  "audio-capture": "Микрофон не найден.",
-  network: "Нет связи со службой распознавания.",
-  "language-not-supported": "Этот язык браузер не распознаёт.",
+  "not-allowed": t("Браузер не дал доступ к микрофону."),
+  "service-not-allowed": t("Браузер не дал распознавать речь."),
+  "audio-capture": t("Микрофон не найден."),
+  network: t("Нет связи со службой распознавания."),
+  "language-not-supported": t("Этот язык браузер не распознаёт."),
 };
 
 export class Dictation {

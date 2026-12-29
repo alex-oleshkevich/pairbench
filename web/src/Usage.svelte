@@ -2,6 +2,7 @@
   import { when } from "./Composer.svelte";
   import { link } from "./link.svelte";
   import Menu from "./Menu.svelte";
+  import { language, t } from "./words";
   import type { Head } from "./wire";
 
   interface Props { session: string; meta: Head["meta"] }
@@ -10,13 +11,13 @@
   const usage = $derived(meta.usage);
   const full = $derived(usage.window ? Math.round((usage.context / usage.window) * 100) : null);
   const limits = $derived(link.copy.head?.meta.id === session ? (link.copy.head.limits ?? []) : []);
-  const span = (minutes: number) => (minutes === 300 ? "5 часов" : minutes === 10080 ? "Неделя" : `${Math.round(minutes / 60)} ч`);
-  const count = new Intl.NumberFormat("ru");
-  const money = (value: number) => `${value.toLocaleString("ru", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $`;
+  const span = (minutes: number) => (minutes === 300 ? t("5 часов") : minutes === 10080 ? t("Неделя") : t("{0} ч", Math.round(minutes / 60)));
+  const count = new Intl.NumberFormat(language);
+  const money = (value: number) => t("{0} $", value.toLocaleString(language, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
   function time(seconds: number) {
     const [h, m, s] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
-    return h ? `${h} ч ${m} мин` : m ? `${m} мин ${s} с` : `${s} с`;
+    return h ? t("{0} ч {1} мин", h, m) : m ? t("{0} мин {1} с", m, s) : t("{0} с", s);
   }
 
   function limit(event: SubmitEvent, close: () => void) {
@@ -29,32 +30,32 @@
   }
 </script>
 
-<Menu label={full === null ? "Расход" : `Расход, контекст ${full} %`} title="Расход" class="usage" up>
-  {#snippet button()}<span class={{ wa: full !== null && full >= 80 }}>{full === null ? "Расход" : `Контекст ${full} %`}</span>{/snippet}
+<Menu label={full === null ? t("Расход") : t("Расход, контекст {0} %", full)} title={t("Расход")} class="usage" up>
+  {#snippet button()}<span class={{ wa: full !== null && full >= 80 }}>{full === null ? t("Расход") : t("Контекст {0} %", full)}</span>{/snippet}
   {#snippet children(close)}
     <div class="sheet">
       {#if full !== null}
-        <div class="line2"><span>Контекст</span><span class="mu">{count.format(usage.context)} из {count.format(usage.window)}</span></div>
-        <progress max={usage.window} value={usage.context} aria-label="Заполнен контекст"></progress>
+        <div class="line2"><span>{t("Контекст")}</span><span class="mu">{t("{0} из {1}", count.format(usage.context), count.format(usage.window))}</span></div>
+        <progress max={usage.window} value={usage.context} aria-label={t("Заполнен контекст")}></progress>
         <hr />
       {/if}
       {#each limits as limit, n (n)}
-        <div>{span(limit.minutes)}: {Math.round(limit.used)} %, <span class="mu">сброс {when(limit.resets, true)}</span></div>
-        <progress class={{ spent: limit.full || limit.used >= 100 }} max="100" value={limit.used} aria-label="Лимит: {span(limit.minutes)}"></progress>
+        <div>{span(limit.minutes)}: {t("{0} %", Math.round(limit.used))}, <span class="mu">{t("сброс {0}", when(limit.resets, true))}</span></div>
+        <progress class={{ spent: limit.full || limit.used >= 100 }} max="100" value={limit.used} aria-label={t("Лимит: {0}", span(limit.minutes))}></progress>
       {/each}
       {#if limits.length}<hr />{/if}
-      <div class="line2"><span>Вход</span><span>{count.format(usage.input)}</span></div>
-      <div class="line2 mu"><span>из них из кэша</span><span>{count.format(usage.cached)}</span></div>
-      <div class="line2"><span>Выход</span><span>{count.format(usage.output)}</span></div>
+      <div class="line2"><span>{t("Вход")}</span><span>{count.format(usage.input)}</span></div>
+      <div class="line2 mu"><span>{t("из них из кэша")}</span><span>{count.format(usage.cached)}</span></div>
+      <div class="line2"><span>{t("Выход")}</span><span>{count.format(usage.output)}</span></div>
       <hr />
-      <div class="line2"><span>Эта сессия</span><span>{usage.cost === null ? "неизвестно" : money(usage.cost)}</span></div>
-      {#if usage.estimated}<p class="mu sm">Оценка по ценам API</p>{/if}
-      {#if usage.unpriced}<p class="mu sm">{usage.cost === null ? "Цена этой модели неизвестна" : "Цена части моделей неизвестна, сумма неполная"}</p>{/if}
-      {#if meta.last_turn?.seconds}<div class="line2"><span>Последний ход</span><span>{time(meta.last_turn.seconds)}</span></div>{/if}
+      <div class="line2"><span>{t("Эта сессия")}</span><span>{usage.cost === null ? t("неизвестно") : money(usage.cost)}</span></div>
+      {#if usage.estimated}<p class="mu sm">{t("Оценка по ценам API")}</p>{/if}
+      {#if usage.unpriced}<p class="mu sm">{usage.cost === null ? t("Цена этой модели неизвестна") : t("Цена части моделей неизвестна, сумма неполная")}</p>{/if}
+      {#if meta.last_turn?.seconds}<div class="line2"><span>{t("Последний ход")}</span><span>{time(meta.last_turn.seconds)}</span></div>{/if}
       <hr />
       <form class="row" onsubmit={(e) => limit(e, close)}>
-        <label class="row grow">Остановить на $ <input class="field" name="limit" inputmode="decimal" autocomplete="off" placeholder="не задано" value={meta.limit ?? ""} /></label>
-        <button class="btn2">Задать</button>
+        <label class="row grow">{t("Остановить на $")} <input class="field" name="limit" inputmode="decimal" autocomplete="off" placeholder={t("не задано")} value={meta.limit ?? ""} /></label>
+        <button class="btn2">{t("Задать")}</button>
       </form>
     </div>
   {/snippet}

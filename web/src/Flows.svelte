@@ -1,5 +1,6 @@
 <script lang="ts" module>
   import { SvelteMap } from "svelte/reactivity";
+  import { language, t } from "./words";
 
   type Selected =
     | { kind: "run"; worker: string; id: string }
@@ -10,13 +11,13 @@
   /** Edits that are not saved yet, so that looking elsewhere does not lose them. */
   const drafts = new SvelteMap<string, string>();
 
-  const EXAMPLE = `name: Разбор новых задач
+  const EXAMPLE = `name: ${t("Разбор новых задач")}
 when:
   schedule: workdays 09:00
 steps:
   - agent: |
-      Прочитай новые задачи. Для каждой найди причину в коде и напиши, что менять.
-  - ask: Начать работу над этими задачами?
+      ${t("Прочитай новые задачи. Для каждой найди причину в коде и напиши, что менять.")}
+  - ask: ${t("Начать работу над этими задачами?")}
   - run: npm test
 `;
 </script>
@@ -35,9 +36,9 @@ steps:
 
   type Told = Query["flows"][1];
   const STATES: Record<FlowRun["state"], string> = {
-    running: "Идёт", waiting: "Ждёт вас", interrupted: "Прерван", failed: "Ошибка", done: "Готово", stopped: "Остановлен",
+    running: t("Идёт"), waiting: t("Ждёт вас"), interrupted: t("Прерван"), failed: t("Ошибка"), done: t("Готово"), stopped: t("Остановлен"),
   };
-  const WHEN = new Intl.DateTimeFormat("ru", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const WHEN = new Intl.DateTimeFormat(language, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
   const told = new SvelteMap<string, Told>();
   const errors = new SvelteMap<string, string>();
@@ -152,7 +153,7 @@ steps:
     const written = text;
     const fileName = s.kind === "file" ? s.file : /\.ya?ml$/.test(name.trim()) ? name.trim() : `${name.trim()}.yaml`;
     if (s.kind === "new" && files?.some((f) => f.file === fileName)) {
-      failed = `Файл ${fileName} уже есть.`;
+      failed = t("Файл {0} уже есть.", fileName);
       return;
     }
     void act("save", s.worker, async () => {
@@ -193,21 +194,21 @@ steps:
       await navigator.clipboard.writeText(hook);
       copied = true;
     } catch {
-      failed = "Не получилось скопировать, выделите адрес вручную.";
+      failed = t("Не получилось скопировать, выделите адрес вручную.");
     }
   }
 
-  const DAYS: Record<string, string> = { daily: "Каждый день", workdays: "По будням", weekdays: "По будням" };
-  const WEEK: Record<string, string> = { mon: "пн", tue: "вт", wed: "ср", thu: "чт", fri: "пт", sat: "сб", sun: "вс" };
+  const DAYS: Record<string, string> = { daily: t("Каждый день"), workdays: t("По будням"), weekdays: t("По будням") };
+  const WEEK: Record<string, string> = { mon: t("пн"), tue: t("вт"), wed: t("ср"), thu: t("чт"), fri: t("пт"), sat: t("сб"), sun: t("вс") };
 
   function schedule(written: string): string {
     const [first = "", rest = ""] = written.trim().toLowerCase().split(/\s+(.*)/);
     if (first === "every") {
       const [, count, unit] = /^(\d+)\s*([a-z]+)/.exec(rest) ?? [];
-      return count ? `Каждые ${count} ${unit!.startsWith("m") ? "мин" : unit!.startsWith("h") ? "ч" : "дн."}` : written;
+      return count ? unit!.startsWith("m") ? t("Каждые {0} мин", count) : unit!.startsWith("h") ? t("Каждые {0} ч", count) : t("Каждые {0} дн.", count) : written;
     }
-    const days = DAYS[first] ?? `По дням: ${first.split(",").map((d) => WEEK[d.slice(0, 3)] ?? d).join(", ")}`;
-    return `${days} в ${rest.includes(":") ? rest : `${rest}:00`}`;
+    const days = DAYS[first] ?? t("По дням: {0}", first.split(",").map((d) => WEEK[d.slice(0, 3)] ?? d).join(", "));
+    return t("{0} в {1}", days, rest.includes(":") ? rest : `${rest}:00`);
   }
 
   const causes = (f: FlowFile) => {
@@ -215,22 +216,22 @@ steps:
     if (!when) return [];
     return [
       when.schedule && `${schedule(when.schedule)}.`,
-      when.webhook && "По запросу на вебхук.",
-      when.pull && "Когда открывают pull request.",
-      when.issue && "Когда заводят задачу.",
+      when.webhook && t("По запросу на вебхук."),
+      when.pull && t("Когда открывают pull request."),
+      when.issue && t("Когда заводят задачу."),
     ].filter(Boolean) as string[];
   };
 
   function cause(said: string) {
-    if (!said) return "вручную";
-    if (said === "webhook") return "вебхуком";
+    if (!said) return t("вручную");
+    if (said === "webhook") return t("вебхуком");
     const [, kind, number] = /^(pull|issue) (#\d+)$/.exec(said) ?? [];
-    return kind ? `${kind === "pull" ? "по PR" : "по задаче"} ${number}` : "по расписанию";
+    return kind ? kind === "pull" ? t("по PR {0}", number!) : t("по задаче {0}", number!) : t("по расписанию");
   }
 
   const title = (step: FlowStep) => step.name ?? step.ask ?? (step.agent ?? step.run ?? "").trim().split("\n")[0]!;
   const about = (step: FlowStep) =>
-    step.run !== null && step.run !== undefined ? `Команда ${step.run.trim().split("\n")[0]}` : step.agent ? `Агент${step.model ? `, ${step.model}` : ""}` : "Вопрос вам";
+    step.run !== null && step.run !== undefined ? t("Команда {0}", step.run.trim().split("\n")[0]!) : step.agent ? `${t("Агент")}${step.model ? `, ${step.model}` : ""}` : t("Вопрос вам");
 
   function stateOf(of: FlowRun, i: number): FlowRun["state"] | "pending" {
     if (i < of.done.length) return of.state === "failed" && i === of.done.length - 1 ? "failed" : "done";
@@ -239,19 +240,19 @@ steps:
 
   function took(from: number, to: number) {
     const s = to - from;
-    return s < 60 ? `${s} с` : s < 3600 ? `${Math.round(s / 60)} мин` : `${(s / 3600).toFixed(1)} ч`;
+    return s < 60 ? t("{0} с", s) : s < 3600 ? t("{0} мин", Math.round(s / 60)) : t("{0} ч", (s / 3600).toFixed(1));
   }
 
-  const short = (f: FlowFile) => (f.error ? "ошибка" : f.next ? WHEN.format(f.next * 1000) : "");
+  const short = (f: FlowFile) => (f.error ? t("ошибка") : f.next && f.trusted ? WHEN.format(f.next * 1000) : "");
 </script>
 
 {#snippet wrong()}
   {#if failed}<p class="er pre" role="alert">{failed}</p>{/if}
 {/snippet}
 
-<Screen title="Воркфлоу" open={selected !== null} back={() => show(null)}>
+<Screen title={t("Воркфлоу")} open={selected !== null} back={() => show(null)}>
   {#snippet tools()}
-    <button class="ib" aria-label="Новый воркфлоу" title="Новый воркфлоу" disabled={!at.online} onclick={() => show({ kind: "new", worker: at.worker, project: at.dir })}><Icon name="plus" /></button>
+    <button class="ib" aria-label={t("Новый воркфлоу")} title={t("Новый воркфлоу")} disabled={!at.online} onclick={() => show({ kind: "new", worker: at.worker, project: at.dir })}><Icon name="plus" /></button>
   {/snippet}
 
   {#snippet list()}
@@ -259,76 +260,76 @@ steps:
       {#if online.includes(worker)}<p class="er sm note" role="alert">{worker}: {error}</p>{/if}
     {/each}
     {#if going.length}
-      <h3>Идут</h3>
+      <h3>{t("Идут")}</h3>
       {#each going as { worker, run: r } (`${worker} ${r.id}`)}
-        <button class="item" aria-current={selected?.kind === "run" && selected.id === r.id} title="{folderName(r.project)} на {worker}" onclick={() => show({ kind: "run", worker, id: r.id })}>
+        <button class="item" aria-current={selected?.kind === "run" && selected.id === r.id} title={t("{0} на {1}", folderName(r.project), worker)} onclick={() => show({ kind: "run", worker, id: r.id })}>
           <i class={["dot", r.state]} title={STATES[r.state]}></i><span class="grow el">{r.flow.name || r.file}</span>
           {#if r.project !== at.dir}<span class="num">{folderName(r.project)}</span>{/if}
         </button>
       {/each}
     {/if}
-    <h3>Файлы</h3>
+    <h3>{t("Файлы")}</h3>
     {#if !at.online}
-      <p class="mu note">Воркер {at.worker} не на связи.</p>
+      <p class="mu note">{t("Воркер {0} не на связи.", at.worker)}</p>
     {:else if !files}
-      {#if !errors.has(at.worker)}<p class="mu note">Загружаю…</p>{/if}
+      {#if !errors.has(at.worker)}<p class="mu note">{t("Загружаю…")}</p>{/if}
     {:else}
       {#each files as f (f.file)}
         <button class="item" aria-current={selected?.kind === "file" && selected.file === f.file && selected.project === f.project} onclick={() => show({ kind: "file", worker: at.worker, project: f.project, file: f.file })}>
           <span class="grow el">{f.flow?.name || f.file}</span><span class={["num", { er: f.error }]}>{short(f)}</span>
         </button>
       {:else}
-        <p class="mu note">В проекте нет воркфлоу. Они лежат в .pairbench/workflows.</p>
+        <p class="mu note">{t("В проекте нет воркфлоу. Они лежат в .pairbench/workflows.")}</p>
       {/each}
     {/if}
   {/snippet}
 
   {#snippet bar()}
     {#if run}
-      <span class="mu el grow">Запущен {cause(run.cause)}, {WHEN.format(run.started * 1000)}</span>
-      {#if run.state === "running" || run.state === "waiting" || run.state === "interrupted"}<button class="btn2" disabled={!!busy} onclick={stop}>Остановить</button>{/if}
+      <span class="mu el grow">{t("Запущен {0}, {1}", cause(run.cause), WHEN.format(run.started * 1000))}</span>
+      {#if run.state === "running" || run.state === "waiting" || run.state === "interrupted"}<button class="btn2" disabled={!!busy} onclick={stop}>{t("Остановить")}</button>{/if}
     {:else if file}
       <span class="mu el grow">.pairbench/workflows/{file.file}</span>
-      <button class="btn2" disabled={!!busy} onclick={() => dialog?.showModal()}>Удалить</button>
-      {#if dirty}<button class="btn2" onclick={() => drafts.delete(draftKey)}>Отменить правки</button>{/if}
-      <button class={dirty ? "btn" : "btn2"} disabled={!!busy || !dirty} onclick={save}>Сохранить</button>
-      <button class={dirty ? "btn2" : "btn"} disabled={!!busy || dirty || !file.trusted || !!file.error} title={dirty ? "Сначала сохраните" : ""} onclick={start}><Icon name="play" size={12} /> Запустить</button>
+      <button class="btn2" disabled={!!busy} onclick={() => dialog?.showModal()}>{t("Удалить")}</button>
+      {#if dirty}<button class="btn2" onclick={() => drafts.delete(draftKey)}>{t("Отменить правки")}</button>{/if}
+      <button class={dirty ? "btn" : "btn2"} disabled={!!busy || !dirty} onclick={save}>{t("Сохранить")}</button>
+      <button class={dirty ? "btn2" : "btn"} disabled={!!busy || dirty || !file.trusted || !!file.error} title={dirty ? t("Сначала сохраните") : ""} onclick={start}><Icon name="play" size={12} /> {t("Запустить")}</button>
     {:else if selected?.kind === "new"}
-      <span class="mu el grow">Новый воркфлоу в {folderName(selected.project)}</span>
-      <button class="btn" disabled={!!busy || !name.trim()} onclick={save}>Создать</button>
+      <span class="mu el grow">{t("Новый воркфлоу в {0}", folderName(selected.project))}</span>
+      <button class="btn" disabled={!!busy || !name.trim()} onclick={save}>{t("Создать")}</button>
     {/if}
   {/snippet}
 
   {#if selected === null}
-    <p class="empty">Выберите запуск или файл слева. Воркфлоу это цепочка шагов: агент, команда или вопрос вам.</p>
+    <p class="empty">{t("Выберите запуск или файл слева. Воркфлоу это цепочка шагов: агент, команда или вопрос вам.")}</p>
   {:else if selected.kind === "new"}
     <div class="body editing">
-      <input class="field" aria-label="Имя файла" placeholder="Имя файла, например triage.yaml" bind:value={name} />
+      <input class="field" aria-label={t("Имя файла")} placeholder={t("Имя файла, например triage.yaml")} bind:value={name} />
       {@render wrong()}
-      <textarea aria-label="YAML воркфлоу" spellcheck="false" bind:value={() => text, (v) => drafts.set(draftKey, v)}></textarea>
+      <textarea aria-label={t("YAML воркфлоу")} spellcheck="false" bind:value={() => text, (v) => drafts.set(draftKey, v)}></textarea>
     </div>
   {:else if run}
     {const step = $derived(run.flow.steps[run.done.length])}
     <div class="body">
       <div class="column">
         <h1>{run.flow.name || run.file}</h1>
-        <p class={["sm", run.state === "failed" ? "er" : "mu"]}>{STATES[run.state]}, {folderName(run.project)} на {selected.worker}</p>
+        <p class={["sm", run.state === "failed" ? "er" : "mu"]}>{STATES[run.state]}, {t("{0} на {1}", folderName(run.project), selected.worker)}</p>
         {@render wrong()}
         {#if run.state === "waiting"}
           <div class="ask">
             <h2 class="pre">{step?.ask}</h2>
             <div class="row">
-              <button class="btn" disabled={!!busy} onclick={() => answer(true)}>Да, продолжить</button>
-              <button class="btn2" disabled={!!busy} onclick={() => answer(false)}>Остановить</button>
+              <button class="btn" disabled={!!busy} onclick={() => answer(true)}>{t("Да, продолжить")}</button>
+              <button class="btn2" disabled={!!busy} onclick={() => answer(false)}>{t("Остановить")}</button>
             </div>
           </div>
         {:else if run.state === "interrupted" || run.state === "failed"}
           <div class="ask">
-            <p>{run.state === "interrupted" ? "Запуск прервался, и шаг мог выполниться наполовину. Проверьте, что он успел сделать." : "Шаг закончился ошибкой, она в его выводе."}</p>
+            <p>{run.state === "interrupted" ? t("Запуск прервался, и шаг мог выполниться наполовину. Проверьте, что он успел сделать.") : t("Шаг закончился ошибкой, она в его выводе.")}</p>
             <div class="row">
-              <button class="btn" disabled={!!busy} onclick={() => resume(false)}>Повторить шаг</button>
-              <button class="btn2" disabled={!!busy} onclick={() => resume(true)}>Дальше</button>
-              {#if run.state === "interrupted"}<button class="btn2" disabled={!!busy} onclick={stop}>Остановить</button>{/if}
+              <button class="btn" disabled={!!busy} onclick={() => resume(false)}>{t("Повторить шаг")}</button>
+              <button class="btn2" disabled={!!busy} onclick={() => resume(true)}>{t("Дальше")}</button>
+              {#if run.state === "interrupted"}<button class="btn2" disabled={!!busy} onclick={stop}>{t("Остановить")}</button>{/if}
             </div>
           </div>
         {/if}
@@ -343,12 +344,12 @@ steps:
                 <div class="grow"><p class="el">{title(s)}</p><p class="mu sm el">{about(s)}</p></div>
                 <span class="sm mu status">{state === "pending" ? "" : STATES[state]}{done ? `, ${took(done.from, done.to)}` : ""}</span>
                 {#if session && link.rows.has(session)}
-                  <button class="acc" aria-label="Сессия шага {i + 1}" onclick={() => link.go(session)}>Сессия</button>
+                  <button class="acc" aria-label={t("Сессия шага {0}", i + 1)} onclick={() => link.go(session)}>{t("Сессия")}</button>
                 {/if}
               </div>
               {#if done?.output}
                 <details open={state === "failed"}>
-                  <summary class="mu sm">Вывод</summary>
+                  <summary class="mu sm">{t("Вывод")}</summary>
                   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
                   <pre tabindex="0">{done.output}</pre>
                 </details>
@@ -363,22 +364,22 @@ steps:
       <div class="body editing">
         {#if !file.trusted}
           <div class="ask">
-            <p>Вы не доверяете этому проекту. Воркфлоу выполняет команды из файлов репозитория, поэтому без доверия он не запускается.</p>
-            <div><button class="btn" disabled={!!busy} onclick={() => trust(file)}>Доверять проекту</button></div>
+            <p>{t("Вы не доверяете этому проекту. Воркфлоу выполняет команды из файлов репозитория, поэтому без доверия он не запускается.")}</p>
+            <div><button class="btn" disabled={!!busy} onclick={() => trust(file)}>{t("Доверять проекту")}</button></div>
           </div>
         {/if}
         {#if file.error}<p class="er pre" role="alert">{file.error}</p>{/if}
         {@render wrong()}
-        <textarea aria-label="YAML воркфлоу" spellcheck="false" bind:value={() => text, (v) => drafts.set(draftKey, v)}></textarea>
+        <textarea aria-label={t("YAML воркфлоу")} spellcheck="false" bind:value={() => text, (v) => drafts.set(draftKey, v)}></textarea>
       </div>
       <div class="about">
-        <h2>Когда запускать</h2>
-        {#each causes(file) as line (line)}<p class="mu">{line}</p>{:else}<p class="mu">Только вручную.</p>{/each}
-        {#if file.next}<p class="mu">Следующий раз {WHEN.format(file.next * 1000)}.</p>{/if}
+        <h2>{t("Когда запускать")}</h2>
+        {#each causes(file) as line (line)}<p class="mu">{line}</p>{:else}<p class="mu">{t("Только вручную.")}</p>{/each}
+        {#if file.next && file.trusted}<p class="mu">{t("Следующий раз {0}.", WHEN.format(file.next * 1000))}</p>{/if}
         {#if hook}
-          <p class="hook"><code>{hook}</code><button class="btn2" onclick={copy}>{copied ? "Скопировано" : "Копировать"}</button></p>
+          <p class="hook"><code>{hook}</code><button class="btn2" onclick={copy}>{copied ? t("Скопировано") : t("Копировать")}</button></p>
         {/if}
-        <h2>Прошлые запуски</h2>
+        <h2>{t("Прошлые запуски")}</h2>
         {#if past.length}
           <div class="frame">
             {#each past as { worker, run: r } (r.id)}
@@ -388,22 +389,22 @@ steps:
             {/each}
           </div>
         {:else}
-          <p class="mu">Ещё не запускался.</p>
+          <p class="mu">{t("Ещё не запускался.")}</p>
         {/if}
       </div>
     </div>
   {:else}
-    <p class="empty">{told.has(selected.worker) ? "Этого больше нет." : "Загружаю…"}</p>
+    <p class="empty">{told.has(selected.worker) ? t("Этого больше нет.") : t("Загружаю…")}</p>
   {/if}
 </Screen>
 
-<dialog bind:this={dialog} aria-label="Удалить воркфлоу">
+<dialog bind:this={dialog} aria-label={t("Удалить воркфлоу")}>
   <form method="dialog" onsubmit={(e) => (e.submitter as HTMLButtonElement | null)?.value === "yes" && remove()}>
-    <p>Удалить файл {file?.file}?</p>
+    <p>{t("Удалить файл {0}?", file?.file ?? "")}</p>
     <div class="row">
       <span class="grow"></span>
-      <button class="btn2">Отмена</button>
-      <button class="btn" value="yes">Удалить</button>
+      <button class="btn2">{t("Отмена")}</button>
+      <button class="btn" value="yes">{t("Удалить")}</button>
     </div>
   </form>
 </dialog>

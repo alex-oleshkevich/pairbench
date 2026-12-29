@@ -8,6 +8,7 @@
   import { folderName } from "./text.svelte";
   import { view } from "./view.svelte";
   import type { Row } from "./wire";
+  import { t } from "./words";
 
   interface Props { row: Row | undefined; rename: () => void }
   let { row, rename }: Props = $props();
@@ -31,33 +32,33 @@
 
   const commands = $derived.by((): Entry[] => {
     const all: [IconName, string, string, () => void][] = [
-      ["plus", "Новая сессия", "Alt N", () => link.open(null)],
-      ["chat", "Список сессий", "Ctrl B", () => view.toggle("sidebar")],
-      ["panel", "Рабочая зона", "Ctrl J", () => view.toggle("work")],
-      ["gear", "Настройки", "", () => (view.settings = "")],
-      ["phone", "Подключить устройство", "", () => (view.settings = "devices")],
+      ["plus", t("Новая сессия"), "Alt N", () => link.open(null)],
+      ["chat", t("Список сессий"), "Ctrl B", () => view.toggle("sidebar")],
+      ["panel", t("Рабочая зона"), "Ctrl J", () => view.toggle("work")],
+      ["gear", t("Настройки"), "", () => (view.settings = "")],
+      ["phone", t("Подключить устройство"), "", () => (view.settings = "devices")],
     ];
     if (row) {
       const { id, archived, folder } = row;
       all.push(
-        ["file", "Файлы и изменения", "", () => view.show("files")],
-        ["max", "Терминал", "", () => view.show("terminal")],
-        ["chat", "Боковой чат", "", openSide],
+        ["file", t("Файлы и изменения"), "", () => view.show("files")],
+        ["max", t("Терминал"), "", () => view.show("terminal")],
+        ["chat", t("Боковой чат"), "", openSide],
         ["pr", "Pull request", "", () => view.show("pull")],
-        ["stop", "Остановить агента", "", () => link.to(id, "stop")],
-        ["stop", "Остановить всё в сессии", "", () => link.to(id, "stop_all")],
-        ["search", "Проверить изменения другим взглядом", "Ревью агентом", () => link.to(id, { review: null })],
-        ["more", "Переименовать сессию", "", rename],
-        ["pick", folder === "pinned" ? "Открепить сессию" : "Закрепить сессию", "", () => link.to(id, { folder: folder === "pinned" ? null : "pinned" })],
-        ["check", archived ? "Вернуть сессию в работу" : "Завершить сессию", "", () => link.to(id, { done: !archived })],
-        ["fork", "Сделать копию сессии", "", () => link.copyOf(id, "duplicate").then((copy) => link.open(copy), (e: Error) => (link.problem = e.message))],
+        ["stop", t("Остановить агента"), "", () => link.to(id, "stop")],
+        ["stop", t("Остановить всё в сессии"), "", () => link.to(id, "stop_all")],
+        ["search", t("Проверить изменения другим взглядом"), t("Ревью агентом"), () => link.to(id, { review: null })],
+        ["more", t("Переименовать сессию"), "", rename],
+        ["pick", folder === "pinned" ? t("Открепить сессию") : t("Закрепить сессию"), "", () => link.to(id, { folder: folder === "pinned" ? null : "pinned" })],
+        ["check", archived ? t("Вернуть сессию в работу") : t("Завершить сессию"), "", () => link.to(id, { done: !archived })],
+        ["fork", t("Сделать копию сессии"), "", () => link.copyOf(id, "duplicate").then((copy) => link.open(copy), (e: Error) => (link.problem = e.message))],
       );
     }
     all.push(
-      ["pr", "Ревью", "Pull request проекта", () => (view.screen = "reviews")],
-      ["issue", "Задачи", "", () => (view.screen = "issues")],
-      ["docs", "Доки", "", () => (view.screen = "docs")],
-      ["flow", "Воркфлоу", "", () => (view.screen = "flows")],
+      ["pr", t("Ревью"), t("Pull request проекта"), () => (view.screen = "reviews")],
+      ["issue", t("Задачи"), "", () => (view.screen = "issues")],
+      ["docs", t("Доки"), "", () => (view.screen = "docs")],
+      ["flow", t("Воркфлоу"), "", () => (view.screen = "flows")],
     );
     return all.map(([icon, label, about, run]) => ({ icon, label, about, run }));
   });
@@ -66,7 +67,7 @@
     [...link.rows.values()]
       .filter((r) => !r.beside)
       .sort((a, b) => b.updated - a.updated)
-      .map((r): Entry => ({ icon: "chat", label: r.title || "Новая сессия", about: folderName(r.project), run: () => link.open(r.id) })),
+      .map((r): Entry => ({ icon: "chat", label: r.title || t("Новая сессия"), about: folderName(r.project), run: () => link.open(r.id) })),
   );
 
   const found = $derived.by(() => {
@@ -94,16 +95,16 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<dialog bind:this={dialog} aria-label="Команды" onclose={() => (view.palette = false)} onclick={(e) => e.target === dialog && dialog.close()}>
-  <input aria-label="Команда, сессия или файл" placeholder="Команда, сессия, файл или слова из разговора" role="combobox" aria-expanded="true" aria-controls="found" bind:value={text} oninput={() => (chosen = 0)} onkeydown={pressed} />
-  <div id="found" role="listbox" aria-label="Найдено">
+<dialog bind:this={dialog} aria-label={t("Команды")} onclose={() => (view.palette = false)} onclick={(e) => e.target === dialog && dialog.close()}>
+  <input aria-label={t("Команда, сессия или файл")} placeholder={t("Команда, сессия, файл или слова из разговора")} role="combobox" aria-expanded="true" aria-controls="found" bind:value={text} oninput={() => (chosen = 0)} onkeydown={pressed} />
+  <div id="found" role="listbox" aria-label={t("Найдено")}>
     {#each found as entry, n (n)}
-      {#if entry.said && !found[n - 1]?.said}<p class="mu sm group" role="presentation">В разговорах</p>{/if}
+      {#if entry.said && !found[n - 1]?.said}<p class="mu sm group" role="presentation">{t("В разговорах")}</p>{/if}
       <button class={["mi", { on: n === chosen, said: entry.said }]} role="option" aria-selected={n === chosen} onclick={() => run(entry)}>
         <Icon name={entry.icon} size={14} /><span class="el">{entry.label}</span><span class="grow"></span><span class="mu sm el">{entry.about}</span>
       </button>
     {:else}
-      <p class="mu none">Ничего не нашлось.</p>
+      <p class="mu none">{t("Ничего не нашлось.")}</p>
     {/each}
   </div>
   {#if view.palette}<Search {text} bind:entries={said} />{/if}
@@ -112,6 +113,7 @@
 <style>
   dialog { width: min(600px, 100vw - 24px); margin-top: 12vh; padding: 0; overflow: hidden; }
   input { width: 100%; height: 40px; padding: 0 14px; border: 0; border-bottom: 1px solid var(--ln); outline: 0; background: none; }
+  @media (pointer: coarse) { input { height: 44px; } }
   [role="listbox"] { max-height: 50vh; overflow: auto; padding: 4px; }
   .mi .el { max-width: 60%; }
   .none { padding: 12px; }

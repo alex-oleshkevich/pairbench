@@ -75,6 +75,7 @@ export interface Head {
     archived: boolean;
     created: number;
     updated: number;
+    seen?: string | null;
     mode: Mode;
     model: string | null;
     in_turn: boolean;
@@ -162,6 +163,7 @@ export type Do =
   | "duplicate"
   | "side_chat"
   | "resume_queue"
+  | "accept"
   | "delete";
 
 export interface NewSession {
@@ -176,7 +178,7 @@ export interface NewSession {
 }
 
 export type What =
-  | { ask: { to: [string, Do] } | { create: [NewSession, Prompt] } }
+  | { ask: { to: [string, Do] } | { create: [NewSession, Prompt] } | { add_space: string } }
   | { own: { switch: { session: string; to: Switch } } | { rewind: { session: string; item: string; files: boolean } } | { import: { session: string; file: string } } };
 
 export type FromClient =

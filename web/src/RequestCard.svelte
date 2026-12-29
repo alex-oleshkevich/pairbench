@@ -1,6 +1,8 @@
 <script lang="ts">
   import { askHost } from "./api";
   import { link } from "./link.svelte";
+  import Markdown from "./Markdown.svelte";
+  import { t } from "./words";
   import type { Answer, Request } from "./wire";
 
   interface Props { request: Request; session: string }
@@ -9,6 +11,7 @@
   let answers: string[][] = $state([]);
   const kind = $derived(request.kind);
   let value = $state("");
+  let instead = $state("");
   let busy = $state(false);
   let error = $state("");
 
@@ -30,7 +33,7 @@
       // Saving replaces the whole secret, so one that another project has must not be lost.
       const old = (await askHost("vault", null)).secrets[name];
       if (old?.projects.length && !old.projects.includes(project)) {
-        throw new Error(`Секрет ${name} уже есть у других проектов. Добавьте этот проект в настройках секретов или отклоните запрос.`);
+        throw new Error(t("Секрет {0} уже есть у других проектов. Добавьте этот проект в настройках секретов или отклоните запрос.", name));
       }
       await askHost("set_secret", [name, { value, sites: site ? [site] : [], header: "", give: !site, projects: old ? old.projects : [project] }]);
       value = "";
@@ -49,8 +52,6 @@
         return kind.diff || kind.paths.join("\n");
       case "read":
         return kind.path;
-      case "plan":
-        return kind.text;
       case "link":
         return kind.url;
       case "other":
@@ -76,30 +77,30 @@
   }
 </script>
 
-<section class="ask" aria-label="Агент ждёт ответа">
+<section class="ask" aria-label={t("Агент ждёт ответа")}>
   <strong>{request.title}</strong>
   {#if request.reason}<p>{request.reason}</p>{/if}
   {#if secret?.fresh}
     <p>
       {#if secret.site}
-        Хост подставит его в запросы к <b>{secret.site}</b>. Агент значение не увидит.
+        {t("Хост подставит его в запросы к")} <b>{secret.site}</b>{t(". Агент значение не увидит.")}
       {:else}
-        Агент увидит значение только после вашего разрешения.
+        {t("Агент увидит значение только после вашего разрешения.")}
       {/if}
     </p>
     <form onsubmit={save}>
-      <label>Значение<input class="field" type="password" bind:value required autocomplete="new-password" /></label>
+      <label>{t("Значение")}<input class="field" type="password" bind:value required autocomplete="new-password" /></label>
       {#if error}<p class="er" role="alert">{error}</p>{/if}
       <div class="row">
-        <button class="btn" disabled={busy}>Сохранить</button>
-        <button type="button" class="btn2" disabled={busy} onclick={() => answer({ deny: { feedback: null } })}>Отклонить</button>
+        <button class="btn" disabled={busy}>{t("Сохранить")}</button>
+        <button type="button" class="btn2" disabled={busy} onclick={() => answer({ deny: { feedback: null } })}>{t("Отклонить")}</button>
       </div>
     </form>
   {:else if secret}
-    <p>Агент увидит значение и сможет его скопировать.</p>
+    <p>{t("Агент увидит значение и сможет его скопировать.")}</p>
     <div class="row">
-      <button class="btn" onclick={() => answer({ allow: { command: null } })}>Выдать этой сессии</button>
-      <button class="btn2" onclick={() => answer({ deny: { feedback: null } })}>Отклонить</button>
+      <button class="btn" onclick={() => answer({ allow: { command: null } })}>{t("Выдать этой сессии")}</button>
+      <button class="btn2" onclick={() => answer({ deny: { feedback: null } })}>{t("Отклонить")}</button>
     </div>
   {:else if kind.kind === "questions"}
     {#each kind.questions as question, n (question.id)}
@@ -108,26 +109,29 @@
         {#each question.options as [label, about] (label)}
           <button class="btn2" aria-pressed={answers[n]?.includes(label) ?? false} title={about} onclick={() => choose(n, label, question.multiple)}>{label}</button>
         {/each}
-        <input class="field" aria-label="Свой ответ" placeholder="Свой ответ" onchange={(e) => (answers[n] = [e.currentTarget.value])} />
+        <input class="field" aria-label={t("Свой ответ")} placeholder={t("Свой ответ")} onchange={(e) => (answers[n] = [e.currentTarget.value])} />
       </fieldset>
     {/each}
     <div class="row">
-      <button class="btn" onclick={send}>Ответить</button>
-      <button class="btn2" onclick={() => answer({ deny: { feedback: null } })}>Пропустить</button>
+      <button class="btn" onclick={send}>{t("Ответить")}</button>
+      <button class="btn2" onclick={() => answer({ deny: { feedback: null } })}>{t("Пропустить")}</button>
     </div>
   {:else}
-    {#if detail}<pre>{detail}</pre>{/if}
+    {#if kind.kind === "plan"}<div class="plan"><Markdown text={kind.text} /></div>{:else if detail}<pre>{detail}</pre>{/if}
+    {#if !request.options?.length}
+      <input class="field" aria-label={t("Что сделать вместо этого")} placeholder={t("Что сделать вместо этого")} bind:value={instead} />
+    {/if}
     <div class="row">
       {#if request.options?.length}
         {#each request.options as option (option.id)}
           <button class="btn2" onclick={() => answer({ option: option.id })}>{option.label}</button>
         {/each}
       {:else}
-        <button class="btn" onclick={() => answer({ allow: { command: null } })}>Разрешить</button>
+        <button class="btn" onclick={() => answer({ allow: { command: null } })}>{kind.kind === "plan" ? t("Реализовать") : t("Разрешить")}</button>
         {#if kind.kind !== "plan"}
-          <button class="btn2" onclick={() => answer({ allow: { command: null } }, "session")}>Для всей сессии</button>
+          <button class="btn2" onclick={() => answer({ allow: { command: null } }, "session")}>{t("Для всей сессии")}</button>
         {/if}
-        <button class="btn2" onclick={() => answer({ deny: { feedback: null } })}>Отклонить</button>
+        <button class="btn2" onclick={() => answer({ deny: { feedback: instead.trim() || null } })}>{t("Отклонить")}</button>
       {/if}
     </div>
   {/if}
@@ -136,6 +140,7 @@
 <style>
   pre { max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
   .row { flex-wrap: wrap; }
+  .plan { max-height: 40vh; overflow: auto; overflow-wrap: anywhere; }
   form { display: grid; gap: 8px; }
   label { display: grid; gap: 4px; font-size: 12px; font-weight: 500; }
   fieldset { border: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }

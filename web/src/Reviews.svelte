@@ -13,6 +13,7 @@
   import Markdown from "./Markdown.svelte";
   import Screen, { noFiles, startSession, type Place } from "./Screen.svelte";
   import { folderName, many } from "./text.svelte";
+  import { t } from "./words";
   import type { Of, Pull } from "./wire";
 
   interface Props { at: Place }
@@ -20,10 +21,10 @@
 
   type Brief = Of["pulls"][1][number];
   type Verdict = Of["submit"][0]["review"]["verdict"];
-  const VERDICTS: [Verdict, string][] = [["comment", "Комментарий"], ["approve", "Одобрить"], ["request_changes", "Нужны правки"]];
-  const STATES = { open: "Открыт", draft: "Черновик", merged: "Слит", closed: "Закрыт" };
-  const REVIEWS: Record<string, string> = { Approved: "Одобрен", "Changes requested": "Нужны правки", "Review required": "Ждёт ревью" };
-  const OUTCOMES = { Failed: "Упала", Pending: "Идёт", Passed: "Прошла", Skipped: "Пропущена" };
+  const VERDICTS: [Verdict, string][] = [["comment", t("Комментарий")], ["approve", t("Одобрить")], ["request_changes", t("Нужны правки")]];
+  const STATES = { open: t("Открыт"), draft: t("Черновик"), merged: t("Слит"), closed: t("Закрыт") };
+  const REVIEWS: Record<string, string> = { Approved: t("Одобрен"), "Changes requested": t("Нужны правки"), "Review required": t("Ждёт ревью") };
+  const OUTCOMES = { Failed: t("Упала"), Pending: t("Идёт"), Passed: t("Прошла"), Skipped: t("Пропущена") };
 
   let pulls = $state.raw<Brief[] | null>(null);
   let listError = $state("");
@@ -51,7 +52,7 @@
   const files = $derived(diff === null ? [] : parse(diff));
   const file = $derived(files.find((f) => f.path === path) ?? files[0]);
   const groups = $derived(
-    [["Открытые", pulls?.filter((p) => !p.draft) ?? []], ["Черновики", pulls?.filter((p) => p.draft) ?? []]] as const,
+    [[t("Открытые"), pulls?.filter((p) => !p.draft) ?? []], [t("Черновики"), pulls?.filter((p) => p.draft) ?? []]] as const,
   );
 
   const store = (n: number) => `pairbench.review.${at.key}.${n}`;
@@ -73,7 +74,7 @@
       if (mine !== asked) return;
       pull = of;
       diff = text;
-      if (!of) error = "Такого pull request больше нет.";
+      if (!of) error = t("Такого pull request больше нет.");
     } catch (e) {
       if (mine === asked) error = (e as Error).message;
     }
@@ -156,7 +157,7 @@
     startError = "";
     try {
       await startSession(at, {
-        text: `Проверь pull request #${of.number} «${of.title}». Возьми его ветку через gh pr checkout ${of.number}, прочитай изменения и напиши, что в них не так.\n${of.url}`,
+        text: t("Проверь pull request #{0} «{1}». Возьми его ветку через gh pr checkout {0}, прочитай изменения и напиши, что в них не так.\n{2}", of.number, of.title, of.url ?? ""),
       });
     } catch (e) {
       startError = (e as Error).message;
@@ -165,17 +166,17 @@
   }
 </script>
 
-<Screen title="Ревью" open={number !== null} back={() => chosen.delete(at.key)}>
+<Screen title={t("Ревью")} open={number !== null} back={() => chosen.delete(at.key)}>
   {#snippet tools()}
-    <button class="ib" aria-label="Обновить список" title="Обновить" onclick={() => (void load(), number !== null && void read(number))}><Icon name="reload" size={14} /></button>
+    <button class="ib" aria-label={t("Обновить список")} title={t("Обновить")} onclick={() => (void load(), number !== null && void read(number))}><Icon name="reload" size={14} /></button>
   {/snippet}
 
   {#snippet list()}
     {#if listError}<p class="er sm note" role="alert">{listError}</p>{/if}
     {#if pulls && !pulls.length}
-      <p class="mu note">Открытых pull request нет.</p>
+      <p class="mu note">{t("Открытых pull request нет.")}</p>
     {:else if !pulls && !listError}
-      <p class="mu note">Загружаю…</p>
+      <p class="mu note">{t("Загружаю…")}</p>
     {/if}
     {#each groups as [name, of] (name)}
       {#if of.length}
@@ -192,34 +193,34 @@
   {#snippet bar()}
     <span class="mu el grow">PR {number}{brief ? `, ${brief.author}` : ""}</span>
     {#if pull?.url || brief?.url}
-      <a class="ib" href={pull?.url || brief?.url} target="_blank" rel="noreferrer" aria-label="Открыть на сайте" title="Открыть на сайте"><Icon name="ext" size={14} /></a>
+      <a class="ib" href={pull?.url || brief?.url} target="_blank" rel="noreferrer" aria-label={t("Открыть на сайте")} title={t("Открыть на сайте")}><Icon name="ext" size={14} /></a>
     {/if}
-    <button class="btn2" disabled={starting || !at.online || (!pull && !brief)} onclick={hand}>{starting ? "Создаю…" : "Поручить агенту"}</button>
-    <button class="btn" disabled={!pull} onclick={() => dialog?.showModal()}>{notes.length ? `Отправить ${many(notes.length, "замечание", "замечания", "замечаний")}` : "Отправить ревью"}</button>
+    <button class="btn2" disabled={starting || !at.online || (!pull && !brief)} onclick={hand}>{starting ? t("Создаю…") : t("Поручить агенту")}</button>
+    <button class="btn" disabled={!pull} onclick={() => dialog?.showModal()}>{notes.length ? t("Отправить {0}", many(notes.length, "замечание", "замечания", "замечаний")) : t("Отправить ревью")}</button>
   {/snippet}
 
   {#if number === null}
-    <p class="empty">Выберите pull request слева.</p>
+    <p class="empty">{t("Выберите pull request слева.")}</p>
   {:else}
     {#if startError}<p class="er line" role="alert">{startError}</p>{/if}
     {#if error}
-      <p class="er line" role="alert">{error} <button class="btn2" onclick={() => read(number)}>Повторить</button></p>
+      <p class="er line" role="alert">{error} <button class="btn2" onclick={() => read(number)}>{t("Повторить")}</button></p>
     {/if}
     {#if !pull}
-      {#if !error}<p class="empty">Загружаю…</p>{/if}
+      {#if !error}<p class="empty">{t("Загружаю…")}</p>{/if}
     {:else}
       <div class="review" data-side={side}>
         <div class="seg switch">
-          <button aria-pressed={side === "about"} onclick={() => (side = "about")}>О PR</button>
-          <button aria-pressed={side === "diff"} onclick={() => (side = "diff")}>Изменения</button>
+          <button aria-pressed={side === "about"} onclick={() => (side = "about")}>{t("О PR")}</button>
+          <button aria-pressed={side === "diff"} onclick={() => (side = "diff")}>{t("Изменения")}</button>
         </div>
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <div class="about" onclickcapture={noFiles}>
           <h1>{pull.title}</h1>
           <p class="mu sm">{STATES[pull.state]}, {pull.head} → {pull.base}{pull.review ? `, ${REVIEWS[pull.review] ?? pull.review}` : ""}</p>
-          {#if pull.conflicts}<p class="er sm">Есть конфликты с {pull.base}.</p>{/if}
+          {#if pull.conflicts}<p class="er sm">{t("Есть конфликты с {0}.", pull.base)}</p>{/if}
           {#if pull.checks.length}
-            <h2>Проверки</h2>
+            <h2>{t("Проверки")}</h2>
             <ul class="frame">
               {#each pull.checks as check (`${check.name} ${check.url}`)}
                 <li class="check">
@@ -229,34 +230,34 @@
               {/each}
             </ul>
           {/if}
-          <h2>Замечания</h2>
+          <h2>{t("Замечания")}</h2>
           {#each pull.remarks as r, n (r.thread?.id ?? n)}
-            <article class="frame remark" aria-label="Замечание от {r.author}">
+            <article class="frame remark" aria-label={t("Замечание от {0}", r.author)}>
               <div>
-                <p class="sm"><b>{r.author}</b> <span class="mu">{r.place ? `${folderName(r.place[0])}${r.place[1] ? `, строка ${r.place[1]}` : ""}` : ""}{r.resolved ? " (решено)" : ""}</span></p>
+                <p class="sm"><b>{r.author}</b> <span class="mu">{r.place ? `${folderName(r.place[0])}${r.place[1] ? `, ${t("строка {0}", r.place[1])}` : ""}` : ""}{r.resolved ? ` ${t("(решено)")}` : ""}</span></p>
                 <Markdown text={r.text} />
               </div>
               {#if r.thread}
                 {const thread = $derived(r.thread!)}
                 <div class="answer">
-                  <textarea class="box" rows="1" aria-label="Ответ для {r.author}" placeholder="Ответить" bind:value={answers[thread.id]}></textarea>
-                  <button class="btn2" disabled={!!replying || !answers[thread.id]?.trim()} onclick={() => reply(thread, false)}>Ответить</button>
+                  <textarea class="box" rows="1" aria-label={t("Ответ для {0}", r.author)} placeholder={t("Ответить")} bind:value={answers[thread.id]}></textarea>
+                  <button class="btn2" disabled={!!replying || !answers[thread.id]?.trim()} onclick={() => reply(thread, false)}>{t("Ответить")}</button>
                   {#if thread.resolvable && !r.resolved}
-                    <button class="btn2" disabled={!!replying} onclick={() => reply(thread, true)}>Решено</button>
+                    <button class="btn2" disabled={!!replying} onclick={() => reply(thread, true)}>{t("Решено")}</button>
                   {/if}
                   {#if replyError?.id === thread.id}<p class="er sm" role="alert">{replyError.text}</p>{/if}
                 </div>
               {/if}
             </article>
           {:else}
-            <p class="mu">Замечаний нет.</p>
+            <p class="mu">{t("Замечаний нет.")}</p>
           {/each}
         </div>
         <div class="changes">
           {#if !file}
-            <p class="empty">Изменений нет.</p>
+            <p class="empty">{t("Изменений нет.")}</p>
           {:else}
-            <nav aria-label="Файлы pull request">
+            <nav aria-label={t("Файлы pull request")}>
               {#each files as f (f.path)}
                 {const count = $derived(notes.filter((n) => n.path === f.path).length)}
                 <button class={["mi", { on: f.path === file.path }]} aria-current={f.path === file.path} title={f.path} onclick={() => ((path = f.path), (draft = null))}>
@@ -266,7 +267,7 @@
             </nav>
             {#key file.path}
               <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-              <div class="scroll" tabindex="0" role="region" aria-label="Изменения в {file.path}">
+              <div class="scroll" tabindex="0" role="region" aria-label={t("Изменения в {0}", file.path)}>
                 <DiffView
                   {file}
                   split={false}
@@ -284,22 +285,22 @@
   {/if}
 </Screen>
 
-<dialog bind:this={dialog} aria-label="Отправить ревью">
+<dialog bind:this={dialog} aria-label={t("Отправить ревью")}>
   <form onsubmit={(e) => (e.preventDefault(), void submit())}>
-    <h2>Отправить ревью в PR {number}</h2>
+    <h2>{t("Отправить ревью в PR {0}", number ?? "")}</h2>
     <fieldset>
-      <legend class="mu sm">Вердикт</legend>
+      <legend class="mu sm">{t("Вердикт")}</legend>
       {#each VERDICTS as [value, name] (value)}
         <label><input type="radio" {value} bind:group={verdict} />{name}</label>
       {/each}
     </fieldset>
-    <textarea class="field" rows="4" aria-label="Общий текст" placeholder="Что сказать в целом" bind:value={summary}></textarea>
+    <textarea class="field" rows="4" aria-label={t("Общий текст")} placeholder={t("Что сказать в целом")} bind:value={summary}></textarea>
     {#if notes.length}
       <ul>
         {#each notes as note (note.id)}
           <li>
             <span class="grow"><span class="mu sm">{note.path}:{place(note)}</span> {note.text}</span>
-            <button type="button" class="ib" aria-label="Убрать замечание к {note.path}:{place(note)}" onclick={() => keep(notes.filter((n) => n.id !== note.id))}><Icon name="x" size={14} /></button>
+            <button type="button" class="ib" aria-label={t("Убрать замечание к {0}", `${note.path}:${place(note)}`)} onclick={() => keep(notes.filter((n) => n.id !== note.id))}><Icon name="x" size={14} /></button>
           </li>
         {/each}
       </ul>
@@ -307,8 +308,8 @@
     {#if sendError}<p class="er" role="alert">{sendError}</p>{/if}
     <div class="row">
       <span class="grow"></span>
-      <button type="button" class="btn2" onclick={() => dialog?.close()}>Отмена</button>
-      <button class="btn" disabled={sending || (verdict !== "approve" && !summary.trim() && !notes.length)}>{sending ? "Отправляю…" : "Отправить"}</button>
+      <button type="button" class="btn2" onclick={() => dialog?.close()}>{t("Отмена")}</button>
+      <button class="btn" disabled={sending || (verdict !== "approve" && !summary.trim() && !notes.length)}>{sending ? t("Отправляю…") : t("Отправить")}</button>
     </div>
   </form>
 </dialog>

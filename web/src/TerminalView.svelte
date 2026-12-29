@@ -5,6 +5,7 @@
   import { onMount } from "svelte";
   import { askWorker } from "./api";
   import { link } from "./link.svelte";
+  import { t } from "./words";
   import type { Shown, Term } from "./wire";
 
   interface Props { session: string; worker: string; id: string; command: string | null; ctrl: boolean; again: () => void }
@@ -225,12 +226,12 @@
 </div>
 {#if ended}
   <div class="row foot" role="status">
-    <span class="mu">Завершено</span>
+    <span class="mu">{t("Завершено")}</span>
     <span class="er grow el" title={ended.why}>{ended.why}</span>
-    <button class="btn2" onclick={again}>Запустить снова</button>
+    <button class="btn2" onclick={again}>{t("Запустить снова")}</button>
   </div>
 {:else if lost}
-  <div class="row foot mu" role="status">Нет связи, подключаюсь</div>
+  <div class="row foot mu" role="status">{t("Нет связи, подключаюсь")}</div>
 {/if}
 
 <style>

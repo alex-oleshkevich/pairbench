@@ -5,6 +5,7 @@
   import { fit, scale, Screen, typing } from "./screen.svelte";
   import { view } from "./view.svelte";
   import type { BrowserAbout, BrowserInput, BrowserRecord, Room, Row, View } from "./wire";
+  import { t } from "./words";
 
   interface Props { row: Row }
   let { row }: Props = $props();
@@ -69,7 +70,7 @@
     if ("element" in said) {
       if (pick !== "sent") return;
       pick = said.element && { element: said.element, url: url ?? "" };
-      if (!pick) screen.problem = "В этом месте нет элемента.";
+      if (!pick) screen.problem = t("В этом месте нет элемента.");
       question = "";
     } else if ("picture" in said) {
       const a = document.createElement("a");
@@ -183,7 +184,7 @@
     try {
       const port = await askHost("port", { worker: row.worker, port: Number(of.port || (of.protocol === "https:" ? 443 : 80)) });
       const to = `${of.protocol}//${location.hostname}:${port}${of.pathname}${of.search}${of.hash}`;
-      if (!other) screen.problem = `Браузер не открыл вкладку. Адрес: ${to}`;
+      if (!other) screen.problem = t("Браузер не открыл вкладку. Адрес: {0}", to);
       else {
         other.opener = null;
         other.location.href = to;
@@ -209,9 +210,9 @@
     if (typeof pick !== "object" || !pick) return;
     const { element, url } = pick;
     hand([
-      `Элемент на странице ${url}`,
-      `Селектор: \`${element.selector}\``,
-      element.components.length ? `Компоненты: ${element.components.join(" > ")}` : "",
+      t("Элемент на странице {0}", url),
+      t("Селектор: `{0}`", element.selector),
+      element.components.length ? t("Компоненты: {0}", element.components.join(" > ")) : "",
       fenced(element.html, "html"),
       question.trim(),
     ].filter(Boolean).join("\n"));
@@ -226,7 +227,7 @@
       ...record.lines.filter((l) => l.level === "error").map((l) => `${l.text}${l.place ? ` (${l.place})` : ""}`),
       ...record.loads.filter(bad).map((l) => `${l.method} ${l.url}: ${l.failure || l.status}`),
     ];
-    hand(`Ошибки на странице ${url}\n${fenced(lines.join("\n"))}`);
+    hand(`${t("Ошибки на странице {0}", url ?? "")}\n${fenced(lines.join("\n"))}`);
   }
 
   const failed = $derived(!!record && (record.lines.some((l) => l.level === "error") || record.loads.some(bad)));
@@ -270,33 +271,33 @@
 <svelte:window onkeydown={(e) => e.key === "Escape" && (pick = null)} />
 
 {#if about && about.tabs.length > 1}
-  <div class="pages" role="tablist" aria-label="Страницы">
+  <div class="pages" role="tablist" aria-label={t("Страницы")}>
     {#each about.tabs as page (page.id)}
       <span class={["page", { on: page.id === about.tab }]} role="presentation">
         <button role="tab" class="el" aria-selected={page.id === about.tab} title={page.url} onclick={() => screen.send({ tab: page.id })}>
-          {#if page.agent}<i title="Страница агента"></i>{/if}{page.title || page.url || "Новая страница"}
+          {#if page.agent}<i title={t("Страница агента")}></i>{/if}{page.title || page.url || t("Новая страница")}
         </button>
-        <button class="ib" aria-label="Закрыть {page.title || page.url}" title="Закрыть" onclick={() => screen.send({ close: page.id })}><Icon name="x" size={12} /></button>
+        <button class="ib" aria-label={t("Закрыть {0}", page.title || page.url)} title={t("Закрыть")} onclick={() => screen.send({ close: page.id })}><Icon name="x" size={12} /></button>
       </span>
     {/each}
-    <button class="ib" aria-label="Новая страница" title="Новая страница" onclick={another}><Icon name="plus" size={14} /></button>
+    <button class="ib" aria-label={t("Новая страница")} title={t("Новая страница")} onclick={another}><Icon name="plus" size={14} /></button>
   </div>
 {/if}
 
 <div class={["tools", { local }]}>
-  <button class="ib" aria-label="Назад" title="Назад" disabled={!tab} onclick={() => screen.send({ step: -1 })}><Icon name="back" /></button>
-  <button class="ib" aria-label="Вперёд" title="Вперёд" disabled={!tab} onclick={() => screen.send({ step: 1 })}><Icon name="chev" /></button>
+  <button class="ib" aria-label={t("Назад")} title={t("Назад")} disabled={!tab} onclick={() => screen.send({ step: -1 })}><Icon name="back" /></button>
+  <button class="ib" aria-label={t("Вперёд")} title={t("Вперёд")} disabled={!tab} onclick={() => screen.send({ step: 1 })}><Icon name="chev" /></button>
   {#if tab?.loading}
-    <button class="ib" aria-label="Остановить" title="Остановить загрузку" onclick={() => screen.send("release")}><Icon name="x" /></button>
+    <button class="ib" aria-label={t("Остановить")} title={t("Остановить загрузку")} onclick={() => screen.send("release")}><Icon name="x" /></button>
   {:else}
-    <button class="ib" aria-label="Обновить" title="Обновить" disabled={!tab} onclick={() => screen.send("reload")}><Icon name="reload" /></button>
+    <button class="ib" aria-label={t("Обновить")} title={t("Обновить")} disabled={!tab} onclick={() => screen.send("reload")}><Icon name="reload" /></button>
   {/if}
   <form onsubmit={go}>
     <input
       bind:this={addressBox}
       class="field"
-      aria-label="Адрес"
-      placeholder="Адрес"
+      aria-label={t("Адрес")}
+      placeholder={t("Адрес")}
       autocapitalize="off"
       autocomplete="off"
       spellcheck="false"
@@ -308,27 +309,27 @@
     />
   </form>
   {#if about && about.tabs.length === 1}
-    <button class="ib" aria-label="Новая страница" title="Новая страница" onclick={another}><Icon name="plus" /></button>
+    <button class="ib" aria-label={t("Новая страница")} title={t("Новая страница")} onclick={another}><Icon name="plus" /></button>
   {/if}
-  <button class={["ib", { lit: mobile }]} aria-label={mobile ? "Компьютер" : "Телефон"} title={mobile ? "Показать как на компьютере" : "Показать как на телефоне"} aria-pressed={mobile} onclick={() => (mobile = !mobile)}><Icon name="phone" /></button>
-  <button class={["ib", { lit: pick }]} aria-label="Указать элемент" title="Указать элемент" aria-pressed={!!pick} disabled={!tab} onclick={() => (pick = pick ? null : "armed")}><Icon name="pick" /></button>
-  <button class={["acc", { lit: logged }]} aria-pressed={logged} disabled={!tab} onclick={() => ((logged = !logged), (record = null))}>Консоль{#if errors}<b class="er" aria-label="ошибок: {errors}">{errors}</b>{/if}</button>
-  <button class="acc" disabled={!tab} onclick={() => screen.send("picture")}>Снимок</button>
+  <button class={["ib", { lit: mobile }]} aria-label={mobile ? t("Компьютер") : t("Телефон")} title={mobile ? t("Показать как на компьютере") : t("Показать как на телефоне")} aria-pressed={mobile} onclick={() => (mobile = !mobile)}><Icon name="phone" /></button>
+  <button class={["ib", { lit: pick }]} aria-label={t("Указать элемент")} title={t("Указать элемент")} aria-pressed={!!pick} disabled={!tab} onclick={() => (pick = pick ? null : "armed")}><Icon name="pick" /></button>
+  <button class={["acc", { lit: logged }]} aria-pressed={logged} disabled={!tab} onclick={() => ((logged = !logged), (record = null))}>{t("Консоль")}{#if errors}<b class="er" aria-label={t("ошибок: {0}", errors)}>{errors}</b>{/if}</button>
+  <button class="acc" disabled={!tab} onclick={() => screen.send("picture")}>{t("Снимок")}</button>
   {#if local}
-    <button class="btn2 here" aria-label="Открыть у себя" title="Открыть у себя" onclick={() => openHere(local)}><Icon name="ext" size={14} /><span>Открыть у себя</span></button>
+    <button class="btn2 here" aria-label={t("Открыть у себя")} title={t("Открыть у себя")} onclick={() => openHere(local)}><Icon name="ext" size={14} /><span>{t("Открыть у себя")}</span></button>
   {/if}
 </div>
 
-{#if screen.lost}<p class="note mu" role="status">Нет связи, подключаюсь</p>{/if}
+{#if screen.lost}<p class="note mu" role="status">{t("Нет связи, подключаюсь")}</p>{/if}
 {#if screen.problem}
   <div class="row note" role="alert">
     <span class="er grow">{screen.problem}</span>
-    <button class="ib" aria-label="Скрыть" title="Скрыть" onclick={() => (screen.problem = null)}><Icon name="x" size={12} /></button>
+    <button class="ib" aria-label={t("Скрыть")} title={t("Скрыть")} onclick={() => (screen.problem = null)}><Icon name="x" size={12} /></button>
   </div>
 {/if}
 
 <div class="stage" bind:this={stage} bind:clientWidth={wide} bind:clientHeight={high}>
-  <textarea bind:this={keys} class="keys" aria-label="Клавиатура страницы, Shift+Escape, чтобы выйти" autocapitalize="off" autocomplete="off" spellcheck="false" tabindex={tab ? 0 : -1} {...typed}></textarea>
+  <textarea bind:this={keys} class="keys" aria-label={t("Клавиатура страницы, Shift+Escape, чтобы выйти")} autocapitalize="off" autocomplete="off" spellcheck="false" tabindex={tab ? 0 : -1} {...typed}></textarea>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     class={["page-box", { off: !tab || !screen.frame, picking: pick }]}
@@ -341,7 +342,7 @@
     oncontextmenu={(e) => e.preventDefault()}
     onwheel={wheel}
   >
-    <canvas bind:this={screen.canvas} aria-label={tab?.title || "Страница"}></canvas>
+    <canvas bind:this={screen.canvas} aria-label={tab?.title || t("Страница")}></canvas>
     {#if tab?.busy && tab.pointer}
       {#key tab.pointer.turn}<i class="pointer" style="left:{percent(tab.pointer.x, size[0])};top:{percent(tab.pointer.y, size[1])}"></i>{/key}
     {/if}
@@ -351,23 +352,23 @@
   </div>
 
   {#if !about}
-    <p class="empty over">Подключаюсь</p>
+    <p class="empty over">{t("Подключаюсь")}</p>
   {:else if !about.available}
-    <p class="empty over">На воркере нет Chromium. Установите Chromium, Chrome, Brave или Edge.</p>
+    <p class="empty over">{t("На воркере нет Chromium. Установите Chromium, Chrome, Brave или Edge.")}</p>
   {:else if !tab}
-    <p class="empty over">Откройте сайт или попросите агента.</p>
+    <p class="empty over">{t("Откройте сайт или попросите агента.")}</p>
   {/if}
 
-  {#if tab?.busy}<p class="float caption" role="status">Агент работает в браузере</p>{/if}
+  {#if tab?.busy}<p class="float caption" role="status">{t("Агент работает в браузере")}</p>{/if}
   {#if pick === "armed" || pick === "sent"}
-    <p class="float caption" role="status">Щёлкните по элементу. Escape отменяет.</p>
+    <p class="float caption" role="status">{t("Щёлкните по элементу. Escape отменяет.")}</p>
   {:else if pick}
     <form class="float ask-about" onsubmit={describe}>
       <code class="el">{pick.element.selector}</code>
       <div class="row">
-        <input class="field" aria-label="Что с ним сделать?" placeholder="Что с ним сделать?" bind:value={question} {@attach focused} />
-        <button class="btn">Отдать агенту</button>
-        <button type="button" class="ib" aria-label="Отменить" title="Отменить" onclick={() => (pick = null)}><Icon name="x" /></button>
+        <input class="field" aria-label={t("Что с ним сделать?")} placeholder={t("Что с ним сделать?")} bind:value={question} {@attach focused} />
+        <button class="btn">{t("Отдать агенту")}</button>
+        <button type="button" class="ib" aria-label={t("Отменить")} title={t("Отменить")} onclick={() => (pick = null)}><Icon name="x" /></button>
       </div>
     </form>
   {/if}
@@ -375,11 +376,11 @@
   {#if tab?.choice}
     {const [x, y, width, height] = $derived(tab.choice.place)}
     {const above = $derived(box.top + ((y + height / 2) / size[1]) * box.height > high / 2)}
-    <button class="shade clear" aria-label="Закрыть список" onclick={() => screen.send({ choose: null })}></button>
+    <button class="shade clear" aria-label={t("Закрыть список")} onclick={() => screen.send({ choose: null })}></button>
     <div
       class="choice"
       role="listbox"
-      aria-label="Выбор на странице"
+      aria-label={t("Выбор на странице")}
       tabindex="-1"
       {@attach (list) => (list.querySelector<HTMLElement>('[aria-selected="true"]') ?? list.querySelector<HTMLElement>("button:not(:disabled)"))?.focus()}
       style="left:{Math.max(4, Math.min(box.left + (x / size[0]) * box.width, wide - 204))}px;min-width:{Math.max(200, (width / size[0]) * box.width)}px;{above
@@ -403,23 +404,23 @@
   {#if tab?.crashed}
     <div class="shade">
       <div class="card" role="alert">
-        <p>Страница упала</p>
-        <div class="row end"><button class="btn" onclick={() => screen.send("reload")}>Открыть снова</button></div>
+        <p>{t("Страница упала")}</p>
+        <div class="row end"><button class="btn" onclick={() => screen.send("reload")}>{t("Открыть снова")}</button></div>
       </div>
     </div>
   {:else if tab?.dialog}
     {const dialog = $derived(tab.dialog)}
     <div class="shade">
       {#key `${tab.id} ${dialog.kind} ${dialog.text}`}
-        <div class="card" role="alertdialog" aria-label="Сообщение страницы">
+        <div class="card" role="alertdialog" aria-label={t("Сообщение страницы")}>
         <form onsubmit={(e) => (e.preventDefault(), answer(true, e.currentTarget))} {@attach (form) => form.querySelector<HTMLElement>("input, .btn")?.focus()}>
           <p>{dialog.text}</p>
           {#if dialog.kind === "prompt"}
-            <input class="field" name="said" aria-label="Ответ" value={dialog.answer} />
+            <input class="field" name="said" aria-label={t("Ответ")} value={dialog.answer} />
           {/if}
           <div class="row end">
-            {#if dialog.kind !== "alert"}<button type="button" class="btn2" onclick={(e) => answer(false, e.currentTarget.form)}>Отмена</button>{/if}
-            <button class="btn">{dialog.kind === "alert" ? "Понятно" : "ОК"}</button>
+            {#if dialog.kind !== "alert"}<button type="button" class="btn2" onclick={(e) => answer(false, e.currentTarget.form)}>{t("Отмена")}</button>{/if}
+            <button class="btn">{dialog.kind === "alert" ? t("Понятно") : t("ОК")}</button>
           </div>
         </form>
         </div>
@@ -427,11 +428,11 @@
     </div>
   {:else if tab && tab.files !== null}
     <div class="shade">
-      <div class="card" role="dialog" aria-label="Выбор файла">
-        <p>{tab.files ? "Страница ждёт файлы" : "Страница ждёт файл"}</p>
+      <div class="card" role="dialog" aria-label={t("Выбор файла")}>
+        <p>{tab.files ? t("Страница ждёт файлы") : t("Страница ждёт файл")}</p>
         <div class="row end">
-          <button class="btn2" onclick={() => screen.send({ give: [] })}>Отмена</button>
-          <label class="btn pick-file">{uploading ? "Загружаю" : "Выбрать"}<input type="file" multiple={tab.files} disabled={uploading} onchange={(e) => give(e.currentTarget)} /></label>
+          <button class="btn2" onclick={() => screen.send({ give: [] })}>{t("Отмена")}</button>
+          <label class="btn pick-file">{uploading ? t("Загружаю") : t("Выбрать")}<input type="file" multiple={tab.files} disabled={uploading} onchange={(e) => give(e.currentTarget)} /></label>
         </div>
       </div>
     </div>
@@ -439,24 +440,24 @@
 </div>
 
 {#if logged}
-  <section class="console" aria-label="Консоль">
+  <section class="console" aria-label={t("Консоль")}>
     <div class="bar">
-      <span class="grow">Консоль</span>
-      <button class="btn2" onclick={() => screen.send("record")}>Обновить</button>
-      <button class="btn2" disabled={!failed} onclick={handErrors}>Отдать агенту</button>
-      <button class="ib" aria-label="Закрыть консоль" title="Закрыть" onclick={() => (logged = false)}><Icon name="x" size={12} /></button>
+      <span class="grow">{t("Консоль")}</span>
+      <button class="btn2" onclick={() => screen.send("record")}>{t("Обновить")}</button>
+      <button class="btn2" disabled={!failed} onclick={handErrors}>{t("Отдать агенту")}</button>
+      <button class="ib" aria-label={t("Закрыть консоль")} title={t("Закрыть")} onclick={() => (logged = false)}><Icon name="x" size={12} /></button>
     </div>
     <div class="lines">
       {#if !record}
-        <p class="mu">Жду ответа</p>
+        <p class="mu">{t("Жду ответа")}</p>
       {:else}
         {#each record.lines as line, n (n)}
           <p class={{ er: line.level === "error", wa: line.level === "warning" }}>{line.text} <span class="mu">{line.place}</span></p>
         {/each}
         {#each record.loads as load, n (n)}
-          <p class={["load", { er: bad(load) }]}><span>{load.failure || load.status || "…"}</span><span>{load.method}</span><span class="el grow" title={load.url}>{load.url}</span><span class="mu">{load.time === null ? "" : `${Math.round(load.time)} мс`}</span></p>
+          <p class={["load", { er: bad(load) }]}><span>{load.failure || load.status || "…"}</span><span>{load.method}</span><span class="el grow" title={load.url}>{load.url}</span><span class="mu">{load.time === null ? "" : t("{0} мс", Math.round(load.time))}</span></p>
         {/each}
-        {#if !record.lines.length && !record.loads.length}<p class="mu">Пусто</p>{/if}
+        {#if !record.lines.length && !record.loads.length}<p class="mu">{t("Пусто")}</p>{/if}
       {/if}
     </div>
   </section>

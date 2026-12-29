@@ -3,6 +3,7 @@
   import { askWorker } from "./api";
   import SettingsSources from "./SettingsSources.svelte";
   import { folderName } from "./text.svelte";
+  import { t } from "./words";
   import type { Project } from "./wire";
 
   interface Props { worker: string; dir: string }
@@ -11,8 +12,8 @@
   const EXAMPLE = `prepare: npm ci
 copy: [.env]
 buttons:
-  Запустить: npm run dev
-  Тесты: npm test`;
+  ${t("Запустить")}: npm run dev
+  ${t("Тесты")}: npm test`;
 
   let project = $state.raw<Project | null>(null);
   let error = $state("");
@@ -45,14 +46,14 @@ buttons:
   onMount(() => void load());
 </script>
 
-<section class="card" aria-label="{folderName(dir)} на {worker}">
+<section class="card" aria-label={t("{0} на {1}", folderName(dir), worker)}>
   <div>
     <div class="grow">
       <p><b>{folderName(dir)}</b> <code class="mu">{dir}</code></p>
-      {#if project}<p class={["sm", project.trusted ? "mu" : "wa"]}>{project.trusted ? "Доверяете: хуки, MCP и команды проекта работают" : "Не доверяете: хуки, MCP и команды проекта выключены"}</p>{/if}
+      {#if project}<p class={["sm", project.trusted ? "mu" : "wa"]}>{project.trusted ? t("Доверяете: хуки, MCP и команды проекта работают") : t("Не доверяете: хуки, MCP и команды проекта выключены")}</p>{/if}
     </div>
     {#if project}
-      <button class="btn2" disabled={busy} onclick={() => trust(!project!.trusted)}>{project.trusted ? "Отозвать доверие" : "Доверять"}</button>
+      <button class="btn2" disabled={busy} onclick={() => trust(!project!.trusted)}>{project.trusted ? t("Отозвать доверие") : t("Доверять")}</button>
     {/if}
   </div>
   {#if error}<div><p class="er" role="alert">{error}</p></div>{/if}
@@ -61,19 +62,19 @@ buttons:
     <div>
       {#if empty}
         <details>
-          <summary class="mu sm">Настроек нет. Пример <code>.pairbench/project.yaml</code></summary>
+          <summary class="mu sm">{t("Настроек нет. Пример")} <code>.pairbench/project.yaml</code></summary>
           <pre>{EXAMPLE}</pre>
         </details>
       {:else}
         <dl class="sm">
-          {#if project.about.prepare}<dt class="mu">Подготовка</dt><dd><code>{project.about.prepare}</code></dd>{/if}
-          {#if project.about.copy.length}<dt class="mu">Копируются</dt><dd><code>{project.about.copy.join(", ")}</code></dd>{/if}
-          {#each buttons as [name, command] (name)}<dt class="mu">Кнопка «{name}»</dt><dd><code>{command}</code></dd>{/each}
+          {#if project.about.prepare}<dt class="mu">{t("Подготовка")}</dt><dd><code>{project.about.prepare}</code></dd>{/if}
+          {#if project.about.copy.length}<dt class="mu">{t("Копируются")}</dt><dd><code>{project.about.copy.join(", ")}</code></dd>{/if}
+          {#each buttons as [name, command] (name)}<dt class="mu">{t("Кнопка «{0}»", name)}</dt><dd><code>{command}</code></dd>{/each}
         </dl>
       {/if}
     </div>
   {:else if !error}
-    <div><p class="mu sm">Загружаю</p></div>
+    <div><p class="mu sm">{t("Загружаю")}</p></div>
   {/if}
 </section>
 

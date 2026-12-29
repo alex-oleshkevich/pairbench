@@ -12,6 +12,7 @@
   import { many } from "./text.svelte";
   import { view } from "./view.svelte";
   import type { Commit, Row, Span } from "./wire";
+  import { t } from "./words";
 
   interface Props { row: Row; copy: Copy; dir: string | undefined }
   let { row, copy, dir }: Props = $props();
@@ -46,12 +47,12 @@
   );
   const short = (text: string) => (text.length > 40 ? `${text.slice(0, 40).trimEnd()}…` : text);
   const spanName = $derived.by(() => {
-    if (span === "all") return "За всю сессию";
-    if (span === "unseen") return "Непросмотренное";
-    if (span === "last") return "Последний ход";
+    if (span === "all") return t("За всю сессию");
+    if (span === "unseen") return t("Непросмотренное");
+    if (span === "last") return t("Последний ход");
     if ("turn" in span) {
       const { turn } = span;
-      return short(turns.find((t) => t.id === turn)?.text ?? "Ход");
+      return short(turns.find((t) => t.id === turn)?.text ?? t("Ход"));
     }
     const { commit } = span;
     return short(commits.find((c) => c.hash === commit)?.subject ?? commit);
@@ -125,7 +126,7 @@
     }
   }
 
-  const stamp = $derived(`${copy.head?.meta.updated}:${copy.head?.meta.in_turn}`);
+  const stamp = $derived(`${copy.head?.meta.updated}:${copy.head?.meta.in_turn}:${copy.head?.meta.seen}`);
   let loaded = "";
   let last = 0;
 
@@ -181,7 +182,7 @@
 {/snippet}
 
 {#snippet option(f: DiffFile)}
-  <option value={f.path}>{shared.has(base(f.path)) ? f.path : base(f.path)} +{f.added} −{f.removed}{count(f.path) ? `, замечаний: ${count(f.path)}` : ""}</option>
+  <option value={f.path}>{shared.has(base(f.path)) ? f.path : base(f.path)} +{f.added} −{f.removed}{count(f.path) ? t(", замечаний: {0}", count(f.path)) : ""}</option>
 {/snippet}
 
 {#snippet pick(value: Span | "last", name: string, close: () => void)}
@@ -191,47 +192,48 @@
 <div class="files" bind:clientWidth={width} {@attach seen}>
   <div class="bar top">
     <FolderMenu session={row.id} {dir} />
-    <div class="seg" role="group" aria-label="Какие файлы">
-      <button aria-pressed={view.listing === "changed"} onclick={() => (view.listing = "changed")}>Изменённые{changes ? ` ${files.length}` : ""}</button>
-      <button aria-pressed={view.listing === "all"} onclick={() => (view.listing = "all")}>Все</button>
+    <div class="seg" role="group" aria-label={t("Какие файлы")}>
+      <button aria-pressed={view.listing === "changed"} onclick={() => (view.listing = "changed")}>{t("Изменённые")}{changes ? ` ${files.length}` : ""}</button>
+      <button aria-pressed={view.listing === "all"} onclick={() => (view.listing = "all")}>{t("Все")}</button>
     </div>
     {#if view.listing === "changed"}
-      <Menu label="Что показать: {spanName}" class="acc span">
+      <Menu label={t("Что показать: {0}", spanName)} class="acc span">
         {#snippet button()}<span class="el">{spanName}</span><Icon name="chevd" size={12} />{/snippet}
         {#snippet children(close)}
-          {@render pick("all", "За всю сессию", close)}
-          {@render pick("unseen", "Непросмотренное", close)}
-          {@render pick("last", "Последний ход", close)}
+          {@render pick("all", t("За всю сессию"), close)}
+          {@render pick("unseen", t("Непросмотренное"), close)}
+          {@render pick("last", t("Последний ход"), close)}
           {#if turns.length > 1}
             <div class="line"></div>
-            <p class="head mu sm">Ходы</p>
+            <p class="head mu sm">{t("Ходы")}</p>
             {#each turns as turn (turn.id)}{@render pick({ turn: turn.id }, short(turn.text), close)}{/each}
           {/if}
           {#if commits.length}
             <div class="line"></div>
-            <p class="head mu sm">Коммиты</p>
+            <p class="head mu sm">{t("Коммиты")}</p>
             {#each commits as commit (commit.hash)}{@render pick({ commit: commit.hash }, short(commit.subject), close)}{/each}
           {/if}
         {/snippet}
       </Menu>
       <span class="grow"></span>
-      <Menu label="Вид изменений" class="ib">
+      <Menu label={t("Вид изменений")} class="ib">
         {#snippet button()}<Icon name="more" />{/snippet}
         {#snippet children(close)}
           {#if !narrow && screen >= 720}
-            <button class={["mi", { on: columns }]} aria-pressed={columns} onclick={() => (arrange(true), close())}>В две колонки</button>
-            <button class={["mi", { on: !columns }]} aria-pressed={!columns} onclick={() => (arrange(false), close())}>В одну колонку</button>
+            <button class={["mi", { on: columns }]} aria-pressed={columns} onclick={() => (arrange(true), close())}>{t("В две колонки")}</button>
+            <button class={["mi", { on: !columns }]} aria-pressed={!columns} onclick={() => (arrange(false), close())}>{t("В одну колонку")}</button>
             <div class="line"></div>
           {/if}
-          <button class={["mi", { on: !spaces }]} aria-pressed={!spaces} onclick={() => ((spaces = !spaces), close())}>Скрыть пробелы</button>
-          <button class="mi" onclick={() => (version++, close())}>Обновить</button>
+          <button class={["mi", { on: !spaces }]} aria-pressed={!spaces} onclick={() => ((spaces = !spaces), close())}>{t("Скрыть пробелы")}</button>
+          <button class="mi" onclick={() => (link.to(row.id, "accept"), close())}>{t("Отметить просмотренным")}</button>
+          <button class="mi" onclick={() => (version++, close())}>{t("Обновить")}</button>
         {/snippet}
       </Menu>
       {#if notes.length}
-        {#if !narrow}<button class="btn2" onclick={() => view.show("pull")}>Создать PR</button>{/if}
-        <button class="btn" onclick={send}>Отправить {many(notes.length, "замечание", "замечания", "замечаний")}</button>
+        {#if !narrow}<button class="btn2" onclick={() => view.show("pull")}>{t("Создать PR")}</button>{/if}
+        <button class="btn" onclick={send}>{t("Отправить {0}", many(notes.length, "замечание", "замечания", "замечаний"))}</button>
       {:else}
-        <button class="btn" onclick={() => view.show("pull")}>Создать PR</button>
+        <button class="btn" onclick={() => view.show("pull")}>{t("Создать PR")}</button>
       {/if}
     {/if}
   </div>
@@ -240,31 +242,31 @@
     <FilesAll {row} {dir} {version} bind:target />
   {:else}
     {#if failed}
-      <div class="failed" role="alert"><span class="er">{failed}</span> <button class="btn2" onclick={load}>Повторить</button></div>
+      <div class="failed" role="alert"><span class="er">{failed}</span> <button class="btn2" onclick={load}>{t("Повторить")}</button></div>
     {/if}
     {#each lost as note (note.id)}
       <div class="failed">
         <span class="grow"><span class="mu sm">{note.path}:{place(note)}</span> {note.text}</span>
-        <button class="ib" aria-label="Удалить замечание" onclick={() => keep(notes.filter((n) => n.id !== note.id))}><Icon name="x" size={14} /></button>
+        <button class="ib" aria-label={t("Удалить замечание")} onclick={() => keep(notes.filter((n) => n.id !== note.id))}><Icon name="x" size={14} /></button>
       </div>
     {/each}
     {#if !changes}
-      {#if !failed}<p class="empty">Загружаю…</p>{/if}
+      {#if !failed}<p class="empty">{t("Загружаю…")}</p>{/if}
     {:else if !file}
-      <p class="empty">Изменений пока нет.</p>
+      <p class="empty">{t("Изменений пока нет.")}</p>
     {:else}
       <div class="changed">
         {#if narrow}
-          <select class="field" aria-label="Файл" value={file.path} onchange={(e) => (chosen = e.currentTarget.value)}>
+          <select class="field" aria-label={t("Файл")} value={file.path} onchange={(e) => (chosen = e.currentTarget.value)}>
             {#each plain as f (f.path)}{@render option(f)}{/each}
-            {#if made.length}<optgroup label="Сгенерированные">{#each made as f (f.path)}{@render option(f)}{/each}</optgroup>{/if}
+            {#if made.length}<optgroup label={t("Сгенерированные")}>{#each made as f (f.path)}{@render option(f)}{/each}</optgroup>{/if}
           </select>
         {:else}
-          <nav class="list" aria-label="Изменённые файлы">
+          <nav class="list" aria-label={t("Изменённые файлы")}>
             {#each plain as f (f.path)}{@render entry(f)}{/each}
             {#if made.length}
               <button class="mi mu sm" aria-expanded={unfolded} onclick={() => (unfolded = !unfolded)}>
-                <Icon name={unfolded ? "chevd" : "chev"} size={12} />Сгенерированные: {made.length}
+                <Icon name={unfolded ? "chevd" : "chev"} size={12} />{t("Сгенерированные: {0}", made.length)}
               </button>
               {#if unfolded}{#each made as f (f.path)}{@render entry(f)}{/each}{/if}
             {/if}
@@ -272,7 +274,7 @@
         {/if}
         {#key file.path}
           <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-          <div class="scroll" tabindex="0" role="region" aria-label="Изменения в {file.path}">
+          <div class="scroll" tabindex="0" role="region" aria-label={t("Изменения в {0}", file.path)}>
             <DiffView
               {file}
               {split}

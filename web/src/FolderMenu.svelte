@@ -4,6 +4,7 @@
   import Menu from "./Menu.svelte";
   import { folderName } from "./text.svelte";
   import { view } from "./view.svelte";
+  import { t } from "./words";
 
   interface Props { session: string; dir: string | undefined }
   let { session, dir }: Props = $props();
@@ -19,7 +20,7 @@
 </script>
 
 {#if dirs.length}
-  <Menu label="Папка: {folderName(now)}" title={now} class="acc folder">
+  <Menu label={t("Папка: {0}", folderName(now))} title={now} class="acc folder">
     {#snippet button()}<Icon name="folder" size={13} /><span class="el">{folderName(now)}</span><Icon name="chevd" size={12} />{/snippet}
     {#snippet children(close)}
       {#each dirs as d (d)}

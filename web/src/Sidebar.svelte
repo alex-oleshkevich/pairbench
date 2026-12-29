@@ -4,12 +4,13 @@
   import Menu from "./Menu.svelte";
   import SessionMenu from "./SessionMenu.svelte";
   import { ago, clock, folderName } from "./text.svelte";
+  import { t } from "./words";
   import type { Row } from "./wire";
 
   interface Props { rename: (row: Row) => void }
   let { rename }: Props = $props();
 
-  const STATES = { running: "Работает", waiting: "Ждёт вас", failed: "Ошибка", ready: "Готово" };
+  const STATES = { running: t("Работает"), waiting: t("Ждёт вас"), failed: t("Ошибка"), ready: t("Готово") };
 
   function isLater(row: Row) {
     return row.folder?.startsWith("later:") && Number(row.folder.slice(6)) > clock.now / 1000 && row.state !== "waiting";
@@ -35,32 +36,32 @@
   <div class={["session", { on: row.id === link.current }]}>
     <button class="open" aria-current={row.id === link.current} onclick={() => link.open(row.id)}>
       <span class="dot {row.state}" title={STATES[row.state]}></span>
-      <span class={["grow el", { unread: row.unread }]}>{row.title || "Новая сессия"}</span>
+      <span class={["grow el", { unread: row.unread }]}>{row.title || t("Новая сессия")}</span>
       <time class="mu sm">{ago(row.updated)}</time>
     </button>
-    <Menu label="Действия с сессией" class="ib more">
+    <Menu label={t("Действия с сессией")} class="ib more">
       {#snippet button()}<Icon name="more" size={14} />{/snippet}
       {#snippet children(close)}<SessionMenu {row} {close} rename={() => rename(row)} />{/snippet}
     </Menu>
   </div>
 {/snippet}
 
-<nav aria-label="Сессии">
+<nav aria-label={t("Сессии")}>
   <div class="head">
-    <h2 class="grow">Сессии</h2>
-    <button class="ib" aria-label="Новая сессия" title="Новая сессия (Alt+N)" onclick={() => link.open(null)}><Icon name="plus" /></button>
+    <h2 class="grow">{t("Сессии")}</h2>
+    <button class="ib" aria-label={t("Новая сессия")} title={t("Новая сессия (Alt+N)")} onclick={() => link.open(null)}><Icon name="plus" /></button>
   </div>
   {#if pinned.length}
-    <h3>Закреплённые</h3>
+    <h3>{t("Закреплённые")}</h3>
     {#each pinned as row (row.id)}{@render session(row)}{/each}
   {/if}
   {#each projects as [project, rows] (project)}
     <h3 title={project}>{folderName(project)}</h3>
     {#each rows as row (row.id)}{@render session(row)}{/each}
   {/each}
-  {#if !all.length}<p class="mu none">Сессий пока нет.</p>{/if}
+  {#if !all.length}<p class="mu none">{t("Сессий пока нет.")}</p>{/if}
   <div class="grow"></div>
-  {#each [["Отложенные", later], ["Завершённые", done]] as const as [name, rows] (name)}
+  {#each [[t("Отложенные"), later], [t("Завершённые"), done]] as const as [name, rows] (name)}
     {#if rows.length}
       <details>
         <summary>{name} <span>{rows.length}</span></summary>
@@ -99,5 +100,6 @@
     .session :global(.more) { position: static; opacity: 1; }
     .session:hover time, .session:focus-within time { visibility: visible; }
     h3, summary { min-height: 32px; font-size: 14px; }
+    summary { min-height: 44px; }
   }
 </style>

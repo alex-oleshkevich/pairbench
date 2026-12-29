@@ -19,11 +19,12 @@
   import SideChat, { openSide } from "./SideChat.svelte";
   import Settings from "./Settings.svelte";
   import Sidebar from "./Sidebar.svelte";
-  import { folderName } from "./text.svelte";
+  import { folderName, many } from "./text.svelte";
   import Usage from "./Usage.svelte";
   import { view, type Screen } from "./view.svelte";
   import type { Row, Sources } from "./wire";
   import Work from "./Work.svelte";
+  import { t } from "./words";
 
   const row = $derived(link.current ? link.rows.get(link.current) : undefined);
   const worker = $derived(row && link.workers.get(row.worker));
@@ -32,7 +33,7 @@
   const unsent = $derived(link.commands.filter((c) => !c.accepted).length);
   const waiting = $derived([...link.rows.values()].filter((r) => r.state === "waiting" && !r.archived));
 
-  const SCREENS: [Screen, string, IconName][] = [["reviews", "Ревью", "pr"], ["issues", "Задачи", "issue"], ["docs", "Доки", "docs"], ["flows", "Воркфлоу", "flow"]];
+  const SCREENS: [Screen, string, IconName][] = [["reviews", t("Ревью"), "pr"], ["issues", t("Задачи"), "issue"], ["docs", t("Доки"), "docs"], ["flows", t("Воркфлоу"), "flow"]];
   const place = $derived(chosenPlace());
   const sources = $derived(place && view.sources.get(place.key));
   const screens = $derived(SCREENS.filter(([id]) => !(id === "issues" && sources?.issues === "none") && !(id === "docs" && sources?.docs === null)));
@@ -103,16 +104,16 @@
 {:else}
   <div class={["app", { open: row && !view.screen, bare: !view.sidebar, screened: view.screen }]}>
     <header>
-      <button class="ib back" aria-label="К сессиям" onclick={() => link.open(null)}><Icon name="back" /></button>
+      <button class="ib back" aria-label={t("К сессиям")} onclick={() => link.open(null)}><Icon name="back" /></button>
       {#if view.screen}
         {#if place}<span class="mu project el">{folderName(place.dir)}</span><span class="mu project">/</span>{/if}
         <h1>{SCREENS.find(([id]) => id === view.screen)![1]}</h1>
       {:else if row}
         <span class="mu project el">{folderName(row.project)}</span><span class="mu project">/</span>
-        <Menu label="Действия с сессией" class="name">
-          {#snippet button()}<h1 class="el">{row.title || "Новая сессия"}</h1><Icon name="chevd" size={12} />{/snippet}
+        <Menu label={t("Действия с сессией")} class="name">
+          {#snippet button()}<h1 class="el">{row.title || t("Новая сессия")}</h1><Icon name="chevd" size={12} />{/snippet}
           {#snippet children(close)}
-            <button class="mi" onclick={() => (close(), openSide())}>Боковой чат</button>
+            <button class="mi" onclick={() => (close(), openSide())}>{t("Боковой чат")}</button>
             <SessionMenu {row} {close} rename={() => rename(row)} />
           {/snippet}
         </Menu>
@@ -121,18 +122,18 @@
         <h1>Pairbench</h1>
       {/if}
       <span class="grow"></span>
-      <button class="mu find" onclick={() => (view.palette = true)}><Icon name="search" size={14} /><span>Команды</span> <kbd>Ctrl K</kbd></button>
-      <button class="ib" aria-label="Настройки" title="Настройки" onclick={() => (view.settings = "")}><Icon name="gear" /></button>
+      <button class="mu find" aria-label={t("Команды")} onclick={() => (view.palette = true)}><Icon name="search" size={14} /><span>{t("Команды")}</span> <kbd>Ctrl K</kbd></button>
+      <button class="ib" aria-label={t("Настройки")} title={t("Настройки")} onclick={() => (view.settings = "")}><Icon name="gear" /></button>
     </header>
     {#if row && !view.screen}
       <div class="parts" role="tablist">
-        <button role="tab" aria-selected={view.part === "agent"} onclick={() => (view.part = "agent")}>Агент</button>
-        <button role="tab" aria-selected={view.part === "work"} onclick={() => (view.part = "work")}>Рабочая зона</button>
+        <button role="tab" aria-selected={view.part === "agent"} onclick={() => (view.part = "agent")}>{t("Агент")}</button>
+        <button role="tab" aria-selected={view.part === "work"} onclick={() => (view.part = "work")}>{t("Рабочая зона")}</button>
       </div>
     {/if}
     {#if view.screen}
       {#if !place}
-        <p class="empty none">Проектов пока нет. Они появятся после первой сессии.</p>
+        <p class="empty none">{t("Проектов пока нет. Они появятся после первой сессии.")}</p>
       {:else}
         {#key `${view.screen}\n${place.key}`}
           {#if view.screen === "reviews"}<Reviews at={place} />{:else if view.screen === "issues"}<Issues at={place} />{:else if view.screen === "docs"}<Docs at={place} />{:else}<Flows at={place} />{/if}
@@ -143,7 +144,7 @@
       <main bind:this={main} data-part={view.part}>
         {#if link.current && row}
           {#key link.current}
-            <section class="agent" aria-label="Агент" style:width={view.work ? `${view.split}%` : "100%"}>
+            <section class="agent" aria-label={t("Агент")} style:width={view.work ? `${view.split}%` : "100%"}>
               <Feed copy={link.copy} session={link.current} />
               <Composer copy={link.copy} {row} {worker} />
             </section>
@@ -153,7 +154,7 @@
                 class="divider"
                 role="separator"
                 tabindex="0"
-                aria-label="Ширина агента"
+                aria-label={t("Ширина агента")}
                 aria-orientation="vertical"
                 aria-valuenow={Math.round(view.split)}
                 onpointerdown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
@@ -171,20 +172,20 @@
       </main>
     {/if}
     <footer>
-      <nav class="places" aria-label="Разделы">
-        <button class={["ib", { lit: view.sidebar && !view.screen }]} aria-label="Список сессий" title="Список сессий (Ctrl+B)" aria-pressed={view.sidebar && !view.screen} onclick={sessions}><Icon name="chat" size={14} /><span>Сессии</span></button>
+      <nav class="places" aria-label={t("Разделы")}>
+        <button class={["ib", { lit: view.sidebar && !view.screen }]} aria-label={t("Список сессий")} title={t("Список сессий (Ctrl+B)")} aria-pressed={view.sidebar && !view.screen} onclick={sessions}><Icon name="chat" size={14} /><span>{t("Сессии")}</span></button>
         {#each screens as [id, name, icon] (id)}
           {const count = $derived(id === "flows" ? flowsWaiting : 0)}
-          <button class={["ib", { lit: view.screen === id }]} aria-label={count ? `${name}, ждут вас: ${count}` : name} title={name} aria-pressed={view.screen === id} onclick={() => (view.screen = id)}>
+          <button class={["ib", { lit: view.screen === id }]} aria-label={count ? t("{0}, ждут вас: {1}", name, count) : name} title={name} aria-pressed={view.screen === id} onclick={() => (view.screen = id)}>
             <Icon name={icon} size={14} /><span>{name}</span>{#if count}<b>{count}</b>{/if}
           </button>
         {/each}
       </nav>
       <span class="el" role="status">
         {#if link.state !== "open"}
-          Нет связи с хостом, подключаюсь{unsent ? `. Ждут отправки: ${unsent}` : ""}
+          {t("Нет связи с хостом, подключаюсь")}{unsent ? `. ${t("Ждут отправки: {0}", unsent)}` : ""}
         {:else if worker && !worker.online}
-          Воркер {worker.name} не на связи
+          {t("Воркер {0} не на связи", worker.name)}
         {:else if view.screen}
           {place?.worker ?? ""}
         {:else if row}
@@ -192,28 +193,28 @@
         {/if}
       </span>
       {#if asking}
-        <button class="waits" onclick={() => (waiting[0] ? link.go(waiting[0].id) : (view.screen = "flows"))}><i></i>{asking} {asking % 10 === 1 && asking % 100 !== 11 ? "ждёт" : "ждут"} вас</button>
+        <button class="waits" onclick={() => (waiting[0] ? link.go(waiting[0].id) : (view.screen = "flows"))}><i></i>{many(asking, "ждёт вас", "ждут вас", "ждут вас")}</button>
       {/if}
       <span class="grow"></span>
       {#if !view.screen && row && head?.meta.id === row.id}{#key row.id}<Usage session={row.id} meta={head.meta} />{/key}{/if}
       {#if !view.screen && model}<span class="el model">{model}</span>{/if}
-      {#if !view.screen && row}<button class={["ib work-button", { lit: view.work }]} aria-label="Рабочая зона" title="Рабочая зона (Ctrl+J)" aria-pressed={view.work} onclick={() => view.toggle("work")}><Icon name="panel" size={14} /></button>{/if}
+      {#if !view.screen && row}<button class={["ib work-button", { lit: view.work }]} aria-label={t("Рабочая зона")} title={t("Рабочая зона (Ctrl+J)")} aria-pressed={view.work} onclick={() => view.toggle("work")}><Icon name="panel" size={14} /></button>{/if}
     </footer>
   </div>
   <Palette {row} rename={() => row && rename(row)} />
 {/if}
 
-<dialog bind:this={dialog} aria-label="Название сессии" onclose={() => (renamed = null)}>
+<dialog bind:this={dialog} aria-label={t("Название сессии")} onclose={() => (renamed = null)}>
   <form method="dialog" onsubmit={renameNow}>
-    <label>Название сессии <input class="field" bind:value={title} /></label>
-    <div class="row"><span class="grow"></span><button type="button" class="btn2" onclick={() => dialog?.close()}>Отмена</button><button class="btn">Сохранить</button></div>
+    <label>{t("Название сессии")} <input class="field" bind:value={title} /></label>
+    <div class="row"><span class="grow"></span><button type="button" class="btn2" onclick={() => dialog?.close()}>{t("Отмена")}</button><button class="btn">{t("Сохранить")}</button></div>
   </form>
 </dialog>
 
 {#if link.problem}
   <div class="problem ask" role="alert">
     <p>{link.problem}</p>
-    <button class="btn2" onclick={() => (link.problem = null)}>Закрыть</button>
+    <button class="btn2" onclick={() => (link.problem = null)}>{t("Закрыть")}</button>
   </div>
 {/if}
 
@@ -255,7 +256,12 @@
     .app { grid-template-rows: 52px minmax(0, 1fr) 48px; }
     footer .ib { height: 44px; }
     header :global(.name), .find { height: 44px; }
+    .find { min-width: 44px; justify-content: center; }
     .divider::before { inset: 0 -12px; }
+  }
+  @media (pointer: coarse) and (width >= 720px) {
+    .app { grid-template-columns: 280px minmax(0, 1fr); }
+    .app.bare { grid-template-columns: 0 minmax(0, 1fr); }
   }
   @media (width < 720px) {
     .app { grid-template: "head" 52px "parts" auto "main" minmax(0, 1fr) "foot" auto / minmax(0, 1fr); }

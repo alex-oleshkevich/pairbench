@@ -5,25 +5,27 @@
   import Icon from "./Icon.svelte";
   import type { IconName } from "./icons";
   import { link } from "./link.svelte";
+  import Markdown from "./Markdown.svelte";
   import type { Panel } from "./PullData.svelte";
   import { fixText, remarksText } from "./PullText";
   import { many } from "./text.svelte";
   import { view } from "./view.svelte";
   import type { Check, Pull, PullInfo, Row } from "./wire";
+  import { t } from "./words";
 
   interface Props { row: Row; panel: Panel; info: PullInfo; pull: Pull }
   let { row, panel, info, pull }: Props = $props();
 
-  const STATES = { open: "Открыт", draft: "Черновик", merged: "Слит", closed: "Закрыт" };
-  const REVIEWS: Record<string, string> = { Approved: "Одобрен", "Changes requested": "Нужны правки", "Review required": "Ждёт ревью" };
+  const STATES = { open: t("Открыт"), draft: t("Черновик"), merged: t("Слит"), closed: t("Закрыт") };
+  const REVIEWS: Record<string, string> = { Approved: t("Одобрен"), "Changes requested": t("Нужны правки"), "Review required": t("Ждёт ревью") };
   const OUTCOMES: Record<Check["outcome"], [IconName, string]> = {
-    Failed: ["x", "Упала"],
-    Pending: ["reload", "Идёт"],
-    Passed: ["check", "Прошла"],
-    Skipped: ["min", "Пропущена"],
+    Failed: ["x", t("Упала")],
+    Pending: ["reload", t("Идёт")],
+    Passed: ["check", t("Прошла")],
+    Skipped: ["min", t("Пропущена")],
   };
   const ORDER = Object.keys(OUTCOMES);
-  const HOWS = { squash: "Одним коммитом", merge: "Коммитом слияния", rebase: "Перебазированием" };
+  const HOWS = { squash: t("Одним коммитом"), merge: t("Коммитом слияния"), rebase: t("Перебазированием") };
   type How = keyof typeof HOWS;
 
   const checks = $derived(pull.checks.toSorted((a, b) => ORDER.indexOf(a.outcome) - ORDER.indexOf(b.outcome)));
@@ -33,13 +35,13 @@
   const resolved = $derived(pull.remarks.filter((r) => r.resolved));
   const live = $derived(pull.state === "open" || pull.state === "draft");
   const hard = $derived(
-    pull.state === "draft" ? "Черновик слить нельзя: сначала отметьте, что он готов к ревью."
-    : pull.conflicts ? `Есть конфликты с ${pull.base}. Разрешите их и отправьте коммиты.`
+    pull.state === "draft" ? t("Черновик слить нельзя: сначала отметьте, что он готов к ревью.")
+    : pull.conflicts ? t("Есть конфликты с {0}. Разрешите их и отправьте коммиты.", pull.base)
     : "",
   );
   const soft = $derived(
-    checks.some((c) => c.outcome === "Failed") ? "Есть упавшие проверки."
-    : checks.some((c) => c.outcome === "Pending") ? "Проверки ещё идут."
+    checks.some((c) => c.outcome === "Failed") ? t("Есть упавшие проверки.")
+    : checks.some((c) => c.outcome === "Pending") ? t("Проверки ещё идут.")
     : "",
   );
   const busy = $derived(!!panel.busy);
@@ -154,29 +156,29 @@
   <span class={["state", pull.state]}>{STATES[pull.state]}</span>
   <code>{pull.base} ← {pull.head}</code>
   {#if pull.review}<span class="mu">{REVIEWS[pull.review] ?? pull.review}</span>{/if}
-  {#if pull.conflicts && live}<span class="er"><Icon name="x" size={12} /> Конфликты</span>{/if}
+  {#if pull.conflicts && live}<span class="er"><Icon name="x" size={12} /> {t("Конфликты")}</span>{/if}
 </div>
 
-{#if info.dirty > 0 && live}<p class="wa">Не закоммичено файлов: {info.dirty}</p>{/if}
+{#if info.dirty > 0 && live}<p class="wa">{t("Не закоммичено файлов: {0}", info.dirty)}</p>{/if}
 
 {#if pull.unpushed > 0 && live}
   <div class="do">
-    <button class="btn2" disabled={busy} onclick={push}>{panel.busy === "push" ? "Отправляю…" : `Отправить ${many(pull.unpushed, "коммит", "коммита", "коммитов")}`}</button>
+    <button class="btn2" disabled={busy} onclick={push}>{panel.busy === "push" ? t("Отправляю…") : t("Отправить {0}", many(pull.unpushed, "коммит", "коммита", "коммитов"))}</button>
   </div>
   {@render failed("push")}
 {/if}
 
 {#if live && !panel.dir}
   <div>
-    <label class="watch"><input type="checkbox" role="switch" checked={watched === true} disabled={watched === null} onchange={(e) => watch(e.currentTarget.checked)} />Агент следит за PR</label>
-    <p class="mu sm">Сообщу агенту об упавшей проверке или конфликте</p>
+    <label class="watch"><input type="checkbox" role="switch" checked={watched === true} disabled={watched === null} onchange={(e) => watch(e.currentTarget.checked)} />{t("Агент следит за PR")}</label>
+    <p class="mu sm">{t("Сообщу агенту об упавшей проверке или конфликте")}</p>
     {#if unwatched}<p class="er said" role="alert">{unwatched}</p>{/if}
   </div>
 {/if}
 
 {#if checks.length}
-  <section aria-label="Проверки">
-    <h2>Проверки <span class="mu sm">Прошли {passed} из {run}</span></h2>
+  <section aria-label={t("Проверки")}>
+    <h2>{t("Проверки")} <span class="mu sm">{t("Прошли {0} из {1}", passed, run)}</span></h2>
     <ul class="card">
       {#each checks as check (keyOf(check))}
         {const [icon, word] = $derived(OUTCOMES[check.outcome])}
@@ -188,8 +190,8 @@
             <span class={["sm word", check.outcome]}>{word}</span>
             {#if check.outcome === "Failed"}
               <span class="acts">
-                <button class="acc" aria-label="{log?.open ? 'Скрыть' : 'Показать'} вывод: {check.name}" aria-expanded={!!log?.open} onclick={() => toggle(check)}>{log?.open ? "Скрыть вывод" : "Показать вывод"}</button>
-                <button class="btn2" aria-label="Починить: {check.name}" disabled={!!fixing} onclick={() => fix(check)}>{fixing === keyOf(check) ? "Читаю…" : "Починить"}</button>
+                <button class="acc" aria-label={log?.open ? t("Скрыть вывод: {0}", check.name) : t("Показать вывод: {0}", check.name)} aria-expanded={!!log?.open} onclick={() => toggle(check)}>{log?.open ? t("Скрыть вывод") : t("Показать вывод")}</button>
+                <button class="btn2" aria-label={t("Починить: {0}", check.name)} disabled={!!fixing} onclick={() => fix(check)}>{fixing === keyOf(check) ? t("Читаю…") : t("Починить")}</button>
               </span>
             {/if}
           </div>
@@ -198,7 +200,7 @@
               <p class="er said log" role="alert">{log.error}</p>
             {:else}
               <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-              <pre class="log" tabindex="0" aria-label="Вывод проверки {check.name}">{log.text ?? "Читаю…"}</pre>
+              <pre class="log" tabindex="0" aria-label={t("Вывод проверки {0}", check.name)}>{log.text ?? t("Читаю…")}</pre>
             {/if}
           {/if}
         </li>
@@ -216,21 +218,21 @@
         <button class="place" onclick={() => view.openFile(panel.dir ? `${panel.dir}/${path}` : path, line ?? undefined)}>{path}{line ? `:${line}` : ""}</button>
       {/if}
     </div>
-    <p class="said">{r.text}</p>
+    <Markdown text={r.text} />
     {#if r.thread}
       {const thread = $derived(r.thread)}
       {#if answers[thread.id] === undefined}
         <div class="do">
-          <button class="acc" aria-label="Ответить: {r.author}" onclick={() => (answers[thread.id] = "")}>Ответить</button>
+          <button class="acc" aria-label={t("Ответить: {0}", r.author)} onclick={() => (answers[thread.id] = "")}>{t("Ответить")}</button>
           {#if thread.resolvable && !r.resolved}
-            <button class="acc" aria-label="Решено: {r.author}" disabled={busy} onclick={() => reply(thread, "", true)}>Решено</button>
+            <button class="acc" aria-label={t("Решено: {0}", r.author)} disabled={busy} onclick={() => reply(thread, "", true)}>{t("Решено")}</button>
           {/if}
         </div>
       {:else}
-        <textarea class="field" rows="2" aria-label="Ответ: {r.author}" bind:value={answers[thread.id]} {@attach (box) => box.focus()}></textarea>
+        <textarea class="field" rows="2" aria-label={t("Ответ: {0}", r.author)} bind:value={answers[thread.id]} {@attach (box) => box.focus()}></textarea>
         <div class="do">
-          <button class="btn2" disabled={busy || !answers[thread.id]?.trim()} onclick={() => reply(thread, answers[thread.id]!.trim(), false)}>{panel.busy === `reply ${thread.id}` ? "Отправляю…" : "Отправить ответ"}</button>
-          <button class="acc" onclick={() => delete answers[thread.id]}>Отмена</button>
+          <button class="btn2" disabled={busy || !answers[thread.id]?.trim()} onclick={() => reply(thread, answers[thread.id]!.trim(), false)}>{panel.busy === `reply ${thread.id}` ? t("Отправляю…") : t("Отправить ответ")}</button>
+          <button class="acc" onclick={() => delete answers[thread.id]}>{t("Отмена")}</button>
         </div>
       {/if}
       {@render failed(`reply ${thread.id}`)}
@@ -239,17 +241,17 @@
 {/snippet}
 
 {#if pull.remarks.length}
-  <section aria-label="Замечания">
-    <h2>Замечания <span class="mu sm">{unresolved.length ? `Не решены: ${unresolved.length}` : "Все решены"}</span></h2>
+  <section aria-label={t("Замечания")}>
+    <h2>{t("Замечания")} <span class="mu sm">{unresolved.length ? t("Не решены: {0}", unresolved.length) : t("Все решены")}</span></h2>
     {#if unresolved.length}
       <ul class="card">
         {#each unresolved as r, n (n)}{@render remark(r)}{/each}
       </ul>
-      <div class="do"><button class="btn2" onclick={() => tell(row.id, remarksText(pull, panel.dir))}>Отправить агенту все нерешённые</button></div>
+      <div class="do"><button class="btn2" onclick={() => tell(row.id, remarksText(pull, panel.dir))}>{t("Отправить агенту все нерешённые")}</button></div>
     {/if}
     {#if resolved.length}
       <details>
-        <summary class="mu">Решённые: {resolved.length}</summary>
+        <summary class="mu">{t("Решённые: {0}", resolved.length)}</summary>
         <ul class="card">
           {#each resolved as r, n (n)}{@render remark(r)}{/each}
         </ul>
@@ -259,14 +261,14 @@
 {/if}
 
 {#if live}
-  <section class="merge" aria-label="Слияние">
+  <section class="merge" aria-label={t("Слияние")}>
     {#if pull.state === "draft"}
-      <div class="do"><button class="btn" disabled={busy} onclick={ready}>{panel.busy === "ready" ? "Отмечаю…" : "Готов к ревью"}</button></div>
+      <div class="do"><button class="btn" disabled={busy} onclick={ready}>{panel.busy === "ready" ? t("Отмечаю…") : t("Готов к ревью")}</button></div>
       {@render failed("ready")}
     {/if}
     <div class="do">
-      <button class={pull.state === "draft" ? "btn2" : "btn"} disabled={busy || !!hard || !!soft} aria-describedby={hard || soft ? "why-not" : undefined} onclick={merge}>{panel.busy === "merge" ? "Сливаю…" : "Слить"}</button>
-      <select aria-label="Способ слияния" bind:value={how} onchange={() => localStorage.setItem("pairbench.merge", how)}>
+      <button class={pull.state === "draft" ? "btn2" : "btn"} disabled={busy || !!hard || !!soft} aria-describedby={hard || soft ? "why-not" : undefined} onclick={merge}>{panel.busy === "merge" ? t("Сливаю…") : t("Слить")}</button>
+      <select aria-label={t("Способ слияния")} bind:value={how} onchange={() => localStorage.setItem("pairbench.merge", how)}>
         {#each Object.entries(HOWS) as [value, name] (value)}<option {value}>{name}</option>{/each}
       </select>
     </div>
@@ -274,27 +276,27 @@
       <p class="mu" id="why-not">{hard || soft}</p>
       {#if !hard}
         {#if sure === pull.commit}
-          <div class="ask" role="group" aria-label="Подтверждение слияния">
-            <p>{soft} Всё равно слить в {pull.base}?</p>
+          <div class="ask" role="group" aria-label={t("Подтверждение слияния")}>
+            <p>{soft} {t("Всё равно слить в {0}?", pull.base)}</p>
             <div class="do">
-              <button class="btn2" disabled={busy} onclick={merge}>Да, слить</button>
-              <button class="btn2" onclick={() => (sure = "")}>Отмена</button>
+              <button class="btn2" disabled={busy} onclick={merge}>{t("Да, слить")}</button>
+              <button class="btn2" onclick={() => (sure = "")}>{t("Отмена")}</button>
             </div>
           </div>
         {:else}
-          <div class="do"><button class="btn2" disabled={busy} onclick={() => (sure = pull.commit)}>Слить всё равно</button></div>
+          <div class="do"><button class="btn2" disabled={busy} onclick={() => (sure = pull.commit)}>{t("Слить всё равно")}</button></div>
         {/if}
       {/if}
     {/if}
     {@render failed("merge")}
   </section>
 {:else if pull.state === "merged"}
-  <section class="merge" aria-label="Слияние">
-    <p role="status"><span class="outcome Passed"><Icon name="check" size={13} /></span> Слито в {pull.base}</p>
+  <section class="merge" aria-label={t("Слияние")}>
+    <p role="status"><span class="outcome Passed"><Icon name="check" size={13} /></span> {t("Слито в {0}", pull.base)}</p>
     {#if row.archived}
-      <p class="mu">Сессия завершена.</p>
+      <p class="mu">{t("Сессия завершена.")}</p>
     {:else}
-      <div class="do"><button class="btn" onclick={() => link.to(row.id, { done: true })}>Завершить сессию</button></div>
+      <div class="do"><button class="btn" onclick={() => link.to(row.id, { done: true })}>{t("Завершить сессию")}</button></div>
     {/if}
   </section>
 {/if}

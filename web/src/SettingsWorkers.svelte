@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { onMount } from "svelte";
   import { askHost } from "./api";
   import { link } from "./link.svelte";
   import SettingsConnect from "./SettingsConnect.svelte";
   import SettingsRevoke from "./SettingsRevoke.svelte";
   import SettingsTrees from "./SettingsTrees.svelte";
   import { ago } from "./text.svelte";
+  import { t } from "./words";
   import type { Key } from "./wire";
 
   let keys = $state.raw<Key[]>([]);
@@ -28,10 +28,14 @@
     }
   }
 
-  onMount(() => void load());
+  const online = $derived([...link.workers.values()].filter((w) => w.online).map((w) => w.name).join("\n"));
+  $effect(() => {
+    void online;
+    void load();
+  });
 </script>
 
-<div class="row"><span class="grow"></span><button class="btn" onclick={() => (adding = true)}>Подключить воркер</button></div>
+<div class="row"><span class="grow"></span><button class="btn" onclick={() => (adding = true)}>{t("Подключить воркер")}</button></div>
 {#if error}<p class="er" role="alert">{error}</p>{/if}
 {#each list as { name, worker, own } (name)}
   <section aria-label={name}>
@@ -40,10 +44,10 @@
         <div class="grow">
           <h3 class="el">{name}</h3>
           <p class={["sm", worker?.online ? "mu" : "wa"]}>
-            {worker?.online ? "На связи" : own[0] ? `Не на связи, был: ${ago(own[0].seen)}` : "Не на связи"}
+            {worker?.online ? t("На связи") : own[0] ? t("Не на связи, был: {0}", ago(own[0].seen)) : t("Не на связи")}
           </p>
           {#if worker?.agents.length}
-            <p class="mu sm">{worker.agents.map((a) => `${a.name}: ${a.installed ? "установлен" : "не установлен"}`).join(" · ")}</p>
+            <p class="mu sm">{worker.agents.map((a) => `${a.name}: ${a.installed ? t("установлен") : t("не установлен")}`).join(", ")}</p>
           {/if}
         </div>
         {#each own as key (key.id)}<SettingsRevoke id={key.id} {name} done={load} />{/each}
@@ -52,7 +56,7 @@
     {#if worker?.online}<SettingsTrees worker={name} />{/if}
   </section>
 {:else}
-  <p class="mu">Воркеров пока нет.</p>
+  <p class="mu">{t("Воркеров пока нет.")}</p>
 {/each}
 {#if adding}
   <SettingsConnect kind="worker" close={() => { adding = false; load(); }} />

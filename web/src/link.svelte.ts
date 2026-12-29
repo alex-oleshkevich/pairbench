@@ -2,12 +2,15 @@ import { SvelteMap } from "svelte/reactivity";
 import { Copy } from "./copy.svelte";
 import { view } from "./view.svelte";
 import type { Do, FromClient, NewSession, Place, Prompt, Result, Row, Switch, ToClient, What, Worker } from "./wire";
+import { t } from "./words";
 
 const KEY = "pairbench.key";
 const OUTBOX = "pairbench.outbox";
+/** Of this tab only, so that a reload stays where it was. */
+const OPEN = "pairbench.open";
 /** The host says something every ten seconds. */
 const SILENCE = 25_000;
-const LONGEST_PAUSE = 10_000;
+const LONGEST_PAUSE = 1_000;
 
 interface Command {
   id: string;
@@ -84,6 +87,7 @@ class Link {
     view.screen = null;
     if (id !== this.current) this.beside = null;
     this.current = id;
+    sessionStorage.setItem(OPEN, id ?? "");
     this.copy = id ? this.#copyOfSession(id) : new Copy();
     this.#watch();
     this.#read(id);
@@ -120,6 +124,10 @@ class Link {
     this.#command(worker, { ask: { to: [session, what] } }, message);
   }
 
+  addProject(worker: string, dir: string) {
+    this.#command(worker, { ask: { add_space: dir } });
+  }
+
   switchTo(session: string, to: Switch) {
     const worker = this.rows.get(session)?.worker;
     if (worker) this.#command(worker, { own: { switch: { session, to } } });
@@ -145,7 +153,7 @@ class Link {
   /** Answers with the id of the new session. */
   async copyOf(session: string, how: "duplicate" | "side_chat"): Promise<string> {
     const worker = this.rows.get(session)?.worker;
-    if (!worker) throw new Error("Сессии больше нет.");
+    if (!worker) throw new Error(t("Сессии больше нет."));
     return this.#answer(this.#command(worker, { ask: { to: [session, how] } }));
   }
 
@@ -172,7 +180,6 @@ class Link {
   }
 
   #watch() {
-    if (this.state !== "open") return;
     const watch: Record<string, Place> = {};
     for (const id of [this.current, this.beside]) if (id) watch[id] = this.#copyOfSession(id).place;
     this.#send({ watch });
@@ -191,7 +198,11 @@ class Link {
     const socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/client`);
     this.#socket = socket;
     this.#listen(socket);
-    socket.onopen = () => this.#send({ hello: { token: this.#key } });
+    socket.onopen = () => {
+      this.#send({ hello: { token: this.#key } });
+      // Without waiting for the list, which costs a round trip on a slow line.
+      this.#watch();
+    };
     socket.onmessage = (event) => {
       if (socket !== this.#socket) return;
       this.#listen(socket);
@@ -230,7 +241,8 @@ class Link {
       for (const [id, row] of rows) this.rows.set(id, row);
       for (const worker of Object.values(message.list.workers)) this.workers.set(worker.name, worker);
       if (!first) return;
-      this.#watch();
+      const kept = sessionStorage.getItem(OPEN);
+      if (!this.current && kept && rows.has(kept)) this.go(kept);
       for (const { id, worker, what, done } of this.commands) if (!done) this.#send({ command: { id, worker, what } });
     } else if ("step" in message) {
       const { session } = message.step.update;

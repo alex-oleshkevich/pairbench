@@ -1,5 +1,20 @@
 import { link } from "./link.svelte";
 import type { HostQuery, Of, ProjectAsk, Query, Row } from "./wire";
+import { t } from "./words";
+
+const SAID: [RegExp, string][] = [
+  [/^This code is wrong or too old\.$/, t("Код неверный или устарел. Получите новый.")],
+  [/^The worker (.+) is not connected\.$/, t("Воркер {0} не на связи")],
+  [/^There is no project of (.+) on this worker\. Add it first\.$/, t("На этом воркере нет проекта {0}. Сначала добавьте его.")],
+];
+
+function words(error: string): string {
+  for (const [server, ours] of SAID) {
+    const found = server.exec(error);
+    if (found) return ours.replace("{0}", found[1] ?? "");
+  }
+  return error;
+}
 
 async function post<T>(path: string, body: unknown, key?: string): Promise<T> {
   let answer: Response;
@@ -10,11 +25,11 @@ async function post<T>(path: string, body: unknown, key?: string): Promise<T> {
       body: JSON.stringify(body),
     });
   } catch {
-    throw new Error("Нет связи с хостом.");
+    throw new Error(t("Нет связи с хостом."));
   }
-  if (answer.status === 403) throw new Error("Хост больше не пускает это устройство.");
+  if (answer.status === 403) throw new Error(t("Хост больше не пускает это устройство."));
   const said = (await answer.json()) as { Ok: T } | { Err: string };
-  if ("Err" in said) throw new Error(said.Err);
+  if ("Err" in said) throw new Error(words(said.Err));
   return said.Ok;
 }
 

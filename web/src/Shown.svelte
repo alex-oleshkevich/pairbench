@@ -26,6 +26,7 @@
   import { MediaQuery } from "svelte/reactivity";
   import Icon from "./Icon.svelte";
   import { theme } from "./Settings.theme";
+  import { t } from "./words";
 
   interface Props { title: string; html: string }
   let { title, html }: Props = $props();
@@ -33,7 +34,7 @@
   const dark = new MediaQuery("prefers-color-scheme: dark");
   const scheme = $derived(theme() || (dark.current ? "dark" : "light"));
   const page = $derived(around(html, scheme));
-  const name = $derived(title || "Страница от агента");
+  const name = $derived(title || t("Страница от агента"));
 
   let frame: HTMLIFrameElement;
   let height = $state(80);
@@ -50,7 +51,7 @@
 <figure>
   <figcaption class="row">
     <span class="grow el">{name}</span>
-    <button class="ib" aria-label="Открыть на весь экран" title="Открыть на весь экран" onclick={() => (full = true)}><Icon name="max" size={14} /></button>
+    <button class="ib" aria-label={t("Открыть на весь экран")} title={t("Открыть на весь экран")} onclick={() => (full = true)}><Icon name="max" size={14} /></button>
   </figcaption>
   <iframe bind:this={frame} title={name} sandbox="allow-scripts" srcdoc={page} style:height="{height}px" style:color-scheme={scheme}></iframe>
 </figure>
@@ -59,7 +60,7 @@
   <dialog aria-label={name} {@attach (d) => d.showModal()} onclose={() => (full = false)}>
     <div class="bar">
       <span class="grow el">{name}</span>
-      <button class="ib" aria-label="Закрыть" onclick={(e) => e.currentTarget.closest("dialog")!.close()}><Icon name="x" /></button>
+      <button class="ib" aria-label={t("Закрыть")} onclick={(e) => e.currentTarget.closest("dialog")!.close()}><Icon name="x" /></button>
     </div>
     <iframe title={name} sandbox="allow-scripts" srcdoc={page} style:color-scheme={scheme}></iframe>
   </dialog>

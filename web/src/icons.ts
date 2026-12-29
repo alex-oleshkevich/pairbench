@@ -23,6 +23,7 @@ export const icons = {
   check: "M5 12.5l4.5 4.5L19 7.5",
   reload: "M19 12a7 7 0 11-2-5M19 4v4h-4",
   link: "M10 14l4-4M8 11l-2 2a3.5 3.5 0 005 5l2-2M16 13l2-2a3.5 3.5 0 00-5-5l-2 2",
+  edit: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
   more: "M6 12h.01M12 12h.01M18 12h.01",
   min: "M6 12h12",
   max: "M6 6h12v12H6z",

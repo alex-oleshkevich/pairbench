@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { askProject } from "./api";
+  import { t } from "./words";
   import { view } from "./view.svelte";
   import type { Sources } from "./wire";
 
@@ -40,32 +41,32 @@
 <div>
   {#if saved}
     <form class="sm" onsubmit={(e) => (e.preventDefault(), void ask(next))}>
-      <label><span class="mu">Задачи</span>
+      <label><span class="mu">{t("Задачи")}</span>
         <select class="field" bind:value={issues}>
           <option value="github">GitHub</option>
           <option value="linear">Linear</option>
-          <option value="none">Не подключать</option>
+          <option value="none">{t("Не подключать")}</option>
         </select>
       </label>
       {#if issues === "linear"}
-        <label><span class="mu">Ключ команды</span><input class="field" placeholder="PAY" bind:value={team} required /></label>
-        <p class="mu">Нужен секрет <code>LINEAR_API_KEY</code> для <code>api.linear.app</code> с заголовком <code>Authorization: {"{}"}</code></p>
+        <label><span class="mu">{t("Ключ команды")}</span><input class="field" placeholder="PAY" bind:value={team} required /></label>
+        <p class="mu">{t("Нужен секрет")} <code>LINEAR_API_KEY</code> {t("для")} <code>api.linear.app</code> {t("с заголовком")} <code>Authorization: {"{}"}</code></p>
       {/if}
-      <label><span class="mu">Доки</span>
+      <label><span class="mu">{t("Доки")}</span>
         <select class="field" bind:value={() => String(shown), (v) => (shown = v === "true")}>
-          <option value="true">Папка в репозитории</option>
-          <option value="false">Не показывать</option>
+          <option value="true">{t("Папка в репозитории")}</option>
+          <option value="false">{t("Не показывать")}</option>
         </select>
       </label>
       {#if shown}
-        <label><span class="mu">Папка с доками</span><input class="field" placeholder="Весь репозиторий" bind:value={folder} /></label>
+        <label><span class="mu">{t("Папка с доками")}</span><input class="field" placeholder={t("Весь репозиторий")} bind:value={folder} /></label>
       {/if}
-      {#if changed}<button class="btn2" disabled={busy}>{busy ? "Сохраняю…" : "Сохранить источники"}</button>{/if}
+      {#if changed}<button class="btn2" disabled={busy}>{busy ? t("Сохраняю…") : t("Сохранить источники")}</button>{/if}
     </form>
   {:else if !error}
-    <p class="mu sm">Загружаю источники</p>
+    <p class="mu sm">{t("Загружаю источники")}</p>
   {/if}
-  {#if error}<p class="er sm" role="alert">{error} {#if !saved}<button class="btn2" onclick={() => ask(null)}>Повторить</button>{/if}</p>{/if}
+  {#if error}<p class="er sm" role="alert">{error} {#if !saved}<button class="btn2" onclick={() => ask(null)}>{t("Повторить")}</button>{/if}</p>{/if}
 </div>
 
 <style>

@@ -4,11 +4,12 @@
   import Icon from "./Icon.svelte";
   import { link } from "./link.svelte";
   import type { Task } from "./wire";
+  import { t } from "./words";
 
   interface Props { copy: Copy; session: string; show: (item: string) => void }
   let { copy, session, show }: Props = $props();
 
-  const MARKS = { done: "Сделано", active: "Идёт", pending: "Впереди" };
+  const MARKS = { done: t("Сделано"), active: t("Идёт"), pending: t("Впереди") };
 
   const plan = $derived(copy.head?.plan ?? []);
   const tasks = $derived(copy.head?.tasks ?? []);
@@ -19,7 +20,7 @@
   const count = $derived.by(() => {
     const agents = tasks.filter((t) => t.agent).length;
     const commands = tasks.length - agents;
-    const text = [agents && `субагенты ${agents}`, commands && `команды ${commands}`].filter(Boolean).join(", ");
+    const text = [agents && t("субагенты {0}", agents), commands && t("команды {0}", commands)].filter(Boolean).join(", ");
     return text && text[0]!.toUpperCase() + text.slice(1);
   });
 
@@ -47,9 +48,9 @@
         <summary>
           <Icon name="chev" size={12} />
           {#if now < 0}
-            <span>План выполнен, {plan.length} из {plan.length}</span>
+            <span>{t("План выполнен, {0} из {1}", plan.length, plan.length)}</span>
           {:else}
-            <span class="el">План {now + 1} из {plan.length}: {plan[now]!.text}</span>
+            <span class="el">{t("План {0} из {1}: {2}", now + 1, plan.length, plan[now]!.text)}</span>
           {/if}
         </summary>
         <ol>
@@ -68,9 +69,9 @@
         <ul>
           {#each tasks as task (task.id)}
             <li>
-              <span class="grow el" title={task.title}>{task.title || (task.agent ? "Субагент" : "Команда")}</span>
-              {#if cards.has(task.id)}<button class="btn2" aria-label="Показать: {task.title}" onclick={() => show(cards.get(task.id)!)}>Показать</button>{/if}
-              <button class="btn2" aria-label="Остановить: {task.title}" onclick={() => link.to(session, { stop_task: task.id })}>Остановить</button>
+              <span class="grow el" title={task.title}>{task.title || (task.agent ? t("Субагент") : t("Команда"))}</span>
+              {#if cards.has(task.id)}<button class="btn2" aria-label={t("Показать: {0}", task.title)} onclick={() => show(cards.get(task.id)!)}>{t("Показать")}</button>{/if}
+              <button class="btn2" aria-label={t("Остановить: {0}", task.title)} onclick={() => link.to(session, { stop_task: task.id })}>{t("Остановить")}</button>
             </li>
           {/each}
         </ul>
