@@ -76,7 +76,13 @@ fun markdown(text: String, settled: (line: Int, count: Int) -> Unit = { _, _ -> 
             item != null -> {
                 flush()
                 val (indent, marker, rest) = item.destructured
-                blocks += Block.Entry(indent.length / 2, if (marker[0].isDigit()) marker else "•", inline(rest))
+                val task = Regex("""^\[([ xX])]\s+(.*)$""").find(rest)
+                val shown = when {
+                    task != null -> if (task.groupValues[1] == " ") "☐" else "☑"
+                    marker[0].isDigit() -> marker
+                    else -> "•"
+                }
+                blocks += Block.Entry(indent.length / 2, shown, inline(task?.groupValues?.get(2) ?: rest))
             }
             trimmed.startsWith(">") -> {
                 flush()

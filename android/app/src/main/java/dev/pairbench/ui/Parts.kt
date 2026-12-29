@@ -30,6 +30,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -217,7 +218,8 @@ fun Field(
         maxLines = if (lines == 1) 1 else most,
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         cursorBrush = SolidColor(colors.ac),
-        keyboardOptions = keyboard,
+        // With the default action a hardware Enter key does nothing.
+        keyboardOptions = if (onDone == null) keyboard else keyboard.copy(imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions { onDone?.invoke() },
         decorationBox = { inner ->
             Box(Modifier.clip(Round).background(colors.sf).border(1.dp, colors.ln, Round).padding(horizontal = 12.dp, vertical = 12.dp)) {

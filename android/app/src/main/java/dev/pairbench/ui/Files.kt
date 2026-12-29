@@ -82,7 +82,7 @@ private fun FilesOf(state: State, row: Row, dir: String?, modifier: Modifier) {
 
     fun latest() = state.link.copy.head?.meta?.snapshots?.let { known -> state.link.copy.entries.lastOrNull { it.kind == "user" && it.id in known }?.id }
 
-    LaunchedEffect(row.id, span, spaces, version, mode) {
+    LaunchedEffect(row.id, span, spaces, version, mode, state.link.status) {
         snapshotFlow { state.link.copy.head?.meta?.let { listOf(it.updated, it.inTurn, it.seen, it.extra, latest()) } }.conflate().collect {
             attempt { state.api.session<List<Commit>>(row, "commits", dir = dir) }.onSuccess { commits = it }
             val wanted: Any = span?.second?.let { if (it == json("last")) obj("turn" to latest()) else it } ?: "all"
@@ -169,7 +169,7 @@ private fun FilesOf(state: State, row: Row, dir: String?, modifier: Modifier) {
             val folder = dir ?: head?.meta?.cwd
             Changed(files, generated, chosen, { chosen = it }, { file, range, text ->
                 state.tell(row.id, quote(file.path, file.lines.subList(range.first, range.last + 1), text))
-            }, viewed = viewed, view = if (from == null || folder == null) null else { file ->
+            }, none = if (span?.second == json("unseen")) R.string.nothing_unseen else R.string.no_changes, viewed = viewed, view = if (from == null || folder == null) null else { file ->
                 state.link.to(row.id, Do.acceptFiles(folder, from, listOfNotNull(file.from, file.path)))
             })
         }
@@ -188,9 +188,10 @@ fun Changed(
     confirm: Int = R.string.to_message,
     viewed: Set<String> = emptySet(),
     view: ((DiffFile) -> Unit)? = null,
+    none: Int = R.string.no_changes,
 ) {
     val sorted = files.sortedBy { it.path in generated }
-    val file = sorted.find { it.path == chosen } ?: sorted.firstOrNull() ?: return Centered(stringResource(R.string.no_changes))
+    val file = sorted.find { it.path == chosen } ?: sorted.firstOrNull() ?: return Centered(stringResource(none))
     var open by remember { mutableStateOf(false) }
     var unfolded by remember(file.path) { mutableStateOf(false) }
     Box {

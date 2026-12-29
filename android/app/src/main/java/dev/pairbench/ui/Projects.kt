@@ -1,11 +1,13 @@
 package dev.pairbench.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -26,6 +28,7 @@ buttons:
 fun Projects(state: State) {
     val workers = state.link.workers.values.filter { it.projects.isNotEmpty() }.sortedBy { it.name }
     Column(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp)) {
+        AddProjectButton(state, Modifier.fillMaxWidth())
         Muted(stringResource(R.string.trust_about), style = MaterialTheme.typography.bodyMedium)
         if (workers.isEmpty()) Muted(stringResource(R.string.no_projects))
         for (worker in workers) {
@@ -43,7 +46,7 @@ private fun OneProject(state: State, worker: String, dir: String) {
     var busy by remember { mutableStateOf(false) }
     var version by remember { mutableIntStateOf(0) }
     var example by remember { mutableStateOf(false) }
-    LaunchedEffect(version) {
+    LaunchedEffect(version, state.link.status) {
         attempt { state.api.worker<Project>(worker, "project", dir) }.onSuccess { project = it; error = "" }.onFailure { error = it.message.orEmpty() }
     }
     Card {
@@ -62,6 +65,10 @@ private fun OneProject(state: State, worker: String, dir: String) {
                 }
             }
             if (error.isNotEmpty()) Problem(error)
+            TextButton({
+                state.run { attempt { state.api.worker<JsonElement>(worker, "drop_project", dir) }.onFailure { error = it.message.orEmpty() } }
+            }) { Text(stringResource(R.string.drop_project), color = colors.er) }
+            Muted(stringResource(R.string.folder_stays))
             Rule()
             SourcesForm(state, worker, dir)
             Rule()
@@ -146,13 +153,14 @@ fun Trees(state: State, worker: String) {
     var trees by remember { mutableStateOf<List<Tree>?>(null) }
     var counting by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf("") }
+    var losing by remember { mutableStateOf<Tree?>(null) }
     var error by remember { mutableStateOf("") }
     var rules by remember { mutableStateOf<Rules?>(null) }
     var rulesError by remember { mutableStateOf("") }
     var wanted by remember { mutableStateOf<Rules?>(null) }
 
     LaunchedEffect(wanted) {
-        val change = wanted?.let { mapOf("on" to it.on, "done_days" to it.doneDays, "idle_days" to it.idleDays) }
+        val change = wanted?.let { mapOf("on" to it.on, "done_days" to it.doneDays, "idle_days" to it.idleDays, "compact" to it.compact) }
         attempt { state.api.worker<Rules>(worker, "rules", change) }.onSuccess { rules = it; rulesError = "" }.onFailure { rulesError = it.message.orEmpty() }
     }
     fun save(next: Rules) {
@@ -183,12 +191,21 @@ fun Trees(state: State, worker: String) {
                 if (row == null) Muted(id)
                 else TextButton({ state.go(id) }) { Text(context.titled(row.title).ifEmpty { stringResource(R.string.new_session) }) }
             }
-            tree.kept?.let { Text(whyKept(it).text(context), color = colors.wa, style = MaterialTheme.typography.bodySmall) }
+            tree.kept?.let { kept ->
+                var terminal by remember(tree.path) { mutableStateOf<Boolean?>(null) }
+                val busy = kept == "Something is running in it."
+                if (busy) LaunchedEffect(tree.path) {
+                    terminal = tree.sessions.any { id -> attempt { state.api.worker<List<Live>>(worker, "terminals", id) }.getOrNull().orEmpty().isNotEmpty() }
+                }
+                val why = if (busy && terminal != null) stringResource(if (terminal == true) R.string.open_terminal else R.string.agent_running) else whyKept(kept).text(context)
+                Text(why, color = colors.wa, style = MaterialTheme.typography.bodySmall)
+                if (uncommitted(kept) > 0) Secondary(stringResource(R.string.remove_with_files), enabled = removing.isEmpty(), color = colors.er) { losing = tree }
+            }
             if (tree.kept == null) Secondary(stringResource(if (removing == tree.path) R.string.removing else R.string.remove_now), enabled = removing.isEmpty()) {
                 removing = tree.path
                 error = ""
                 state.run {
-                    attempt { state.api.worker<JsonElement>(worker, "tidy", tree.path) }
+                    attempt { state.api.worker<JsonElement>(worker, "tidy", tidy(tree.path, false)) }
                         .onSuccess { trees = trees?.filter { it.path != tree.path } }
                         .onFailure { error = it.message.orEmpty() }
                     removing = ""
@@ -196,11 +213,37 @@ fun Trees(state: State, worker: String) {
             }
         }
     }
+    losing?.let { tree ->
+        val count = uncommitted(tree.kept.orEmpty())
+        Sheet(stringResource(R.string.remove_with_files), { losing = null }, stringResource(R.string.remove_with_files), onConfirm = {
+            losing = null
+            removing = tree.path
+            error = ""
+            state.run {
+                attempt { state.api.worker<JsonElement>(worker, "tidy", tidy(tree.path, true)) }
+                    .onSuccess { trees = trees?.filter { it.path != tree.path } }
+                    .onFailure { error = it.message.orEmpty() }
+                removing = ""
+            }
+        }) { Text(pluralStringResource(R.plurals.lose_files, count, count)) }
+    }
     rules?.let { now ->
         Muted(stringResource(R.string.tidy_rules))
         Toggle(stringResource(R.string.tidy_on), now.on) { save(now.copy(on = it)) }
         Days(stringResource(R.string.days_after_done), now.doneDays, now.on) { save(now.copy(doneDays = it)) }
         Days(stringResource(R.string.days_idle), now.idleDays, now.on) { save(now.copy(idleDays = it)) }
+        Muted(stringResource(R.string.compact_long))
+        for ((id, name) in listOf("return" to R.string.compact_return, "before" to R.string.compact_before, "never" to R.string.compact_never)) {
+            Row(Modifier.fillMaxWidth().selectable(now.compact == id, role = Role.RadioButton) { save(now.copy(compact = id)) }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(now.compact == id, null)
+                Column(Modifier.padding(start = 8.dp)) {
+                    Text(stringResource(name))
+                    if (id == "return") Muted(stringResource(R.string.compact_return_about))
+                    if (id == "before") Muted(stringResource(R.string.compact_before_about))
+                }
+            }
+        }
+        Muted(stringResource(R.string.compact_about))
     }
     if (rulesError.isNotEmpty()) Problem(rulesError)
 }
@@ -218,3 +261,5 @@ private fun Days(label: String, value: Int, enabled: Boolean, save: (Int) -> Uni
         if (enabled && text != "$value") TextButton({ text.toIntOrNull()?.let(save) }) { Text("OK") }
     }
 }
+
+private fun uncommitted(kept: String) = Regex("""(\d+) files are not committed""").find(kept)?.groupValues?.get(1)?.toInt() ?: 0

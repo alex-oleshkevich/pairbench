@@ -179,6 +179,7 @@ fun picture(alt: String) = if (alt.isEmpty()) Words(R.string.picture_not_shown) 
 
 // ponytail: a regex, which also changes picture syntax quoted in code; the parser of Markdown if that matters.
 fun unpictured(text: String, picture: (String) -> String) = text
+    .replace(Regex("""<!--[\s\S]*?(-->|$)"""), "")
     .replace(Regex("""!\[([^\]]*)](\([^)]*\)|\[[^\]]*])""")) { "*(${picture(it.groupValues[1])})*" }
     .replace(Regex("""<img\b[^>]*>""", RegexOption.IGNORE_CASE), "*(${picture("")})*")
 
@@ -205,6 +206,13 @@ fun attachments(prompt: Queued): List<Pair<String, Boolean>> =
 
 private val CARRIED = Regex("""^[^\n]*?: (/[^\n]*/files/[0-9a-z]{8}-[^/\n]+)$""")
 
+/** The tokens a next message would pay in full, if the person should be offered to compact them. */
+fun cold(meta: Meta, agent: String, worker: Worker?, now: Long): Long? {
+    val offered = worker?.compact == "return" && worker.agents.any { it.id == agent && it.cools }
+    val rests = !meta.inTurn && meta.queue.isEmpty() && meta.switch == null && now - meta.updated > 70 * 60
+    return meta.usage.context.takeIf { offered && rests && it >= 200_000 }
+}
+
 /** The files that open the context of a message, one paragraph each, and what follows them. */
 fun carried(context: String?): Pair<List<String>, String> {
     val parts = context.orEmpty().split("\n\n")
@@ -227,6 +235,64 @@ fun folded(text: String): String {
 
 fun question(item: Item): String? = (((item.input as? JsonObject)?.get("questions") as? JsonArray)?.firstOrNull() as? JsonObject)
     ?.let { (it["question"] as? JsonPrimitive)?.contentOrNull }
+
+fun projectName(dir: String, worker: String, workers: Collection<Worker>): String {
+    val name = folder(dir)
+    val twin = workers.any { w -> w.name != worker && w.projects.any { folder(it) == name } }
+    return if (twin) "$name · $worker" else name
+}
+
+private fun folder(path: String) = path.trimEnd('/').substringAfterLast('/').ifEmpty { path }
+
+fun stopped(item: Item) = item.status == "stopped" ||
+    item.status == "failed" && Regex("interrupted by user|\\[Request interrupted|The user doesn't want to proceed with this tool use", RegexOption.IGNORE_CASE).containsMatchIn(item.output.orEmpty())
+
+private val SAID_NO = Regex("""the user declined this and said: ([\s\S]*)""", RegexOption.IGNORE_CASE)
+
+/** What the person answered when they declined a call. */
+fun reply(item: Item): String? =
+    if (item.status != "declined") null else SAID_NO.find(item.output.orEmpty())?.groupValues?.get(1)?.trim()?.ifEmpty { null }
+
+/** The output is only what the agent's CLI says about a call that the person did not let run. */
+fun refusal(output: String) = Regex("""^(error: )?the user (declined this|doesn't want to proceed)""", RegexOption.IGNORE_CASE).containsMatchIn(output)
+
+// Pairbench writes these in the name of the person, see turns.rs and watch.rs. The line, and whether there is more.
+fun written(text: String): Pair<String, Boolean>? {
+    if (text.startsWith("Implement this plan:\n\n")) return "Implement the plan." to true
+    val line = Regex("""^(Continue\.|Continue where you left off\.|Implement the plan\.|Quick review of the changes)$|^Pull request #\d+ needs work\.""").find(text)?.value
+    return line?.let { it to (it != text) }
+}
+
+data class Finding(val place: String, val level: String, val title: String, val fix: String)
+data class Reviewed(val before: String, val list: List<Finding>, val after: String, val complete: Boolean)
+
+// The same rules as findings() in crates/core/src/assist.rs.
+private fun findings(block: String, complete: Boolean): List<Finding>? {
+    val lines = block.split('\n').filter { it.isNotBlank() }
+    val list = mutableListOf<Finding>()
+    for ((n, line) in lines.withIndex()) {
+        val found = runCatching {
+            val about = JSON.parseToJsonElement(line).jsonObject
+            fun said(name: String) = (about.getValue(name) as JsonPrimitive).also { require(it.isString) }.content
+            Finding(said("place"), said("level"), said("title"), if ("fix" in about) said("fix") else "")
+        }.getOrNull()
+        if (found != null) list += found else if (complete || n + 1 < lines.size) return null
+    }
+    return list.ifEmpty { null }
+}
+
+fun reviewed(text: String): Reviewed? {
+    val open = Regex("^```findings[ \t]*$", RegexOption.MULTILINE).find(text) ?: return null
+    val rest = text.substring(open.range.last + 1)
+    val close = Regex("^```[ \t]*$", RegexOption.MULTILINE).find(rest)
+    val list = findings(close?.let { rest.substring(0, it.range.first) } ?: rest, close != null) ?: return null
+    return Reviewed(text.substring(0, open.range.first), list, close?.let { rest.substring(it.range.last + 1) }.orEmpty(), close != null)
+}
+
+fun planFile(path: String) = Regex("""(^|/)\.claude/plans/""").containsMatchIn(path)
+
+fun mentioned(text: String, rows: Map<String, Row>): String =
+    SESSION_MENTION.replace(text) { found -> rows[found.groupValues[1]]?.title?.ifEmpty { null }?.let { "@$it" } ?: found.value }
 
 fun fileName(path: String) = path.substringAfterLast('/').replace(Regex("^[0-9a-z]{8}-"), "")
 

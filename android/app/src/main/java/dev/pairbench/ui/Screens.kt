@@ -172,11 +172,14 @@ fun Remote(state: State, row: Row, device: Boolean, modifier: Modifier = Modifie
             val shown = frame
             when {
                 device && screen == null -> Column(Modifier.fillMaxSize().padding(16.dp)) {
-                    info?.get("obstacle")?.text()?.takeIf { it.isNotEmpty() }?.let { Problem(it) }
+                    info?.get("obstacle")?.text()?.takeIf { it.isNotEmpty() }?.let {
+                        Problem(it)
+                        if ("KVM" in it) Muted(stringResource(R.string.enable_bios))
+                    }
                     for (found in info?.get("devices").list().map { it.jsonObject }) {
                         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("${found["name"].text()}, ${found["version"].text()}", Modifier.weight(1f))
-                            TextButton({ act(obj("start" to found["id"].text())) }) { Text(stringResource(R.string.start)) }
+                            TextButton({ act(obj("start" to found["id"].text())) }, enabled = info?.get("obstacle")?.text().isNullOrEmpty()) { Text(stringResource(R.string.start)) }
                         }
                     }
                     if (info != null && info["devices"].list().isEmpty()) Muted(stringResource(R.string.no_devices))

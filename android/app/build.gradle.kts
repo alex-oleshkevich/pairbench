@@ -38,6 +38,7 @@ android {
                 it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
                 it.systemProperty("roborazzi.output.dir", project.findProperty("shots") ?: "build/shots")
                 it.systemProperty("host.script", project.findProperty("host") ?: "")
+                it.systemProperty("live", project.findProperty("live") ?: "")
                 it.testLogging { events("passed", "skipped", "failed"); showStandardStreams = false }
             }
         }
@@ -52,6 +53,7 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.13.1")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
+    implementation("com.google.firebase:firebase-messaging:26.0.3")
 
     testImplementation(bom)
     testImplementation("junit:junit:4.13.2")
