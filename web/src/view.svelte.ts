@@ -34,7 +34,7 @@ class View {
   /** A place in a file that something asked to show. */
   file = $state.raw<{ path: string; line?: number } | null>(null);
   /** Text that something wants in the message box. */
-  insert = $state.raw<{ session: string; text: string; files?: Attached[] } | null>(null);
+  insert = $state.raw<{ session: string; text: string; files?: Attached[]; fresh?: File[] } | null>(null);
   /** Commands of the project that wait for a terminal. */
   run = $state.raw<{ session: string; command: string } | null>(null);
 

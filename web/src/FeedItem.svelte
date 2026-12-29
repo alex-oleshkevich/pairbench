@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getContext } from "svelte";
-  import { carried } from "./attach";
+  import { carried, names } from "./attach";
   import type { FeedContext } from "./Feed.svelte";
   import FeedItem from "./FeedItem.svelte";
   import Icon from "./Icon.svelte";
@@ -26,11 +26,14 @@
   let open = $state(false);
   const page = $derived(shownPage(item));
 
-  const attached = $derived.by(() => {
-    if (item.kind !== "user") return [];
-    const images = (item.images ?? []).map((path) => path.split("/").pop()!.replace(/^[0-9a-z]{8}-/, ""));
-    const others = [...(item.context ?? "").matchAll(/\/files\/[0-9a-z]{8}-([^/\n]+)$/gm)].map((m) => m[1]!);
-    return [...images, ...others];
+  const attached = $derived(item.kind === "user" ? names(item.images, item.context) : []);
+
+  let whole = $state(false);
+  const short = $derived.by(() => {
+    if (item.kind !== "user") return "";
+    const lines = item.text.split("\n");
+    if (item.text.length < 4000 && lines.length < 40) return item.text;
+    return `${lines.slice(0, 20).join("\n").slice(0, 2000)}…`;
   });
 
   const named = (text: string) => text.replace(/@session:([\w-]+)/g, (all, id) => (link.rows.get(id)?.title ? `@${link.rows.get(id)!.title}` : all));
@@ -45,7 +48,7 @@
 
 {#if item.kind === "user"}
   <div class="item me" data-item={item.id}>
-    <div class="text">{named(item.text)}</div>{#if attached.length}<span class="attached mu sm">{#each attached as name, n (n)}<span><Icon name="clip" size={12} />{name}</span>{/each}</span>{/if}
+    <div class="text">{named(whole ? item.text : short)}</div>{#if short !== item.text}<button class="acc sm" aria-expanded={whole} onclick={() => (whole = !whole)}>{whole ? t("Свернуть") : t("Показать полностью")}</button>{/if}{#if attached.length}<span class="attached mu sm">{#each attached as name, n (n)}<span><Icon name="clip" size={12} />{name}</span>{/each}</span>{/if}
     <span class="again">
       <Menu label={t("Изменить сообщение")} class="ib">
         {#snippet button()}<Icon name="back" />{/snippet}

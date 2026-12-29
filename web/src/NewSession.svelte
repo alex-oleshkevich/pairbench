@@ -16,7 +16,7 @@
   const last = localStorage.getItem("pairbench.dir") ?? "";
 
   let chosenWorker = $state("");
-  let chosenAgent = $state("");
+  let chosenAgent = $state(localStorage.getItem("pairbench.agent") ?? "");
   let picked = $state("");
   let mode = $state<Mode>("smart");
   let worktree = $state(localStorage.getItem("pairbench.worktree") !== "false");
@@ -182,7 +182,7 @@
           {#snippet button()}<span class="el">{agent?.name ?? t("Нет агента")}</span><Icon name="chevd" size={12} />{/snippet}
           {#snippet children(close)}
             {#each worker?.agents ?? [] as a (a.id)}
-              <button type="button" class={["mi", { on: a.id === agent?.id }]} disabled={!a.installed} onclick={() => { chosenAgent = a.id; tuned = {}; close(); }}>
+              <button type="button" class={["mi", { on: a.id === agent?.id }]} disabled={!a.installed} onclick={() => { chosenAgent = a.id; localStorage.setItem("pairbench.agent", a.id); tuned = {}; close(); }}>
                 {a.name}{#if !a.installed}<span class="sm">{t("не установлен")}</span>{/if}
               </button>
             {/each}
@@ -210,14 +210,16 @@
             {/snippet}
           </Menu>
         {/if}
-        <Menu label={t("Режим: {0}", MODES.find(([m]) => m === mode)![1])} title={t("Режим")} class={["acc", mode === "bypass" ? "danger" : ""].join(" ")}>
-          {#snippet button()}<span>{MODES.find(([m]) => m === mode)![1]}</span><Icon name="chevd" size={12} />{/snippet}
-          {#snippet children(close)}
-            {#each MODES as [value, name] (value)}
-              <button type="button" class={["mi", { on: value === mode, bad: value === "bypass" }]} onclick={() => { mode = value; close(); }}>{name}</button>
-            {/each}
-          {/snippet}
-        </Menu>
+        {#if !agent?.own_modes}
+          <Menu label={t("Режим: {0}", MODES.find(([m]) => m === mode)![1])} title={t("Режим")} class={["acc", mode === "bypass" ? "danger" : ""].join(" ")}>
+            {#snippet button()}<span>{MODES.find(([m]) => m === mode)![1]}</span><Icon name="chevd" size={12} />{/snippet}
+            {#snippet children(close)}
+              {#each MODES as [value, name] (value)}
+                <button type="button" class={["mi", { on: value === mode, bad: value === "bypass" }]} onclick={() => { mode = value; close(); }}>{name}</button>
+              {/each}
+            {/snippet}
+          </Menu>
+        {/if}
         <label class="acc" title={noGit ? t("Папка не git-репозиторий") : undefined}><input type="checkbox" disabled={noGit} bind:checked={() => worktree && !noGit, (on) => (worktree = on)} onchange={() => localStorage.setItem("pairbench.worktree", String(worktree))} />{t("Отдельный worktree")}</label>
         <span class="grow"></span>
         <button class="btn" disabled={!ready} onclick={start}>{busy || sent ? t("Создаю") : t("Начать")}</button>

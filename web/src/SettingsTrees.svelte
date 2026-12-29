@@ -3,7 +3,7 @@
   import { askWorker } from "./api";
   import { link } from "./link.svelte";
   import { bytes, many } from "./text.svelte";
-  import { t } from "./words";
+  import { t, said } from "./words";
   import { view } from "./view.svelte";
   import type { Rules, Tree } from "./wire";
 
@@ -29,7 +29,7 @@
 
   function why(kept: string) {
     const dirty = /(\d+) files are not committed/.exec(kept);
-    return KEPT[kept] ?? (dirty ? t("Не закоммичено файлов: {0}", dirty[1]!) : kept);
+    return KEPT[kept] ?? (dirty ? t("Не закоммичено файлов: {0}", dirty[1]!) : said(kept));
   }
 
   async function count() {
@@ -98,8 +98,8 @@
         <div class="grow">
           <code class="path">{tree.path}</code>
           <p class="mu sm">
-            {tree.branch ?? t("без ветки")}, {bytes(tree.size)}
-            {#each tree.sessions as id (id)}
+            {tree.branch ?? t("без ветки")}, {bytes(tree.size)}<!--
+            -->{#each tree.sessions as id (id)}
               {", "}{#if link.rows.has(id)}<button class="go" onclick={() => show(id)}>{link.rows.get(id)!.title || t("Новая сессия")}</button>{:else}{id}{/if}
             {/each}
           </p>

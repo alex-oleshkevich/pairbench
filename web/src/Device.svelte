@@ -4,7 +4,7 @@
   import Menu from "./Menu.svelte";
   import { fit, scale, Screen, typing } from "./screen.svelte";
   import type { DeviceAbout, Room, Row, View } from "./wire";
-  import { t } from "./words";
+  import { said, t } from "./words";
 
   interface Props { row: Row }
   let { row }: Props = $props();
@@ -120,7 +120,7 @@
 {#if screen.lost}<p class="note mu" role="status">{t("Нет связи, подключаюсь")}</p>{/if}
 {#if screen.problem}
   <div class="row note" role="alert">
-    <span class="er grow">{screen.problem}</span>
+    <span class="er grow">{said(screen.problem)}</span>
     <button class="ib" aria-label={t("Скрыть")} title={t("Скрыть")} onclick={() => (screen.problem = null)}><Icon name="x" size={12} /></button>
   </div>
 {/if}
@@ -157,7 +157,7 @@
     <p class="empty over">{t("На воркере нет Android SDK с эмулятором.")}</p>
   {:else if !device}
     <div class="list">
-      {#if about.obstacle}<p class="er" role="alert">{about.obstacle}</p>{/if}
+      {#if about.obstacle}<p class="er" role="alert">{said(about.obstacle)}</p>{/if}
       {#each about.devices as one (one.id)}
         <div class="row one">
           <span class="grow el">{one.name} <span class="mu">{one.version}</span></span>
@@ -170,8 +170,8 @@
   {:else if !ready || !frame}
     <div class="empty over" role="status">
       <p>{PHASES[device.phase]}</p>
-      {#if device.error}<p class="er">{device.error}</p>{/if}
-      {#if about.obstacle && about.obstacle !== device.error}<p class="er">{about.obstacle}</p>{/if}
+      {#if device.error}<p class="er">{said(device.error)}</p>{/if}
+      {#if about.obstacle && about.obstacle !== device.error}<p class="er">{said(about.obstacle)}</p>{/if}
       {#if device.phase === "failed"}<button class="btn2" onclick={() => screen.send({ start: device.id })}>{t("Запустить снова")}</button>{/if}
     </div>
   {/if}

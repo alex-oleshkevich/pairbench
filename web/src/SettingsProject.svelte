@@ -79,6 +79,7 @@ buttons:
 </section>
 
 <style>
+  .grow { min-width: 220px; }
   b { font-weight: 500; }
   code { overflow-wrap: anywhere; }
   dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; }

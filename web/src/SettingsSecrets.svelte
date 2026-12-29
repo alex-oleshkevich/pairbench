@@ -56,7 +56,7 @@
           <div class="grow">
             <p class="name">{name}</p>
             <p class="mu sm">
-              {secret.give ? t("Выдаётся агенту после разрешения") : t("Хост подставляет в запросы к {0}", secret.sites.join(", "))}. {inProjects(secret.projects)}
+              {secret.give ? t("Выдаётся агенту после разрешения") : secret.sites.length ? t("Хост подставляет в запросы к {0}", secret.sites.join(", ")) : t("Только для MCP-серверов")}. {inProjects(secret.projects)}
             </p>
           </div>
           {@render rowActions(name, asked === name, () => (editing = name), (on) => (asked = on ? name : ""), () => remove(name))}

@@ -164,6 +164,7 @@
     {#each sending as command (command.id)}
       <div class="me sending">
         {command.message?.text}
+        {#if command.message?.files?.length}<span class="mu sm">{command.message.files.join(", ")}</span>{/if}
         <span class="mu sm">{command.accepted ? t("Доставлено хосту") : t("Отправляется")}</span>
       </div>
     {/each}

@@ -42,7 +42,6 @@
     event.preventDefault();
     const to = sites.split(",").map((s) => s.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "")).filter(Boolean);
     if (name === null && called in vault.secrets) return void (error = t("Такое имя уже есть."));
-    if (!give && !to.length) return void (error = t("Укажите хотя бы один сайт."));
     if (!give && header && !(header.includes(":") && header.includes("{}"))) return void (error = t("Заголовок пишется как «X-Api-Key: {}»."));
     busy = true;
     error = "";

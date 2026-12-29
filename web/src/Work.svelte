@@ -37,7 +37,7 @@
     {#each tabs as [id, name] (id)}
       <button role="tab" aria-selected={tab === id} onclick={() => view.show(id)}>{name}{#if view.news.has(id)}<i role="img" aria-label={t("Есть новое")} title={t("Есть новое")}></i>{/if}</button>
       {#if id === "side"}
-        <button class="ib close" aria-label={t("Закрыть боковой чат")} title={t("Закрыть")} onclick={() => link.openBeside(null)}><Icon name="x" size={12} /></button>
+        <button class="ib close" aria-label={t("Закрыть боковой чат")} title={t("Закрыть")} {@attach (button) => button.scrollIntoView({ block: "nearest" })} onclick={() => link.openBeside(null)}><Icon name="x" size={12} /></button>
       {/if}
     {/each}
   </div>

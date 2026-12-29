@@ -16,13 +16,14 @@
 
   export async function startSession({ worker, dir }: Place, prompt: Prompt) {
     const agents = link.workers.get(worker)?.agents.filter((a) => a.installed) ?? [];
-    const agent = agents.find((a) => a.id === "claude") ?? agents[0];
+    const agent = [localStorage.getItem("pairbench.agent"), "claude"].map((id) => agents.find((a) => a.id === id)).find(Boolean) ?? agents[0];
     if (!agent) throw new Error(t("На воркере нет установленного агента."));
+    const kept = (name: string) => localStorage.getItem(`pairbench.${name}.${agent.id}`) || null;
     const from = view.screen;
     try {
       const id = await link.create(
         worker,
-        { dir, extra: [], agent: agent.id, mode: "smart", model: null, team: { kind: "single" }, tuning: { effort: null, fast: false }, place: "new_worktree" },
+        { dir, extra: [], agent: agent.id, mode: "smart", model: kept("model"), team: { kind: "single" }, tuning: { effort: kept("effort"), fast: false }, place: "new_worktree" },
         prompt,
       );
       if (view.screen === from) link.open(id);

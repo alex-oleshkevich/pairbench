@@ -79,6 +79,7 @@ export interface Head {
     updated: number;
     seen?: string | null;
     mode: Mode;
+    agent_mode?: string | null;
     model: string | null;
     in_turn: boolean;
     unread: boolean;
@@ -92,6 +93,8 @@ export interface Head {
   plan: PlanEntry[];
   models: Model[];
   agent_commands: Model[];
+  agent_modes: Model[];
+  agent_options: { id: string; name: string; values: Model[]; value: string }[];
   current_model: string | null;
   status_line: string;
   interrupting: boolean;
@@ -131,7 +134,8 @@ export interface Row {
 
 export interface Worker {
   name: string;
-  agents: { id: string; name: string; installed: boolean }[];
+  /** One with modes of its own does not know ours. */
+  agents: { id: string; name: string; installed: boolean; own_modes?: boolean }[];
   projects: string[];
   online: boolean;
   /** Runs of workflows that wait for a person. */
@@ -146,6 +150,8 @@ export type Do =
   | { submit: { prompt: Prompt; when: "now" | "next" | { place: number }; terminal: null } }
   | { answer: { request: string; answer: Answer; remember: "once" | "session" } }
   | { mode: Mode }
+  | { agent_mode: string }
+  | { agent_option: [string, string] }
   | { unread: boolean }
   | { send_now: { at: number; text: string } }
   | { unqueue: { at: number; text: string } }

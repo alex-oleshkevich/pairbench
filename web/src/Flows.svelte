@@ -28,7 +28,7 @@ steps:
   import Icon from "./Icon.svelte";
   import { link } from "./link.svelte";
   import Screen, { type Place } from "./Screen.svelte";
-  import { plain } from "./words";
+  import { plain, said } from "./words";
   import { folderName } from "./text.svelte";
   import type { FlowFile, FlowRun, FlowStep, Query } from "./wire";
 
@@ -370,7 +370,7 @@ steps:
             <div><button class="btn" disabled={!!busy} onclick={() => trust(file)}>{t("Доверять проекту")}</button></div>
           </div>
         {/if}
-        {#if file.error}<p class="er pre" role="alert">{file.error}</p>{/if}
+        {#if file.error}<p class="er pre" role="alert">{said(file.error)}</p>{/if}
         {@render wrong()}
         <textarea aria-label={t("YAML воркфлоу")} spellcheck="false" bind:value={() => text, (v) => drafts.set(draftKey, v)}></textarea>
       </div>

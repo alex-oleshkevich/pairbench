@@ -356,5 +356,6 @@
   "К сессии, которая ждёт вас": "Go to the session that waits for you",
   "Настройки: {0}": "Settings: {0}",
   "Тема: {0}": "Theme: {0}",
-  "Язык: {0}": "Language: {0}"
+  "Язык: {0}": "Language: {0}",
+  "Только для MCP-серверов": "Only for MCP servers"
 }

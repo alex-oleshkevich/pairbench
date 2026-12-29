@@ -73,10 +73,9 @@
       if (!pick) screen.problem = t("В этом месте нет элемента.");
       question = "";
     } else if ("picture" in said) {
-      const a = document.createElement("a");
-      a.href = said.picture.startsWith("data:") ? said.picture : `data:image/png;base64,${said.picture}`;
-      a.download = "snapshot.png";
-      a.click();
+      const data = Uint8Array.from(atob(said.picture.split(",").pop()!), (c) => c.charCodeAt(0));
+      view.insert = { session: row.id, text: "", fresh: [new File([data], "snapshot.png", { type: "image/png" })] };
+      view.part = "agent";
     } else if ("record" in said && "loads" in said.record) record = said.record;
   }
 

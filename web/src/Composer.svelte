@@ -96,6 +96,7 @@
   const model = $derived(models.find((m) => m.id === (copy.head?.current_model ?? meta?.model)));
   const agents = $derived(worker?.agents ?? []);
   const next = $derived(meta?.switch?.agent ?? row.agent);
+  const ownModes = $derived(copy.head?.agent_modes);
   const loading = $derived(files.some((f) => !f.path && !f.error));
   const plan = $derived(waiting(row.id));
   const deferrable = $derived(!!text.trim() && !files.length);
@@ -168,7 +169,8 @@
   $effect(() => {
     const wanted = view.insert;
     if (wanted?.session !== row.id) return;
-    text = text.trim() ? `${text.trimEnd()}\n\n${wanted.text}` : wanted.text;
+    if (wanted.text) text = text.trim() ? `${text.trimEnd()}\n\n${wanted.text}` : wanted.text;
+    if (wanted.fresh) untrack(() => add(wanted.fresh!));
     for (const file of wanted.files ?? []) if (!files.some((f) => f.path === file.path)) files.push(file);
     view.insert = null;
     keep();
@@ -460,16 +462,24 @@
     <button class="ib" aria-label={t("Приложить файл")} title={t("Приложить файл")} onclick={() => picker.click()}><Icon name="clip" /></button>
     <input bind:this={picker} type="file" multiple hidden onchange={(e) => { add([...(e.currentTarget.files ?? [])]); e.currentTarget.value = ""; }} />
     {#if meta}
-      <Menu label={t("Режим")} class="acc" up>
-        {#snippet button()}{MODES[meta.mode][0]} <Icon name="chevd" size={12} />{/snippet}
-        {#snippet children(close)}
-          {#each Object.entries(MODES) as [mode, [label, about]] (mode)}
-            <button class={["mi two", { on: mode === meta.mode }]} onclick={() => { link.to(row.id, { mode: mode as Mode }); close(); }}>
-              <span>{label}</span><span class="mu sm">{about}</span>
-            </button>
-          {/each}
-        {/snippet}
-      </Menu>
+      {#if ownModes?.length || !agents.find((a) => a.id === row.agent)?.own_modes}
+        <Menu label={t("Режим")} class="acc" up>
+          {#snippet button()}{ownModes?.length ? (ownModes.find((m) => m.id === meta.agent_mode)?.name ?? t("Режим")) : MODES[meta.mode][0]} <Icon name="chevd" size={12} />{/snippet}
+          {#snippet children(close)}
+            {#each ownModes ?? [] as mode (mode.id)}
+              <button class={["mi two", { on: mode.id === meta.agent_mode }]} onclick={() => { link.to(row.id, { agent_mode: mode.id }); close(); }}>
+                <span>{mode.name}</span><span class="mu sm">{mode.description}</span>
+              </button>
+            {:else}
+              {#each Object.entries(MODES) as [mode, [label, about]] (mode)}
+                <button class={["mi two", { on: mode === meta.mode }]} onclick={() => { link.to(row.id, { mode: mode as Mode }); close(); }}>
+                  <span>{label}</span><span class="mu sm">{about}</span>
+                </button>
+              {/each}
+            {/each}
+          {/snippet}
+        </Menu>
+      {/if}
       <Menu label={t("Агент и модель")} class="acc" up>
         {#snippet button()}{model?.name ?? ((!meta.switch && meta.model) || name(next))} <Icon name="chevd" size={12} />{/snippet}
         {#snippet children(close)}
@@ -500,6 +510,17 @@
               <input type="checkbox" checked={meta.tuning.fast} onchange={(e) => tune(meta.model, { ...meta.tuning, fast: e.currentTarget.checked })} />
             </label>
           {/if}
+          {#each copy.head?.agent_options ?? [] as option (option.id)}
+            <label class="mi">{option.name} <span class="grow"></span>
+              {#if option.values.map((v) => v.id).join() === "true,false"}
+                <input type="checkbox" checked={option.value === "true"} onchange={(e) => link.to(row.id, { agent_option: [option.id, `${e.currentTarget.checked}`] })} />
+              {:else}
+                <select value={option.value} onchange={(e) => link.to(row.id, { agent_option: [option.id, e.currentTarget.value] })}>
+                  {#each option.values as value (value.id)}<option value={value.id}>{value.name}</option>{/each}
+                </select>
+              {/if}
+            </label>
+          {/each}
         {/snippet}
       </Menu>
     {/if}
@@ -537,6 +558,7 @@
   .tools { flex-wrap: wrap; gap: 2px; margin-left: -5px; }
   .end { display: flex; align-items: center; gap: 2px; margin-left: auto; }
   .queued { padding-bottom: 6px; border-bottom: 1px solid var(--ln); }
+  @media (width < 720px) { .queued { flex-wrap: wrap; justify-content: flex-end; } .queued .grow { flex-basis: 100%; } }
   .resume { justify-self: start; }
   .note { color: var(--ac); }
   .note button { text-decoration: underline; }

@@ -1,5 +1,5 @@
 import { SvelteMap } from "svelte/reactivity";
-import { attached, carried } from "./attach";
+import { attached, carried, names } from "./attach";
 import { Copy } from "./copy.svelte";
 import { freshIn } from "./fresh";
 import { view } from "./view.svelte";
@@ -21,7 +21,7 @@ interface Command {
   worker: string;
   what: What;
   /** A message to an agent, which is shown until it comes back in the conversation. */
-  message?: { session: string; text: string };
+  message?: { session: string; text: string; files?: string[] };
   accepted?: boolean;
   done?: boolean;
 }
@@ -157,7 +157,7 @@ class Link {
   to(session: string, what: Do) {
     const worker = this.rows.get(session)?.worker;
     if (!worker) return;
-    const message = typeof what === "object" && "submit" in what ? { session, text: what.submit.prompt.text } : undefined;
+    const message = typeof what === "object" && "submit" in what ? { session, text: what.submit.prompt.text, files: names(what.submit.prompt.images, what.submit.prompt.context) } : undefined;
     this.#command(worker, { ask: { to: [session, what] } }, message);
   }
 
@@ -358,7 +358,7 @@ class Link {
     const prompt = sent && promptOf(sent.what);
     // Who waits for a new session still has what it was to be told.
     if (prompt && "Err" in answer && (sent!.message || !waited)) this.#giveBack(sent!.message?.session ?? null, prompt);
-    else if (prompt && !sent!.message && localStorage.getItem(NEW_DRAFT) === prompt.text) localStorage.removeItem(NEW_DRAFT);
+    else if (prompt && "Ok" in answer && !sent!.message && localStorage.getItem(NEW_DRAFT) === prompt.text) localStorage.removeItem(NEW_DRAFT);
     const keep = (c: Command) => c.id !== id || (c.message && "Ok" in answer);
     this.#keep(this.commands.filter(keep).map((c) => (c.id === id ? { ...c, accepted: true, done: true } : c)));
     // It is in the conversation by then, or will never be.
