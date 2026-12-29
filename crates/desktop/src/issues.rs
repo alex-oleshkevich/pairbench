@@ -494,6 +494,7 @@ impl Issues {
                     let text = c.text.as_deref().unwrap_or_default();
                     v_flex()
                         .gap(px(4.))
+                        .group("code")
                         .child(muted(format!("{author}{}", when(c.time.as_deref())), cx))
                         .child(ui::markdown(
                             SharedString::from(format!("c:{id}:{n}")),
@@ -511,7 +512,7 @@ impl Issues {
                     .child(ui::heading(issue.title.clone()))
                     .child(muted(facts, cx))
                     .child(match text {
-                        Some(text) => div().child(ui::document(
+                        Some(text) => div().group("code").child(ui::document(
                             SharedString::from(format!("issue:{id}")),
                             text,
                         )),

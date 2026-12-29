@@ -224,6 +224,7 @@ impl Render for Secrets {
             .map(|(name, secret)| {
                 let how = match secret.give {
                     true => t("Выдаётся агенту после разрешения").to_owned(),
+                    false if secret.sites.is_empty() => t("Только для MCP-серверов").to_owned(),
                     false => fill(
                         "Хост подставляет в запросы к {0}",
                         &[&secret.sites.join(", ")],

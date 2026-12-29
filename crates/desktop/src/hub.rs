@@ -47,6 +47,8 @@ pub enum Want {
     },
     /// Adds text to the message box of the open session.
     Insert(String),
+    /// Attaches a PNG to the message of the open session.
+    Picture(Vec<u8>),
     Attach,
     SendNow,
     /// Scrolls to a message of a session.
@@ -73,6 +75,12 @@ pub enum Told {
     Problem(SharedString),
 }
 
+enum Offered {
+    Asked,
+    Failed,
+    Here(Vec<ModelInfo>),
+}
+
 /// What the host says, for all parts of the window.
 pub struct Hub {
     pub online: bool,
@@ -88,7 +96,7 @@ pub struct Hub {
     pub api: Api,
     copies: HashMap<String, Copy>,
     /// What the agents of the workers offer, by worker and agent.
-    offered: HashMap<(String, String), Vec<ModelInfo>>,
+    offered: HashMap<(String, String), Offered>,
     sending: BTreeMap<String, (String, Prompt)>,
     asked: HashMap<String, oneshot::Sender<Answer>>,
     unanswered: HashMap<String, (String, Prompt)>,
@@ -243,7 +251,20 @@ impl Hub {
 
     pub fn offered(&self, worker: &str, agent: &str) -> &[ModelInfo] {
         let key = (worker.to_owned(), agent.to_owned());
-        self.offered.get(&key).map_or(&[], Vec::as_slice)
+        match self.offered.get(&key) {
+            Some(Offered::Here(models)) => models,
+            _ => &[],
+        }
+    }
+
+    /// Called as a menu of models opens: asks again after a failure, and tells if it still waits.
+    pub fn reopen_offered(&mut self, worker: &str, agent: &str, cx: &mut Context<Self>) -> bool {
+        let key = (worker.to_owned(), agent.to_owned());
+        if matches!(self.offered.get(&key), Some(Offered::Failed)) {
+            self.offered.remove(&key);
+            self.ask_offered(worker, agent, cx);
+        }
+        matches!(self.offered.get(&key), Some(Offered::Asked))
     }
 
     /// Asked once; a worker that comes back is asked again.
@@ -253,15 +274,19 @@ impl Hub {
         if !online || self.offered.contains_key(&key) {
             return;
         }
-        self.offered.insert(key.clone(), Vec::new());
+        self.offered.insert(key.clone(), Offered::Asked);
         let query = Query::Models(agent.into());
         let work = self.api.worker::<Vec<ModelInfo>>(worker, query);
-        when_done(work, cx, move |this, models, cx| match models {
-            Ok(models) => {
-                this.offered.insert(key, models);
-                cx.emit(Told::List);
-            }
-            Err(error) => log::info!("no models: {error:#}"),
+        when_done(work, cx, move |this, models, cx| {
+            let offered = match models {
+                Ok(models) => Offered::Here(models),
+                Err(error) => {
+                    log::info!("no models: {error:#}");
+                    Offered::Failed
+                }
+            };
+            this.offered.insert(key, offered);
+            cx.emit(Told::List);
         });
     }
 

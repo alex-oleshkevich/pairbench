@@ -36,6 +36,16 @@ impl Api {
         }
     }
 
+    /// The same, at another host or with another key.
+    pub fn at(&self, host: &str, token: &str) -> Self {
+        Self {
+            base: host.trim_end_matches('/').to_owned(),
+            token: token.to_owned(),
+            http: self.http.clone(),
+            runtime: self.runtime.clone(),
+        }
+    }
+
     pub fn base(&self) -> &str {
         &self.base
     }

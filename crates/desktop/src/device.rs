@@ -389,7 +389,10 @@ impl Device {
             let words = t("На воркере нет Android SDK с эмулятором.");
             return stage.child(ui::blank(words, cx).absolute().top_0().left_0());
         }
-        let obstacle = about.obstacle.clone().map(|words| ui::problem(words, cx));
+        let obstacle = about
+            .obstacle
+            .as_deref()
+            .map(|words| ui::problem(ui::said(words), cx));
         match device {
             None => stage.child(self.devices(about, cx)),
             Some(device) => {
@@ -406,7 +409,12 @@ impl Device {
                         .justify_center()
                         .gap(px(8.))
                         .child(muted(device.phase.words(), cx))
-                        .children(device.error.clone().map(|error| ui::problem(error, cx)))
+                        .children(
+                            device
+                                .error
+                                .as_deref()
+                                .map(|error| ui::problem(ui::said(error), cx)),
+                        )
                         .children(obstacle)
                         .when(failed, |this| {
                             this.child(ui::plain("restart", t("Запустить снова")).on_click(
@@ -460,7 +468,12 @@ impl Device {
             .overflow_y_scroll()
             .px(px(12.))
             .py(px(8.))
-            .children(about.obstacle.clone().map(|words| ui::problem(words, cx)))
+            .children(
+                about
+                    .obstacle
+                    .as_deref()
+                    .map(|words| ui::problem(ui::said(words), cx)),
+            )
             .when(rows.is_empty(), |this| {
                 this.child(ui::blank(t("Устройств нет"), cx))
             })

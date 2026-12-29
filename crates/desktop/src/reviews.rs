@@ -690,6 +690,7 @@ impl Reviews {
                 .px(px(10.))
                 .py(px(8.))
                 .gap(px(4.))
+                .group("code")
                 .child(head)
                 .child(ui::markdown(("remark", n), &remark.text)),
         );

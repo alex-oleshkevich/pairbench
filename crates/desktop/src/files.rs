@@ -2120,7 +2120,7 @@ impl AllFiles {
                                     .child(t("Показано начало файла: первые 2 МБ.")),
                             ))
                         })
-                        .child(div().flex_1().min_h_0().child(shown))
+                        .child(div().flex_1().min_h_0().group("code").child(shown))
                         .into_any_element()
                 }
             },

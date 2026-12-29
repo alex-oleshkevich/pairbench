@@ -1,9 +1,11 @@
 use crate::hub::{Hub, Want};
+use crate::new_session::last_choice;
 use crate::theme::palette;
 use crate::ui::{self, folder_name, muted, quiet};
 use crate::words::{fill, t};
 use debil_core::event::{Mode, Prompt};
 use debil_core::server::{Ask, NewSession, Place};
+use debil_core::store::Tuning;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
@@ -75,17 +77,16 @@ pub fn start<V: 'static>(
         .workers
         .get(worker)
         .map(|worker| &worker.agents);
-    let installed = || agents.into_iter().flatten().filter(|agent| agent.installed);
-    let agent = installed()
-        .find(|agent| agent.id == "claude")
-        .or_else(|| installed().next());
-    let agent = agent
-        .ok_or(t("На воркере нет установленного агента."))?
-        .id
-        .clone();
+    let chosen = last_choice(agents.map_or(&[][..], Vec::as_slice));
+    let (agent, model, effort) = chosen.ok_or(t("На воркере нет установленного агента."))?;
     let new = NewSession {
         dir: dir.into(),
         agent,
+        model,
+        tuning: Tuning {
+            effort,
+            fast: false,
+        },
         mode: Mode::Smart,
         place: Place::NewWorktree,
         ..Default::default()

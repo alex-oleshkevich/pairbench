@@ -393,7 +393,13 @@ impl Docs {
                 .disabled(self.starting || !online)
                 .on_click(cx.listener(|this, _, window, cx| this.ask(window, cx))),
             );
-        let body = div().flex_1().min_h_0().w_full().px(px(24.)).py(px(16.));
+        let body = div()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .px(px(24.))
+            .py(px(16.))
+            .group("code");
         let body = if !self.error.is_empty() {
             body.child(
                 v_flex()

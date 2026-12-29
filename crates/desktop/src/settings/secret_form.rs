@@ -206,8 +206,6 @@ impl SecretForm {
             Some(t("Заглавные латинские буквы, цифры и _"))
         } else if !self.fixed && self.vault.secrets.contains_key(&name) {
             Some(t("Такое имя уже есть."))
-        } else if !give && sites.is_empty() {
-            Some(t("Укажите хотя бы один сайт."))
         } else if !give && !header.is_empty() && !(header.contains(':') && header.contains("{}")) {
             Some(t("Заголовок пишется как «X-Api-Key: {}»."))
         } else {

@@ -14,6 +14,7 @@ mod issues;
 mod move_session;
 mod new_session;
 mod notify;
+mod pairing;
 mod palette;
 mod pull;
 mod request;
@@ -168,7 +169,7 @@ pub fn set_setting(name: &str, value: serde_json::Value) -> Result<()> {
     write(&all)
 }
 
-fn kept_theme() -> Option<ThemeMode> {
+pub fn kept_theme() -> Option<ThemeMode> {
     match setting("theme").as_str()? {
         "light" => Some(ThemeMode::Light),
         "dark" => Some(ThemeMode::Dark),
@@ -181,43 +182,96 @@ fn remembered() -> Option<(String, String)> {
     Some((kept["host"].as_str()?.into(), kept["key"].as_str()?.into()))
 }
 
-/// The address and the key, and the runtime requests run on.
-fn enter(args: &[String], runtime: &tokio::runtime::Runtime) -> Result<(String, String)> {
-    let value = |flag: &str| {
-        let at = args.iter().position(|arg| arg == flag)?;
-        args.get(at + 1).cloned()
-    };
-    let host = value("--host").map(|host| match host.contains("://") {
+pub fn address(host: &str) -> String {
+    match host.contains("://") {
         true => host.replacen("ws", "http", usize::from(host.starts_with("ws"))),
         false => format!("http://{host}"),
-    });
-    if let Some(code) = value("--code") {
-        let host = host.unwrap_or_else(|| HOST.into());
-        let name = std::fs::read_to_string("/etc/hostname").unwrap_or_default();
-        let name = Some(name.trim())
-            .filter(|name| !name.is_empty())
-            .unwrap_or(t("Десктоп"))
-            .to_owned();
-        let key = runtime.block_on(Api::new(&host, "", runtime).pair(&code, &name))?;
-        keep(&host, &key)?;
-        return Ok((host, key));
     }
-    if let Some(path) = value("--token-file") {
-        return Ok((
+}
+
+pub fn device_name() -> String {
+    let name = std::fs::read_to_string("/etc/hostname").unwrap_or_default();
+    Some(name.trim())
+        .filter(|name| !name.is_empty())
+        .unwrap_or(t("Десктоп"))
+        .to_owned()
+}
+
+fn value(args: &[String], flag: &str) -> Option<String> {
+    let at = args.iter().position(|arg| arg == flag)?;
+    args.get(at + 1).cloned()
+}
+
+/// The address and the key, or nothing if this computer has to be paired first.
+fn enter(args: &[String], runtime: &tokio::runtime::Runtime) -> Result<Option<(String, String)>> {
+    let host = value(args, "--host").map(|host| address(&host));
+    if let Some(code) = value(args, "--code") {
+        let host = host.unwrap_or_else(|| HOST.into());
+        let key = runtime.block_on(Api::new(&host, "", runtime).pair(&code, &device_name()))?;
+        keep(&host, &key)?;
+        return Ok(Some((host, key)));
+    }
+    if let Some(path) = value(args, "--token-file") {
+        return Ok(Some((
             host.unwrap_or_else(|| HOST.into()),
             std::fs::read_to_string(path)?.trim().into(),
-        ));
+        )));
     }
     if let Some((known, key)) = remembered()
         && host.as_ref().is_none_or(|host| *host == known)
     {
-        return Ok((known, key));
+        return Ok(Some((known, key)));
     }
     let path = debil_core::config::home().join(".local/share/pairbench/host/token");
-    let key = std::fs::read_to_string(&path).with_context(|| {
-        format!("No key for the host. Run with --host <address> --code <code>, or start `pairbench up` here ({})", path.display())
-    })?;
-    Ok((host.unwrap_or_else(|| HOST.into()), key.trim().into()))
+    let key = std::fs::read_to_string(&path).ok();
+    Ok(key.map(|key| (host.unwrap_or_else(|| HOST.into()), key.trim().into())))
+}
+
+pub fn window_options(start: Size<Pixels>, least: Size<Pixels>, cx: &App) -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, start, cx))),
+        window_min_size: Some(least),
+        app_id: Some("pairbench".into()),
+        ..WindowOptions::default()
+    }
+}
+
+/// Closes this window once the other one is there, so that the app does not end in between.
+pub fn close_after<T: 'static>(opened: Task<Result<T>>, window: &Window, cx: &mut App) {
+    let own = window.window_handle();
+    cx.spawn(async move |cx| {
+        if opened.await.is_ok() {
+            let _ = own.update(cx, |_, window, _| window.remove_window());
+        }
+    })
+    .detach();
+}
+
+pub fn open_bench(
+    api: Api,
+    key: String,
+    measuring: bool,
+    cx: &mut App,
+) -> Task<Result<(AnyWindowHandle, Entity<Bench>)>> {
+    let hub = cx.new(|cx| Hub::new(api, key, cx));
+    let options = window_options(size(px(1280.), px(800.)), size(px(720.), px(480.)), cx);
+    gpui_kit::open_window(options, cx, move |window, cx| {
+        window.set_window_title("Pairbench");
+        theme::apply(kept_theme(), window, cx);
+        window
+            .observe_window_appearance(|window, cx| {
+                if kept_theme().is_none() {
+                    theme::apply(None, window, cx);
+                }
+            })
+            .detach();
+        notify::start(&hub, window, cx);
+        let bench = cx.new(|cx| Bench::new(hub.clone(), window, cx));
+        if measuring {
+            measure(bench.clone(), hub, window, cx);
+        }
+        bench
+    })
 }
 
 fn main() -> Result<()> {
@@ -232,9 +286,20 @@ fn main() -> Result<()> {
         .worker_threads(2)
         .enable_all()
         .build()?;
-    let (host, key) = match measuring {
-        true => ("http://127.0.0.1:9".into(), String::new()),
-        false => enter(&args, &runtime)?,
+    let entered = match measuring {
+        true => Ok(Some(("http://127.0.0.1:9".into(), String::new()))),
+        false => enter(&args, &runtime),
+    };
+    let known = || {
+        let host = value(&args, "--host").map(|host| address(&host));
+        host.or_else(|| remembered().map(|(host, _)| host))
+            .unwrap_or_else(|| HOST.into())
+    };
+    // The error of a pairing window that opens instead of the app.
+    let (host, key, unpaired) = match entered {
+        Ok(Some((host, key))) => (host, key, None),
+        Ok(None) => (known(), String::new(), Some(String::new())),
+        Err(error) => (known(), String::new(), Some(error.to_string())),
     };
     let api = Api::new(&host, &key, &runtime);
     gpui_kit::application()
@@ -244,41 +309,16 @@ fn main() -> Result<()> {
             gpui_kit::component::set_locale(if words::is_english() { "en" } else { "ru" });
             theme::load_fonts(cx);
             bench::keys(cx);
-            let hub = cx.new(|cx| Hub::new(api, key, cx));
-            let options = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                    None,
-                    size(px(1280.), px(800.)),
-                    cx,
-                ))),
-                window_min_size: Some(size(px(720.), px(480.))),
-                app_id: Some("pairbench".into()),
-                ..WindowOptions::default()
-            };
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
                     cx.quit();
                 }
             })
             .detach();
-            gpui_kit::open_window(options, cx, move |window, cx| {
-                window.set_window_title("Pairbench");
-                theme::apply(kept_theme(), window, cx);
-                window
-                    .observe_window_appearance(|window, cx| {
-                        if kept_theme().is_none() {
-                            theme::apply(None, window, cx);
-                        }
-                    })
-                    .detach();
-                notify::start(&hub, window, cx);
-                let bench = cx.new(|cx| Bench::new(hub.clone(), window, cx));
-                if measuring {
-                    measure(bench.clone(), hub, window, cx);
-                }
-                bench
-            })
-            .detach_and_log_err(cx);
+            match unpaired {
+                Some(error) => pairing::open(api, host, error, cx).detach_and_log_err(cx),
+                None => open_bench(api, key, measuring, cx).detach_and_log_err(cx),
+            }
             cx.activate(true);
         });
     drop(runtime);

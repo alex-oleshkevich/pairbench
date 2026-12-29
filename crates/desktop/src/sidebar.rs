@@ -2,7 +2,7 @@ use crate::hub::Hub;
 use crate::session_menu;
 use crate::theme::palette;
 use crate::ui::{self, ago, folder_name, icon, muted, session_name};
-use crate::words::t;
+use crate::words::{fill, t};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _};
 use gpui_kit::component::{h_flex, v_flex};
@@ -236,6 +236,11 @@ impl Render for Sidebar {
             |this| this.open_done = !this.open_done,
             cx,
         );
+        let state = self.hub.read(cx);
+        let empty = match state.online {
+            true => t("Сессий пока нет.").to_owned(),
+            false => fill("Нет связи с хостом {0}, подключаюсь", &[&state.api.base()]),
+        };
         v_flex()
             .size_full()
             .bg(palette(cx).bg)
@@ -259,7 +264,7 @@ impl Render for Sidebar {
                     .px(px(6.))
                     .overflow_y_scroll()
                     .when(all.is_empty(), |this| {
-                        this.child(muted(t("Сессий пока нет."), cx).p(px(8.)))
+                        this.child(muted(empty, cx).p(px(8.)))
                     })
                     .children(groups),
             )

@@ -1,7 +1,7 @@
 use crate::hub::{Hub, Told, Want};
 use crate::theme::palette;
 use crate::ui::{self, icon, many, markdown, muted, quiet, visible};
-use crate::words::{fill, t};
+use crate::words::{fill, form, t};
 use debil_core::event::{Body, Item, Level, Tool, ToolKind, ToolStatus};
 use debil_core::server::Own;
 use gpui_kit::assets::IconName;
@@ -72,10 +72,22 @@ fn open_page(id: &str, html: &str, cx: &App) -> anyhow::Result<()> {
     Ok(())
 }
 
+const QUESTION: &str = "AskUserQuestion";
+
+/// Claude tells the answers only in the text of the result, as `"question"="answer"`.
+fn asked(output: &str) -> Vec<(&str, &str)> {
+    let parts: Vec<&str> = output.split('"').collect();
+    let pairs = parts.windows(3).filter(|three| three[1] == "=");
+    pairs.map(|three| (three[0], three[2])).collect()
+}
+
 fn is_card(item: &Item, under: &HashMap<String, Vec<usize>>) -> bool {
     match &item.body {
         Body::Tool(tool) => {
-            tool.tool == ToolKind::Agent || under.contains_key(&item.id) || page(tool).is_some()
+            tool.tool == ToolKind::Agent
+                || tool.name == QUESTION
+                || under.contains_key(&item.id)
+                || page(tool).is_some()
         }
         _ => false,
     }
@@ -117,19 +129,29 @@ fn summary(tools: &[&Tool]) -> String {
     let files: HashSet<&str> = of(ToolKind::Edit).map(|tool| tool.title.as_str()).collect();
     let commands = of(ToolKind::Execute).count();
     let rest = tools.len() - commands - of(ToolKind::Edit).count();
+    let edited = many(files.len(), "файл", "файла", "файлов");
+    let ran = many(commands, "команда", "команды", "команд");
     let parts = [
         (
             files.len(),
-            fill(
-                "изменено {0}",
-                &[&many(files.len(), "файл", "файла", "файлов")],
+            form(
+                files.len(),
+                [
+                    fill("изменён {0}", &[&edited]),
+                    fill("изменены {0}", &[&edited]),
+                    fill("изменено {0}", &[&edited]),
+                ],
             ),
         ),
         (
             commands,
-            fill(
-                "выполнено {0}",
-                &[&many(commands, "команда", "команды", "команд")],
+            form(
+                commands,
+                [
+                    fill("выполнена {0}", &[&ran]),
+                    fill("выполнены {0}", &[&ran]),
+                    fill("выполнено {0}", &[&ran]),
+                ],
             ),
         ),
         (
@@ -312,6 +334,10 @@ impl Feed {
         if !self.open.remove(id) {
             self.open.insert(id.into());
         }
+        self.remeasure(id, cx);
+    }
+
+    fn remeasure(&mut self, id: &str, cx: &mut Context<Self>) {
         let items = self.hub.read(cx).items(&self.session);
         let at = items.iter().position(|(item, _)| item.id == id);
         let parent = at.and_then(|at| items[at].0.parent.clone());
@@ -406,6 +432,28 @@ impl Feed {
             })
     }
 
+    fn answered(tool: &Tool, cx: &App) -> Div {
+        if tool.status == ToolStatus::Running {
+            return div();
+        }
+        let asked = asked(&tool.output);
+        if asked.is_empty() {
+            return muted(t("Вопрос остался без ответа"), cx);
+        }
+        v_flex()
+            .w_full()
+            .children(asked.into_iter().map(|(question, answer)| {
+                v_flex()
+                    .py(px(2.))
+                    .child(muted(question.to_owned(), cx))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(answer.to_owned()),
+                    )
+            }))
+    }
+
     fn tool(&self, item: &Item, tool: &Tool, cx: &Context<Self>) -> Div {
         let line = h_flex()
             .w_full()
@@ -422,7 +470,10 @@ impl Feed {
             )
             .children(Self::status(tool.status, cx));
         let inside = || {
-            v_flex()
+            let body = v_flex()
+                .id(SharedString::from(format!("body-{}", item.id)))
+                .max_h(px(320.))
+                .overflow_y_scroll()
                 .when(!tool.diff.is_empty(), |this| {
                     this.child(Self::code(&tool.diff, cx))
                 })
@@ -431,7 +482,8 @@ impl Feed {
                 })
                 .when(tool.diff.is_empty() && tool.output.is_empty(), |this| {
                     this.child(muted(t("Вывода нет."), cx).p(px(10.)))
-                })
+                });
+            div().child(body)
         };
         self.fold(&item.id, line, inside, cx)
     }
@@ -509,6 +561,33 @@ impl Feed {
         let (hub, session, id) = (self.hub.clone(), self.session.clone(), item.id.clone());
         let own = text.to_owned();
         let group = SharedString::from(format!("me-{id}"));
+        let long = text.chars().count() > 4000 || text.lines().count() > 40;
+        let key = format!("whole-{id}");
+        let whole = self.open.contains(&key);
+        let shown = match long && !whole {
+            true => {
+                let start: Vec<&str> = text.lines().take(20).collect();
+                let start: String = start.join("\n").chars().take(2000).collect();
+                format!("{start}…")
+            }
+            false => text.to_owned(),
+        };
+        let fold = long.then(|| {
+            let label = match whole {
+                true => t("Свернуть"),
+                false => t("Показать полностью"),
+            };
+            let (key, item) = (key.clone(), id.clone());
+            quiet(SharedString::from(key.clone()), cx)
+                .label(label)
+                .self_start()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if !this.open.remove(&key) {
+                        this.open.insert(key.clone());
+                    }
+                    this.remeasure(&item, cx);
+                }))
+        });
         h_flex()
             .w_full()
             .justify_end()
@@ -571,7 +650,8 @@ impl Feed {
                     .py(px(7.))
                     .rounded(px(7.))
                     .bg(p.bg)
-                    .child(SharedString::from(text.to_owned()))
+                    .child(SharedString::from(shown))
+                    .children(fold)
                     .when(files > 0, |this| {
                         this.child(muted(many(files, "вложение", "вложения", "вложений"), cx))
                     }),
@@ -603,6 +683,8 @@ impl Feed {
             Body::Tool(tool) => {
                 if let Some((title, html)) = page(tool) {
                     Self::shown_page(item, title, html, cx).into_any_element()
+                } else if tool.name == QUESTION {
+                    Self::answered(tool, cx).into_any_element()
                 } else if is_card(item, &self.under) {
                     self.subagent(item, tool, items, cx).into_any_element()
                 } else {
@@ -722,9 +804,16 @@ impl Feed {
         };
         div()
             .w_full()
-            .px(px(16.))
-            .py(px(5.))
-            .children(inside)
+            .group("code")
+            .child(
+                div()
+                    .w_full()
+                    .max_w(px(860.))
+                    .mx_auto()
+                    .px(px(16.))
+                    .py(px(5.))
+                    .children(inside),
+            )
             .into_any_element()
     }
 }
@@ -834,7 +923,7 @@ mod tests {
                 tool: ToolKind::Execute,
                 ..Tool::default()
             }]),
-            "Выполнено 1 команда"
+            "Выполнена 1 команда"
         );
     }
 }

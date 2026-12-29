@@ -733,7 +733,7 @@ impl Browser {
                 }
             }
             View::Element(value) => self.found(value.clone(), window, cx),
-            View::Picture(data) => self.save(data.clone(), cx),
+            View::Picture(data) => self.attach(data.clone(), cx),
             View::Record(value) => {
                 if let Ok(record) = serde_json::from_value::<Record>(value.clone()) {
                     let count = record.lines.len() + record.loads.len();
@@ -861,15 +861,13 @@ impl Browser {
         self.hand(text, cx);
     }
 
-    fn save(&mut self, data: String, cx: &mut Context<Self>) {
-        let work = cx.background_spawn(async move {
-            let data = data.rsplit(',').next().unwrap_or_default();
-            debil_core::browser::save_download(&STANDARD.decode(data)?, "snapshot.png")
-        });
-        when_done(work, cx, |this, saved, cx| match saved {
-            Ok(path) => cx.reveal_path(&path),
-            Err(error) => this.problem(format!("{error:#}"), cx),
-        });
+    fn attach(&mut self, data: String, cx: &mut Context<Self>) {
+        match STANDARD.decode(data.rsplit(',').next().unwrap_or_default()) {
+            Ok(bytes) => self
+                .hub
+                .update(cx, |hub, cx| hub.want(Want::Picture(bytes), cx)),
+            Err(error) => self.problem(error.to_string(), cx),
+        }
     }
 
     fn go(&mut self, window: &mut Window, cx: &mut Context<Self>) {

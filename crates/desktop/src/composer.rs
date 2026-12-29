@@ -497,6 +497,7 @@ impl Composer {
             let head = hub.head(&self.session);
             let agents = head.into_iter().flat_map(|head| &head.agent_commands);
             let agents = agents.map(|c| (c.id.as_str(), c.description.as_str()));
+            let agents = agents.filter(|(id, _)| *id != goal.0);
             let all = std::iter::once(goal).chain(agents);
             let found = all.filter(|(id, _)| id.to_lowercase().contains(&wanted));
             let mut found: Vec<_> = found.collect();
@@ -696,15 +697,20 @@ impl Composer {
         self.hints.clear();
         self.write(String::new(), window, cx);
         let (hub, session) = (self.hub.clone(), self.session.clone());
-        let when = if now { When::Now } else { When::Next };
         cx.spawn(async move |_, cx| {
             let (prompt, missing) = prompt.await;
             hub.update(cx, |hub, cx| {
                 for problem in missing {
                     hub.problem(problem, cx);
                 }
+                let mut when = if now { When::Now } else { When::Next };
                 if let Some(queued) = editing {
-                    hub.tell(&session, Do::Unqueue(queued), cx);
+                    if now {
+                        hub.tell(&session, Do::Unqueue(queued), cx);
+                    } else {
+                        when = When::Place(queued.at);
+                        hub.tell(&session, Do::Edit(Some(queued)), cx);
+                    }
                 }
                 hub.submit(&session, prompt, when, cx);
             });
@@ -837,6 +843,10 @@ impl Composer {
         cx.notify();
     }
 
+    pub fn add_picture(&mut self, bytes: Vec<u8>, cx: &mut Context<Self>) {
+        self.add("snapshot.png".into(), Source::Bytes(bytes), cx);
+    }
+
     fn add_paths(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
         for path in paths {
             self.add(ui::folder_name(path), Source::File(path.clone()), cx);
@@ -910,6 +920,7 @@ impl Composer {
                     text: prompt.text.clone(),
                 };
                 let (now, edit, drop) = (queued.clone(), queued.clone(), queued);
+                let kept = prompt.clone();
                 h_flex()
                     .w_full()
                     .gap(px(4.))
@@ -930,7 +941,12 @@ impl Composer {
                         icon(("edit", at), IconName::Pencil, t("Изменить"), cx).on_click(
                             cx.listener(move |this, _, window, cx| {
                                 this.editing(Some(edit.clone()), cx);
-                                this.write(edit.text.clone(), window, cx);
+                                this.files.extend(carried(&kept));
+                                let text = match &kept.goal {
+                                    Some(goal) => format!("/goal {goal}"),
+                                    None => kept.text.clone(),
+                                };
+                                this.write(text, window, cx);
                                 this.tell(Do::Edit(Some(edit.clone())), cx);
                                 this.input.focus_handle(cx).focus(window, cx);
                             }),
@@ -1072,13 +1088,26 @@ impl Composer {
         )
     }
 
-    fn mode_button(&self, mode: Mode, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// An agent with modes of its own gets those, once it has told them.
+    fn mode_button(&self, mode: Mode, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let hub = self.hub.read(cx);
+        if let Some(head) = hub.head(&self.session)
+            && !head.agent_modes.is_empty()
+        {
+            let (own, chosen) = (head.agent_modes.clone(), head.meta.agent_mode.clone());
+            return Some(self.agent_mode_button(own, chosen, cx));
+        }
+        let agent = &hub.rows.get(&self.session)?.agent;
+        let agents = &hub.worker_of(&self.session)?.agents;
+        if agents.iter().any(|a| a.id == *agent && a.own_modes) {
+            return None;
+        }
         let label = modes()
             .iter()
             .find(|(own, ..)| *own == mode)
             .map_or("", |m| m.1);
         let (hub, session) = (self.hub.clone(), self.session.clone());
-        quiet("mode", cx)
+        let button = quiet("mode", cx)
             .label(label)
             .accessibility_label(fill("Режим: {0}", &[&label]))
             .text_color(palette(cx).accent)
@@ -1091,7 +1120,40 @@ impl Composer {
                         hub.update(cx, |hub, cx| hub.tell(&session, Do::Mode(own), cx));
                     }))
                 })
+            });
+        Some(button.into_any_element())
+    }
+
+    fn agent_mode_button(
+        &self,
+        modes: Vec<ModelInfo>,
+        chosen: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let own = modes.iter().find(|m| Some(&m.id) == chosen.as_ref());
+        let label = own.map_or_else(|| t("Режим").to_owned(), |m| m.name.clone());
+        let (hub, session) = (self.hub.clone(), self.session.clone());
+        quiet("mode", cx)
+            .accessibility_label(fill("Режим: {0}", &[&label]))
+            .label(label)
+            .text_color(palette(cx).accent)
+            .dropdown_caret(true)
+            .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
+                let menu = menu.max_h(px(420.)).scrollable(true);
+                modes.iter().fold(menu, |menu, mode| {
+                    let (hub, session) = (hub.clone(), session.clone());
+                    let (name, about) = (mode.name.clone(), mode.description.clone());
+                    let item = PopupMenuItem::element(move |_, cx| {
+                        two_lines(name.clone(), about.clone(), cx)
+                    });
+                    let what = Do::AgentMode(mode.id.clone());
+                    let on = Some(&mode.id) == chosen.as_ref();
+                    menu.item(item.checked(on).on_click(move |_, _, cx| {
+                        hub.update(cx, |hub, cx| hub.tell(&session, what.clone(), cx));
+                    }))
+                })
             })
+            .into_any_element()
     }
 
     /// A worker that was restarted tells no models with the session.
@@ -1142,8 +1204,7 @@ impl Composer {
             model: model.cloned(),
             chosen: head.meta.model.clone(),
             tuning: head.meta.tuning.clone(),
-            modes: head.agent_modes.clone(),
-            mode: head.meta.agent_mode.clone(),
+            worker: row.worker.clone(),
             options: head.agent_options.clone(),
         };
         let button = quiet("model", cx)
@@ -1151,7 +1212,13 @@ impl Composer {
             .accessibility_label(format!("{}: {label}", t("Агент и модель")))
             .text_color(palette(cx).accent)
             .dropdown_caret(true)
-            .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| choices.fill(menu));
+            .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, cx| {
+                let loading = choices.models.is_empty()
+                    && choices.hub.update(cx, |hub, cx| {
+                        hub.reopen_offered(&choices.worker, &choices.next, cx)
+                    });
+                choices.fill(menu, loading)
+            });
         Some(button.into_any_element())
     }
 
@@ -1245,8 +1312,7 @@ struct Choices {
     model: Option<ModelInfo>,
     chosen: Option<String>,
     tuning: Tuning,
-    modes: Vec<ModelInfo>,
-    mode: Option<String>,
+    worker: String,
     options: Vec<AgentOption>,
 }
 
@@ -1268,7 +1334,7 @@ impl Choices {
         })
     }
 
-    fn fill(&self, mut menu: PopupMenu) -> PopupMenu {
+    fn fill(&self, mut menu: PopupMenu, loading: bool) -> PopupMenu {
         menu = menu.max_h(px(420.)).scrollable(true);
         for agent in &self.agents {
             let (hub, session) = (self.hub.clone(), self.session.clone());
@@ -1290,6 +1356,10 @@ impl Choices {
                 };
                 hub.update(cx, |hub, cx| hub.tell_own(&session, what, cx));
             }));
+        }
+        if loading {
+            let item = PopupMenuItem::new(t("Загружаю…")).disabled(true);
+            menu = menu.separator().item(item);
         }
         if !self.models.is_empty() {
             menu = menu.separator();
@@ -1328,14 +1398,6 @@ impl Choices {
                 let click = self.tune(self.chosen.clone(), tuning);
                 let item = PopupMenuItem::new(fast.clone()).checked(self.tuning.fast);
                 menu = menu.separator().item(item.on_click(click));
-            }
-        }
-        if !self.modes.is_empty() {
-            menu = menu.separator().label(t("Режим агента"));
-            for mode in &self.modes {
-                let on = self.mode.as_ref() == Some(&mode.id);
-                let item = PopupMenuItem::new(mode.name.clone()).checked(on);
-                menu = menu.item(item.on_click(self.does(Do::AgentMode(mode.id.clone()))));
             }
         }
         for option in &self.options {
@@ -1426,17 +1488,22 @@ impl Render for Composer {
         let chips = (!self.files.is_empty()).then(|| self.chips(cx));
         let hints = open.then(|| self.suggestions(cx));
 
-        let tools = h_flex()
-            .w_full()
+        let choices = h_flex()
+            .flex_1()
+            .min_w_0()
             .flex_wrap()
             .gap(px(2.))
             .child(
                 icon("attach", IconName::Paperclip, t("Приложить файл"), cx)
                     .on_click(cx.listener(|this, _, window, cx| this.choose_files(window, cx))),
             )
-            .children(mode.map(|mode| self.mode_button(mode, cx)))
-            .children(self.model_button(cx))
-            .child(div().flex_1())
+            .children(mode.and_then(|mode| self.mode_button(mode, cx)))
+            .children(self.model_button(cx));
+        let tools = h_flex()
+            .w_full()
+            .items_end()
+            .gap(px(2.))
+            .child(choices)
             .when(in_turn, |this| {
                 this.child(
                     icon("stop", IconName::Square, t("Остановить агента"), cx)

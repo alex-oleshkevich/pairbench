@@ -3,6 +3,7 @@ use crate::words::{fill, is_english, t};
 use chrono::{DateTime, Datelike as _, Local};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
+use gpui_kit::component::clipboard::Clipboard;
 use gpui_kit::component::text::TextView;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Selectable as _, Sizable as _, h_flex, v_flex};
@@ -185,6 +186,21 @@ pub fn document(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Text
             }
         })
         .link_tooltip(|url, window, cx| Tooltip::new(visible(url)).build(window, cx))
+        .code_block_actions(|block, _, cx| {
+            let copy = Clipboard::new("copy")
+                .value(block.code())
+                .tooltip(t("Копировать"))
+                .accessibility_label(t("Копировать"));
+            h_flex()
+                .gap(px(6.))
+                .children(block.lang().map(|lang| muted(lang, cx)))
+                .child(
+                    div()
+                        .invisible()
+                        .group_hover("code", |style| style.visible())
+                        .child(copy),
+                )
+        })
 }
 
 /// The same for a chat, where a new line is meant as one.
@@ -350,6 +366,7 @@ pub fn description(id: String, body: &str, window: &mut Window, cx: &mut App) ->
         .child(
             div()
                 .w_full()
+                .group("code")
                 .when(long && !shown, |this| {
                     this.max_h(px(240.)).overflow_hidden()
                 })

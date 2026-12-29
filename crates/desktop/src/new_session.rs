@@ -15,7 +15,7 @@ use gpui_kit::component::{Disableable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use pairbench::look::Query;
-use pairbench::wire::{What, WorkerInfo};
+use pairbench::wire::{AgentInfo, What, WorkerInfo};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::HashMap;
@@ -39,6 +39,7 @@ struct Draft {
     dir: PathBuf,
     local: bool,
     worker: String,
+    agent: String,
     /// The last choice for each agent.
     models: HashMap<String, String>,
     efforts: HashMap<String, String>,
@@ -59,6 +60,19 @@ impl Draft {
             log::warn!("the draft: {error}");
         }
     }
+}
+
+/// The agent, the model and the effort that were chosen last, for a session made elsewhere.
+pub fn last_choice(agents: &[AgentInfo]) -> Option<(String, Option<String>, Option<String>)> {
+    let draft = Draft::read();
+    let installed = || agents.iter().filter(|agent| agent.installed);
+    let agent = installed()
+        .find(|agent| agent.id == draft.agent)
+        .or_else(|| installed().find(|agent| agent.id == "claude"))
+        .or_else(|| installed().next())?;
+    let model = draft.models.get(&agent.id).cloned();
+    let effort = draft.efforts.get(&agent.id).cloned();
+    Some((agent.id.clone(), model, effort))
 }
 
 #[derive(Deserialize)]
@@ -133,7 +147,7 @@ impl NewSession {
             hub,
             input,
             worker: None,
-            agent: None,
+            agent: Some(draft.agent).filter(|agent| !agent.is_empty()),
             picked: Some(draft.dir).filter(|dir| !dir.as_os_str().is_empty()),
             mode: Mode::Smart,
             worktree: !draft.local,
@@ -465,11 +479,13 @@ impl NewSession {
         let label = model.map_or_else(|| t("Модель").to_owned(), |m| m.name.clone());
         let efforts = model.map(|m| m.efforts.clone()).unwrap_or_default();
         let (this, agent) = (cx.weak_entity(), agent.to_owned());
+        let (hub, worker) = (self.hub.clone(), worker.to_owned());
         quiet("model", cx)
             .accessibility_label(spoken)
             .label(label)
             .dropdown_caret(true)
-            .dropdown_menu(move |menu, _, _| {
+            .dropdown_menu(move |menu, _, cx| {
+                let loading = hub.update(cx, |hub, cx| hub.reopen_offered(&worker, &agent, cx));
                 let names = models.iter().map(|m| (Some(m.id.clone()), m.name.clone()));
                 let names = std::iter::once((None, t("Как у агента").to_owned())).chain(names);
                 let menu = menu.max_h(px(420.)).scrollable(true);
@@ -482,6 +498,9 @@ impl NewSession {
                         })
                     }))
                 });
+                if loading {
+                    menu = menu.item(PopupMenuItem::new(t("Загружаю…")).disabled(true));
+                }
                 if efforts.is_empty() {
                     return menu;
                 }
@@ -541,6 +560,10 @@ impl NewSession {
         let git = self
             .dir(worker)
             .is_none_or(|dir| self.is_git(&worker.name, &dir));
+        let own_modes = agent.as_ref().is_some_and(|(id, _)| {
+            let mut agents = worker.agents.iter();
+            agents.any(|agent| agent.id == *id && agent.own_modes)
+        });
         let (this, agents) = (cx.weak_entity(), worker.agents.clone());
         let chosen = agent.as_ref().map(|(id, _)| id.clone());
         let name = agent.map_or_else(|| t("Нет агента").to_owned(), |(_, name)| name);
@@ -559,7 +582,12 @@ impl NewSession {
                         .checked(chosen.as_ref() == Some(&agent.id))
                         .disabled(!agent.installed);
                     menu.item(item.on_click(move |_, _, cx| {
-                        Self::set(&this, cx, |this, _| this.agent = Some(id.clone()))
+                        Self::set(&this, cx, |this, _| {
+                            this.agent = Some(id.clone());
+                            let mut draft = Draft::read();
+                            draft.agent.clone_from(&id);
+                            draft.write();
+                        })
                     }))
                 })
             });
@@ -587,16 +615,26 @@ impl NewSession {
                     }))
                 })
             });
-        h_flex()
-            .w_full()
+        let start = solid(
+            "start",
+            if self.busy {
+                t("Создаю")
+            } else {
+                t("Начать")
+            },
+        )
+        .disabled(!ready)
+        .on_click(cx.listener(|this, _, _, cx| this.start(cx)));
+        let choices = h_flex()
+            .flex_1()
+            .min_w_0()
             .flex_wrap()
-            .p(px(6.))
             .gap(px(2.))
             .child(self.project_menu(worker, cx))
             .children(place)
             .child(agents)
             .children(model)
-            .child(modes)
+            .children((!own_modes).then_some(modes))
             .child(
                 Checkbox::new("worktree")
                     .label(t("Отдельный worktree"))
@@ -610,20 +648,14 @@ impl NewSession {
                         cx.notify();
                     })),
             )
-            .children((!git).then(|| muted(t("Папка не git-репозиторий"), cx)))
-            .child(div().flex_1())
-            .child(
-                solid(
-                    "start",
-                    if self.busy {
-                        t("Создаю")
-                    } else {
-                        t("Начать")
-                    },
-                )
-                .disabled(!ready)
-                .on_click(cx.listener(|this, _, _, cx| this.start(cx))),
-            )
+            .children((!git).then(|| muted(t("Папка не git-репозиторий"), cx)));
+        h_flex()
+            .w_full()
+            .items_end()
+            .p(px(6.))
+            .gap(px(2.))
+            .child(choices)
+            .child(start)
     }
 
     fn first_worker(&self, cx: &mut Context<Self>) -> Div {

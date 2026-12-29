@@ -160,7 +160,6 @@ impl Work {
             }
             _ => {}
         }
-        // Frames of a screen nobody sees are not worth their way.
         if let Some(browser) = &self.browser {
             browser.update(cx, |browser, cx| browser.set_shown(tab == Tab::Browser, cx));
         }
@@ -168,6 +167,20 @@ impl Work {
             device.update(cx, |device, cx| device.set_shown(tab == Tab::Device, cx));
         }
         cx.notify();
+    }
+
+    /// Frames of a screen nobody sees are not worth their way.
+    pub fn cover(&mut self, cx: &mut Context<Self>) {
+        if let Some(browser) = &self.browser {
+            browser.update(cx, |browser, cx| browser.set_shown(false, cx));
+        }
+        if let Some(device) = &self.device {
+            device.update(cx, |device, cx| device.set_shown(false, cx));
+        }
+    }
+
+    pub fn uncover(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.turn(self.tab, window, cx);
     }
 
     pub fn want(&mut self, want: Want, window: &mut Window, cx: &mut Context<Self>) {

@@ -2,14 +2,15 @@ use crate::composer::{self, Planned};
 use crate::hub::{Hub, Told};
 use crate::settings::secret_form;
 use crate::theme::palette;
-use crate::ui::{self, choice, muted, plain, solid, visible};
+use crate::ui::{self, markdown, muted, plain, solid, visible};
 use crate::usage;
 use crate::words::{fill, t};
 use debil_core::event::{Answer, Body, Question, Request, RequestKind, TurnEnd};
 use debil_core::server::Do;
 use debil_core::session::{Remember, When};
+use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{Disableable as _, h_flex, v_flex};
+use gpui_kit::component::{Disableable as _, Selectable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::Value;
@@ -18,6 +19,7 @@ use std::collections::HashMap;
 /// What the person has put into one request so far.
 #[derive(Default)]
 struct Card {
+    instead: Option<Entity<InputState>>,
     picked: Vec<Vec<String>>,
     own: Vec<Entity<InputState>>,
     busy: bool,
@@ -135,6 +137,12 @@ impl Requests {
                     card.own.push(input);
                 }
             }
+            let asks = !matches!(request.kind, RequestKind::Questions { .. });
+            if asks && request.options.is_empty() && secret(&request.kind).is_none() {
+                card.instead = Some(cx.new(|cx| {
+                    InputState::new(window, cx).placeholder(t("Что сделать вместо этого"))
+                }));
+            }
             self.cards.insert(request.id.clone(), card);
         }
         cx.notify();
@@ -231,27 +239,27 @@ impl Requests {
                 let on = picked.is_some_and(|picked| picked.contains(label));
                 let (own, value) = (request.to_owned(), label.clone());
                 let multiple = question.multiple;
-                choice(
-                    id(&format!("option-{n}-{at}"), request),
-                    label.clone(),
-                    on,
-                    cx,
-                )
-                .outline()
-                .when(!about.is_empty(), |this| this.tooltip(about.clone()))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let card = this.cards.get_mut(&own);
-                    let Some(picked) = card.and_then(|card| card.picked.get_mut(n)) else {
-                        return;
-                    };
-                    let had = picked.iter().position(|old| *old == value);
-                    match had {
-                        Some(at) if multiple => drop(picked.remove(at)),
-                        None if multiple => picked.push(value.clone()),
-                        _ => *picked = vec![value.clone()],
-                    }
-                    cx.notify();
-                }))
+                let option = id(&format!("option-{n}-{at}"), request);
+                let button = match on {
+                    true => solid(option, label.clone()).icon(IconName::Check),
+                    false => plain(option, label.clone()),
+                };
+                button
+                    .selected(on)
+                    .when(!about.is_empty(), |this| this.tooltip(about.clone()))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let card = this.cards.get_mut(&own);
+                        let Some(picked) = card.and_then(|card| card.picked.get_mut(n)) else {
+                            return;
+                        };
+                        let had = picked.iter().position(|old| *old == value);
+                        match had {
+                            Some(at) if multiple => drop(picked.remove(at)),
+                            None if multiple => picked.push(value.clone()),
+                            _ => *picked = vec![value.clone()],
+                        }
+                        cx.notify();
+                    }))
             });
         let options: Vec<_> = options.collect();
         v_flex()
@@ -342,17 +350,20 @@ impl Requests {
                 .child(row().child(send).child(refuse(t("Пропустить"), cx)));
         }
         let text = detail(&request.kind);
+        let plan = matches!(request.kind, RequestKind::Plan { .. });
         let card = card.when(!text.is_empty(), |this| {
-            this.child(
-                div()
-                    .id(id("detail", own))
-                    .w_full()
-                    .max_h(px(240.))
-                    .overflow_y_scroll()
+            let shown = div()
+                .id(id("detail", own))
+                .w_full()
+                .max_h(px(240.))
+                .overflow_y_scroll();
+            this.child(match plan {
+                true => shown.group("code").child(markdown(id("plan", own), &text)),
+                false => shown
                     .font_family("JetBrains Mono")
                     .text_size(px(12.))
                     .child(visible(&text).replace('\t', "    ")),
-            )
+            })
         });
         if !request.options.is_empty() {
             let options: Vec<_> = request
@@ -369,18 +380,31 @@ impl Requests {
                 .collect();
             return card.child(row().children(options));
         }
-        let once = solid(id("allow", own), t("Разрешить"));
+        let allowed = match plan {
+            true => t("Реализовать"),
+            false => t("Разрешить"),
+        };
+        let once = solid(id("allow", own), allowed);
         let once = Self::button(once, own, allow(), Remember::Once, cx);
-        let always = (!matches!(request.kind, RequestKind::Plan { .. })).then(|| {
+        let always = (!plan).then(|| {
             let button = plain(id("always", own), t("Для всей сессии"));
             Self::button(button, own, allow(), Remember::Session, cx)
         });
-        card.child(
-            row()
-                .child(once)
-                .children(always)
-                .child(refuse(t("Отклонить"), cx)),
+        let instead = self.cards.get(own).and_then(|card| card.instead.clone());
+        let request = own.to_owned();
+        let typed = instead.clone();
+        let refused =
+            plain(id("deny", own), t("Отклонить")).on_click(cx.listener(move |this, _, _, cx| {
+                let feedback = typed
+                    .as_ref()
+                    .map(|input| input.read(cx).value().trim().to_owned())
+                    .filter(|text| !text.is_empty());
+                this.answer(&request, Answer::Deny { feedback }, Remember::Once, cx);
+            }));
+        card.children(
+            instead.map(|input| Input::new(&input).aria_label(t("Что сделать вместо этого"))),
         )
+        .child(row().child(once).children(always).child(refused))
     }
 
     /// Sends the last message of the person once more.

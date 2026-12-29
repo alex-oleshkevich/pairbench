@@ -164,9 +164,18 @@ fn more(hub: &Entity<Hub>, row: &Row, cx: &App) -> Vec<Entry> {
     }
     if let Some(head) = state.head(id) {
         let meta = &head.meta;
-        for (mode, name, _) in composer::modes() {
-            let label = fill("Режим: {0}", &[&name]);
-            all.push(tell(hub, id, IconName::Pencil, &label, "", Do::Mode(mode)));
+        for mode in &head.agent_modes {
+            let label = fill("Режим: {0}", &[&mode.name]);
+            let what = Do::AgentMode(mode.id.clone());
+            all.push(tell(hub, id, IconName::Pencil, &label, "", what));
+        }
+        let agents = state.worker_of(id).map_or(&[][..], |w| w.agents.as_slice());
+        let own = agents.iter().any(|a| a.id == row.agent && a.own_modes);
+        if head.agent_modes.is_empty() && !own {
+            for (mode, name, _) in composer::modes() {
+                let label = fill("Режим: {0}", &[&name]);
+                all.push(tell(hub, id, IconName::Pencil, &label, "", Do::Mode(mode)));
+            }
         }
         if meta.queue_paused && !meta.held && !meta.queue.is_empty() {
             let label = t("Продолжить очередь");

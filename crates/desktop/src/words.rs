@@ -59,12 +59,16 @@ pub fn many(count: usize, one: &str, few: &str, more: &str) -> String {
             .unwrap_or((one, more));
         return format!("{count} {}", if count == 1 { single } else { plural });
     }
-    let word = match (count % 10, count % 100) {
+    format!("{count} {}", form(count, [one, few, more]))
+}
+
+/// Which of the three Russian forms goes with `count`.
+pub fn form<T>(count: usize, [one, few, more]: [T; 3]) -> T {
+    match (count % 10, count % 100) {
         (1, hundred) if hundred != 11 => one,
         (2..=4, hundred) if !(12..=14).contains(&hundred) => few,
         _ => more,
-    };
-    format!("{count} {word}")
+    }
 }
 
 #[cfg(test)]

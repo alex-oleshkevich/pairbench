@@ -1,10 +1,12 @@
 use crate::composer::Composer;
 use crate::docs::Docs;
 use crate::feed::Feed;
+use crate::files;
 use crate::flows::Flows;
 use crate::hub::{Hub, Screen, Told, Want};
 use crate::issues::Issues;
 use crate::new_session::NewSession;
+use crate::pairing;
 use crate::request::Requests;
 use crate::reviews::Reviews;
 use crate::settings::Settings;
@@ -98,15 +100,21 @@ pub struct Bench {
     sidebar: Entity<Sidebar>,
     page: Page,
     shown: Option<String>,
+    /// The working area of the session that a screen or the settings cover, so it misses nothing.
+    covered: Option<(String, Entity<Work>)>,
+    /// The pairing window is on its way to replace this one.
+    leaving: bool,
     screen: Option<Screen>,
     settings: Option<&'static str>,
     /// The project the screens are about: a worker and a folder.
     place: Option<(String, PathBuf)>,
     has_sidebar: bool,
     has_work: bool,
+    split: f32,
     focus: FocusHandle,
     _told: Subscription,
     _active: Subscription,
+    _lost: Subscription,
 }
 
 impl Bench {
@@ -118,19 +126,26 @@ impl Bench {
         });
         let focus = cx.focus_handle();
         focus.focus(window, cx);
+        let _lost = cx.on_focus_lost(window, |this, window, cx| this.focus.focus(window, cx));
         Self {
             sidebar: cx.new(|cx| Sidebar::new(hub.clone(), cx)),
             page: Page::New(cx.new(|cx| NewSession::new(hub.clone(), window, cx))),
             shown: None,
+            covered: None,
+            leaving: false,
             screen: None,
             settings: None,
             place: None,
             has_sidebar: true,
             has_work: true,
+            split: files::recall("split")
+                .and_then(|width| width.as_f64())
+                .map_or(440., |width| width as f32),
             focus,
             hub,
             _told,
             _active,
+            _lost,
         }
     }
 
@@ -149,6 +164,10 @@ impl Bench {
             }
             Told::Problem(text) => window.push_notification(Notification::error(text.clone()), cx),
             Told::Want(want) => self.want(want.clone(), window, cx),
+            Told::List if !self.leaving && self.hub.read(cx).refused.is_some() => {
+                self.leaving = true;
+                pairing::replace(self.hub.read(cx).api.clone(), window, cx);
+            }
             Told::List | Told::Head(_) => cx.notify(),
             Told::Items { .. } | Told::Back(_) => {}
         }
@@ -177,6 +196,12 @@ impl Bench {
                 if let Page::Session { talk, .. } = &self.page {
                     let composer = talk.composer.clone();
                     composer.update(cx, |composer, cx| composer.insert(&text, window, cx));
+                }
+            }
+            Want::Picture(bytes) => {
+                if let Page::Session { talk, .. } = &self.page {
+                    let composer = talk.composer.clone();
+                    composer.update(cx, |composer, cx| composer.add_picture(bytes, cx));
                 }
             }
             Want::Attach => {
@@ -233,6 +258,12 @@ impl Bench {
     fn turn(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let hub = self.hub.clone();
         let current = hub.read(cx).current.clone();
+        let covers = self.settings.is_some() || self.screen.is_some() || self.shown != current;
+        if covers && let Page::Session { work, .. } = &self.page {
+            let work = work.clone();
+            work.update(cx, |work, cx| work.cover(cx));
+            self.covered = self.shown.take().map(|id| (id, work));
+        }
         self.page = if let Some(page) = self.settings {
             Page::Settings(cx.new(|cx| Settings::new(page, hub.clone(), window, cx)))
         } else if let Some(screen) = self.screen {
@@ -244,10 +275,20 @@ impl Bench {
                 Page::Screen(Screen::Docs, cx.new(|_| Empty).into()),
             ) {
                 page @ Page::Session { .. } if self.shown == current => page,
-                _ => Page::Session {
-                    talk: Talk::new(id, &hub, window, cx),
-                    work: cx.new(|cx| Work::new(id.clone(), hub.clone(), window, cx)),
-                },
+                _ => {
+                    let kept = self.covered.take().filter(|(own, _)| own == id);
+                    let work = match kept {
+                        Some((_, work)) => {
+                            work.update(cx, |work, cx| work.uncover(window, cx));
+                            work
+                        }
+                        None => cx.new(|cx| Work::new(id.clone(), hub.clone(), window, cx)),
+                    };
+                    Page::Session {
+                        talk: Talk::new(id, &hub, window, cx),
+                        work,
+                    }
+                }
             }
         } else {
             Page::New(cx.new(|cx| NewSession::new(hub.clone(), window, cx)))
@@ -367,7 +408,7 @@ impl Bench {
             .is_some_and(|w| !w.online);
         let words = match (&hub.refused, hub.online, worker) {
             (Some(_), ..) => t("Хост больше не знает это устройство").into(),
-            (_, false, _) => t("Нет связи с хостом, подключаюсь").into(),
+            (_, false, _) => fill("Нет связи с хостом {0}, подключаюсь", &[&hub.api.base()]),
             (_, _, Some(name)) if away => fill("Воркер {0} не на связи", &[&name]),
             (_, _, name) => name.unwrap_or_default(),
         };
@@ -439,8 +480,10 @@ impl Bench {
         cx.notify();
     }
 
-    fn body(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn body(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let p = palette(cx);
+        let room = f32::from(window.viewport_size().width) - 600.;
+        let (width, bench) = (self.split.min(room).max(300.), cx.entity().downgrade());
         let (talk, work) = match &self.page {
             Page::Screen(_, view) => return view.clone().into_any_element(),
             Page::Settings(view) => return view.clone().into_any_element(),
@@ -463,9 +506,16 @@ impl Bench {
                     None => this.child(talk),
                     Some(work) => this.child(
                         h_resizable("split")
+                            .on_resize(move |state, _, cx| {
+                                if let Some(width) = state.read(cx).sizes().first().copied() {
+                                    let width = f32::from(width);
+                                    let _ = bench.update(cx, |this, _| this.split = width);
+                                    files::remember("split", width.into());
+                                }
+                            })
                             .child(
                                 resizable_panel()
-                                    .size(px(440.))
+                                    .size(px(width))
                                     .size_range(px(300.)..px(1200.))
                                     .child(talk),
                             )
@@ -495,7 +545,7 @@ impl Focusable for Bench {
 }
 
 impl Render for Bench {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         v_flex()
             .size_full()
@@ -534,7 +584,13 @@ impl Render for Bench {
             }))
             .on_action(|_: &CloseWindow, _, cx| cx.quit())
             .child(self.header(cx))
-            .child(div().flex_1().min_h_0().w_full().child(self.body(cx)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .child(self.body(window, cx)),
+            )
             .child(self.status(cx))
     }
 }
