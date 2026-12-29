@@ -1,4 +1,6 @@
+use crate::wire::WorkerInfo;
 use anyhow::{Context as _, Result, bail};
+use debil_core::event::TurnEnd;
 use debil_core::store::{SessionMeta, WorktreeInfo, now, read_json, write_json};
 use debil_core::{customize, git, pull, undo};
 use serde::{Deserialize, Serialize};
@@ -10,12 +12,52 @@ use std::sync::Mutex;
 const DAY: u64 = 24 * 60 * 60;
 const LARGE: u64 = 50_000_000;
 
+/// When a long conversation that rests is compacted. Its next message would be paid in full,
+/// because the provider has forgotten the prompt by then.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Compact {
+    /// Clients offer it with the next message.
+    #[default]
+    Return,
+    /// Shortly before the prompt is forgotten, which costs a tenth.
+    Before,
+    Never,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Rules {
     pub on: bool,
     pub done_days: u64,
     pub idle_days: u64,
+    pub compact: Compact,
+}
+
+const LONG: u64 = 200_000;
+/// Claude keeps a prompt for an hour; the compaction has to begin while it still does.
+const FORGETS_SOON: std::ops::Range<u64> = 56 * 60..59 * 60;
+
+/// Its provider has surely forgotten it, whoever kept it warm.
+const FORGOTTEN: u64 = 70 * 60;
+
+/// The tokens a next message would pay in full, if the person should be offered to compact them.
+pub fn cold(meta: &SessionMeta, worker: &WorkerInfo, now: u64) -> Option<u64> {
+    let cools = worker.agents.iter().any(|a| a.cools && a.id == meta.agent);
+    let rests = !meta.in_turn && meta.queue.is_empty() && meta.switch.is_none();
+    let offered = worker.compact == Compact::Return && cools && rests;
+    let long = meta.usage.context >= LONG && now.saturating_sub(meta.updated) > FORGOTTEN;
+    (offered && long).then_some(meta.usage.context)
+}
+
+pub fn cools_soon(meta: &SessionMeta, now: u64) -> bool {
+    let rests = !meta.in_turn && !meta.archived && meta.queue.is_empty() && meta.open.is_empty();
+    rests
+        && meta.usage.context >= LONG
+        && meta.last_end == Some(TurnEnd::Completed)
+        && meta.switch.is_none()
+        && meta.cwd.exists()
+        && FORGETS_SOON.contains(&now.saturating_sub(meta.updated))
 }
 
 impl Default for Rules {
@@ -24,6 +66,7 @@ impl Default for Rules {
             on: true,
             done_days: 7,
             idle_days: 14,
+            compact: Compact::default(),
         }
     }
 }
@@ -325,7 +368,7 @@ impl Tidy {
         }
     }
 
-    pub fn remove(&self, path: &Path, users: &dyn Fn() -> Vec<User>) -> Result<()> {
+    pub fn remove(&self, path: &Path, files: bool, users: &dyn Fn() -> Vec<User>) -> Result<()> {
         let trees = self.trees();
         let tree = trees
             .get(path)
@@ -333,7 +376,13 @@ impl Tidy {
         let all = users();
         let using = Self::users(path, &all);
         let branch = git::branch(path).filter(|own| tree.info.branch.as_ref() == Some(own));
-        if path.exists() {
+        if path.exists() && files {
+            if using.iter().any(|user| user.busy) {
+                bail!("Something is running in it.");
+            }
+            let path = path.display().to_string();
+            command(&tree.info.origin, &["worktree", "remove", "--force", &path])?;
+        } else if path.exists() {
             let names = self.keeps(tree, &using)?;
             // The look at the files took a while, and somebody may have begun to work.
             if Self::users(path, &users()).iter().any(|user| user.busy) {
@@ -383,7 +432,7 @@ impl Tidy {
             if !path.exists() && !using.is_empty() {
                 continue;
             }
-            match self.remove(&path, users) {
+            match self.remove(&path, false, users) {
                 Ok(()) => said.push(format!(
                     "The worktree {} was removed. {why}",
                     path.display()
@@ -441,6 +490,31 @@ pub fn bring_back(info: &WorktreeInfo, trusted: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_long_conversation_that_rests_is_compacted_ahead() {
+        let mut meta = SessionMeta {
+            cwd: std::env::temp_dir(),
+            updated: 1000,
+            last_end: Some(TurnEnd::Completed),
+            ..SessionMeta::default()
+        };
+        meta.usage.context = LONG;
+        let at = 1000 + 57 * 60;
+        assert!(cools_soon(&meta, at));
+        assert!(!cools_soon(&meta, 1000 + 30 * 60));
+        assert!(!cools_soon(&meta, 1000 + 60 * 60));
+        let spoil: [fn(&mut SessionMeta); 3] = [
+            |meta| meta.usage.context = LONG - 1,
+            |meta| meta.in_turn = true,
+            |meta| meta.last_end = Some(TurnEnd::Interrupted),
+        ];
+        for spoil in spoil {
+            let mut meta = meta.clone();
+            spoil(&mut meta);
+            assert!(!cools_soon(&meta, at));
+        }
+    }
 
     struct Place {
         root: tempfile::TempDir,

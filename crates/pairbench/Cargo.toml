@@ -12,8 +12,10 @@ image = { version = "0.25", default-features = false, features = ["jpeg"] }
 qrcodegen = "1"
 sha2 = "0.11"
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls", "json", "stream"] }
+ring = "0.17"
 serde.workspace = true
 serde-saphyr = "1"
+socket2 = { version = "0.6", features = ["all"] }
 serde_json.workspace = true
 log.workspace = true
 env_logger = "0.11"

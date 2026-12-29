@@ -106,6 +106,19 @@ cd android && ./gradlew assembleRelease
 
 APK: `android/app/build/outputs/apk/release/app-release.apk`. Он подписан отладочным ключом этой машины (`~/.android/debug.keystore`): сборку с другой машины поверх не поставить. В приложении вводят адрес хоста и PIN или вставляют ссылку.
 
+### Уведомления
+
+Чтобы хост будил телефон, когда приложение закрыто, нужен свой проект [Firebase](https://console.firebase.google.com) с приложением Android `dev.pairbench` и служебным аккаунтом с ролью Firebase Cloud Messaging Admin. Файл `~/.local/share/pairbench/host/push.json` с правами `600` (при отдельном пользователе `/var/lib/pairbench/host/push.json`):
+
+```json
+{
+  "account": { "…": "ключ служебного аккаунта, как его скачивают" },
+  "app": { "app_id": "1:…:android:…", "api_key": "…", "project_id": "…", "sender_id": "…" }
+}
+```
+
+Значения `app` есть в `google-services.json` проекта. После перезапуска хоста откройте приложение один раз. Без файла в настройках приложения есть «Держать связь в фоне».
+
 ## Разработка
 
 ```sh

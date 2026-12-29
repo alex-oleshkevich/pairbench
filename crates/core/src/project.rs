@@ -40,8 +40,8 @@ pub fn set_up(dir: &Path, tree: &Path) -> Result<()> {
     let Some(prepare) = &project.prepare else {
         return Ok(());
     };
-    let done = Command::new("bash")
-        .args(["-c", prepare])
+    let done = Command::new("nice")
+        .args(["-n", "10", "bash", "-c", prepare])
         .current_dir(tree)
         .env("ROOT_WORKSPACE_PATH", &root)
         .stdin(std::process::Stdio::null())

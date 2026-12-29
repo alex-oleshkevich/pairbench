@@ -60,6 +60,14 @@ pub(crate) fn in_our_group(launch: &Launch) -> tokio::process::Command {
         cmd.env_remove(var);
     }
     cmd.envs(&launch.env);
+    #[cfg(unix)]
+    unsafe {
+        cmd.pre_exec(|| {
+            // What an agent builds must not slow down whoever answers the clients.
+            libc::setpriority(libc::PRIO_PROCESS as _, 0, 10);
+            Ok(())
+        });
+    }
     #[cfg(target_os = "linux")]
     unsafe {
         let parent = libc::getpid();

@@ -66,6 +66,9 @@ pub struct Key {
     /// The one that asks.
     #[serde(default)]
     pub own: bool,
+    /// The address of the app at Firebase.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -83,6 +86,9 @@ pub enum Ask {
     Offer(Kind),
     Keys,
     Revoke(String),
+    /// Where to wake this device. The answer is what its app needs to get such an address, or
+    /// nothing if this host cannot wake anybody.
+    Push(Option<String>),
     Ticket {
         worker: String,
         session: String,
@@ -196,6 +202,7 @@ impl Hub {
                 created: 0,
                 seen: 0,
                 own: false,
+                push: None,
             });
         }
         let mut state = self.state();
@@ -297,6 +304,28 @@ impl Hub {
         Ok(json!(own.port()))
     }
 
+    async fn set_push(&self, own: &str, device: Option<String>) -> Said {
+        let Some(push) = &self.push else {
+            return Ok(Value::Null);
+        };
+        if let Some(device) = device.filter(|device| device.len() <= 4096) {
+            let changed = {
+                let mut state = self.state();
+                let key = state.keys.values_mut().find(|key| key.id == own);
+                key.filter(|key| key.push.as_ref() != Some(&device))
+                    .map(|key| {
+                        key.push = Some(device);
+                        key.clone()
+                    })
+            };
+            if let Some(key) = changed {
+                let saved = self.db.change_key(&key).await;
+                saved.map_err(|error| format!("{error:#}"))?;
+            }
+        }
+        Ok(push.app.clone())
+    }
+
     fn offer(&self, kind: Kind) -> Value {
         let offer = Offer {
             kind,
@@ -358,6 +387,7 @@ impl Hub {
             created: now(),
             seen: now(),
             own: false,
+            push: None,
         };
         let saved = self.db.add_key(hash(&text), key.clone()).await;
         saved.map_err(|error| format!("{error:#}"))?;
@@ -447,7 +477,7 @@ impl Hub {
         dropped.map_err(|error| format!("{error:#}"))?;
         self.forget(|_, session| session.worker == name).await;
         self.state().workers.remove(name);
-        self.tell_all(&ToClient::NoWorker(name.into()));
+        self.tell_all(ToClient::NoWorker(name.into()));
         Ok(Value::Null)
     }
 
@@ -554,10 +584,14 @@ pub(super) async fn host(
         Ask::Keys => {
             let mut keys: Vec<Key> = hub.state().keys.values().cloned().collect();
             keys.sort_by_key(|key| key.created);
-            keys.iter_mut().for_each(|key| key.own = key.id == own.id);
+            for key in &mut keys {
+                key.own = key.id == own.id;
+                key.push = None;
+            }
             Ok(json!(keys))
         }
         Ask::Revoke(id) => hub.revoke(id).await,
+        Ask::Push(device) => hub.set_push(&own.id, device).await,
         Ask::Ticket {
             worker,
             session,

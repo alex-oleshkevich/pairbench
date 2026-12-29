@@ -1,12 +1,13 @@
 use crate::feed::{Place, Step};
 use crate::look::Query;
 use crate::terminal::{Shown, Term};
+use crate::tidy::Compact;
 use crate::tunnel::Pipe;
 use crate::vault::{Catalog, Fetch, Part};
 use debil_core::server::{Ask, News, Own};
 use flate2::{Compression, read::GzDecoder, write::GzEncoder};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::io::{Read as _, Write as _};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -16,6 +17,8 @@ pub const SILENCE: Duration = Duration::from_secs(25);
 
 const PACKED: usize = 64 * 1024;
 const PIECE: usize = 32 * 1024;
+/// What the system may hold back per connection; more would delay everything that comes after it.
+const UNSENT: u32 = 64 * 1024;
 /// Of a message once it is unpacked.
 pub const LARGEST: usize = 256 * 1024 * 1024;
 
@@ -35,6 +38,54 @@ pub fn packed(text: &str) -> Option<Vec<Vec<u8>>> {
         pieces.push(Vec::new());
     }
     Some(pieces)
+}
+
+pub fn prompt(stream: &tokio::net::TcpStream) {
+    let _ = stream.set_nodelay(true);
+    #[cfg(target_os = "linux")]
+    let _ = socket2::SockRef::from(stream).set_tcp_notsent_lowat(UNSENT);
+}
+
+pub enum Frame {
+    Text(String),
+    Piece(Vec<u8>),
+}
+
+/// What waits to be sent. Small messages go in between the pieces of a large one, except those
+/// about the same thing.
+#[derive(Default)]
+pub struct Outbox {
+    quick: VecDeque<String>,
+    slow: VecDeque<(Option<String>, Frame)>,
+}
+
+impl Outbox {
+    pub fn add(&mut self, about: Option<&str>, message: &impl Serialize) {
+        let text = serde_json::to_string(message).expect("plain data");
+        let frames = match packed(&text) {
+            Some(pieces) => pieces.into_iter().map(Frame::Piece).collect(),
+            None if about.is_some_and(|about| self.holds(about)) => vec![Frame::Text(text)],
+            None => return self.quick.push_back(text),
+        };
+        let about = about.map(String::from);
+        let frames = frames.into_iter().map(|frame| (about.clone(), frame));
+        self.slow.extend(frames);
+    }
+
+    pub fn holds(&self, about: &str) -> bool {
+        self.slow
+            .iter()
+            .any(|(own, _)| own.as_deref() == Some(about))
+    }
+
+    pub fn pop(&mut self) -> Option<Frame> {
+        let quick = self.quick.pop_front().map(Frame::Text);
+        quick.or_else(|| Some(self.slow.pop_front()?.1))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.quick.is_empty() && self.slow.is_empty()
+    }
 }
 
 #[derive(Default)]
@@ -75,6 +126,9 @@ pub struct AgentInfo {
     /// It has modes of its own instead of ours.
     #[serde(default)]
     pub own_modes: bool,
+    /// It reads a long conversation at full price once it has rested for an hour.
+    #[serde(default)]
+    pub cools: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -85,6 +139,14 @@ pub struct WorkerInfo {
     /// Runs of workflows that wait for a person.
     #[serde(default)]
     pub waiting: usize,
+    /// Runs of workflows that failed and that nobody has looked at.
+    #[serde(default)]
+    pub failed: usize,
+    /// Projects that an emulator is of use for.
+    #[serde(default)]
+    pub android: Vec<PathBuf>,
+    #[serde(default)]
+    pub compact: Compact,
     #[serde(default)]
     pub online: bool,
 }
@@ -130,6 +192,24 @@ pub enum FromWorker {
         name: String,
     },
     Beat,
+}
+
+impl FromWorker {
+    pub fn about(&self) -> Option<String> {
+        match self {
+            Self::Worker(_) => Some("worker".into()),
+            Self::Step(step) => Some(step.update.session.clone()),
+            // The answer names a new session, which has to be known by then.
+            Self::Gone(session)
+            | Self::Done {
+                answer: Ok(session),
+                ..
+            } => Some(session.clone()),
+            Self::Terminal { viewer, .. } => Some(format!("viewer {viewer}")),
+            Self::Pipe { number, .. } => Some(format!("pipe {number}")),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -195,6 +275,9 @@ pub struct Row {
     pub project: PathBuf,
     pub branch: Option<String>,
     pub state: State,
+    /// Commands that go on after the turn.
+    #[serde(default)]
+    pub commands: usize,
     pub unread: bool,
     pub archived: bool,
     pub updated: u64,
@@ -227,6 +310,8 @@ pub enum ToClient {
     List {
         workers: BTreeMap<String, WorkerInfo>,
         sessions: Vec<Row>,
+        #[serde(default)]
+        version: String,
     },
     Worker(WorkerInfo),
     NoWorker(String),
@@ -268,5 +353,34 @@ mod tests {
             assert!(first.iter().all(|piece| pieces.add(piece).is_none()));
             assert_eq!(pieces.add(last).unwrap().unwrap(), text);
         }
+    }
+
+    #[test]
+    fn small_messages_pass_a_large_one_about_something_else() {
+        let mut out = Outbox::default();
+        let large: String = (0..200_000u32)
+            .map(|n| format!("{:x}", n.wrapping_mul(n) % 7919))
+            .collect();
+        out.add(Some("a"), &large);
+        assert!(out.holds("a") && !out.holds("b"));
+        let first = out.pop();
+        assert!(matches!(first, Some(Frame::Piece(_))));
+        out.add(Some("a"), &"later");
+        out.add(Some("b"), &"now");
+        out.add(None, &"also now");
+        let mut texts = vec![];
+        let mut pieces = Pieces::default();
+        let Some(Frame::Piece(first)) = first else {
+            return;
+        };
+        assert!(pieces.add(&first).is_none());
+        while let Some(frame) = out.pop() {
+            match frame {
+                Frame::Text(text) => texts.push(text),
+                Frame::Piece(piece) => texts.extend(pieces.add(&piece).map(|_| "large".into())),
+            }
+        }
+        assert_eq!(texts, ["\"now\"", "\"also now\"", "large", "\"later\""]);
+        assert!(out.is_empty() && !out.holds("a"));
     }
 }

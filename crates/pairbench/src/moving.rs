@@ -1,4 +1,5 @@
 use crate::look::{PART, run};
+use crate::tidy;
 use crate::worker::Desk;
 use anyhow::{Context as _, Result, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -164,9 +165,12 @@ fn unpack(
         &format!("moved-{}", &name[..8.min(name.len())]),
     )?;
     let mut branch = tree.branch.clone().unwrap_or_default();
-    let renamed = run(project, &["branch", "-m", &branch, &packed.branch]);
-    if !packed.branch.is_empty() && renamed.is_ok() {
-        branch.clone_from(&packed.branch);
+    if !packed.branch.is_empty() {
+        let more = (2..10).map(|at| format!("{}-{at}", packed.branch));
+        let free = std::iter::once(packed.branch.clone())
+            .chain(more)
+            .find(|name| run(project, &["branch", "-m", &branch, name]).is_ok());
+        branch = free.unwrap_or(branch);
     }
     run(&tree.path, &["reset", "-q", "--hard", &packed.commit])?;
     if let Some(loose) = &packed.loose {
@@ -207,6 +211,13 @@ impl Desk {
             Move::Pack(id) => {
                 let meta = self.meta(&id).context("There is no such session.")?;
                 ensure!(!meta.in_turn, "Stop the agent first.");
+                if let Some(tree) = &meta.worktree {
+                    let _one = self
+                        .tidying
+                        .lock()
+                        .expect("nothing panics while it has this");
+                    tidy::bring_back(tree, self.store.is_trusted(&tree.origin))?;
+                }
                 ensure!(
                     git::root(&meta.cwd).is_some(),
                     "Only sessions in Git can move."

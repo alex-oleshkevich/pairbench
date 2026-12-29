@@ -362,6 +362,8 @@ impl Bench {
                 Some(row) => this.child(
                     quiet("session-menu", cx)
                         .label(name)
+                        .min_w_0()
+                        .flex_shrink_1()
                         .text_color(palette(cx).ink)
                         .dropdown_caret(true)
                         .dropdown_menu(move |menu, window, cx| {
@@ -371,7 +373,7 @@ impl Bench {
             })
             .when_some(row.and_then(|row| row.branch), |this, branch| {
                 this.child(ui::symbol(IconName::GitBranch, cx))
-                    .child(muted(branch, cx))
+                    .child(muted(branch, cx).min_w_0().truncate())
             })
             .child(div().flex_1())
             .child(

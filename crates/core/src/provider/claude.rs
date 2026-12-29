@@ -11,7 +11,7 @@ use crate::rules::{Effect, Subject};
 use crate::store::Team;
 use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::time::Duration;
 
@@ -309,6 +309,35 @@ pub async fn probe(spec: &SessionSpec) -> Result<Vec<ModelInfo>> {
     Ok(models(&info?))
 }
 
+const BOARD: [&str; 4] = ["TaskCreate", "TaskUpdate", "TaskList", "TaskGet"];
+
+fn entry(todo: &Value, text: &str) -> PlanEntry {
+    PlanEntry {
+        text: todo[text].as_str().unwrap_or_default().into(),
+        status: match todo["status"].as_str() {
+            Some("completed") => PlanStatus::Done,
+            Some("in_progress") => PlanStatus::Active,
+            _ => PlanStatus::Pending,
+        },
+    }
+}
+
+/// Claude's list of tasks. The calls name only the task they change, and earlier processes made
+/// some of them, so the files are the one place with all of it.
+fn board(folder: &Path) -> Vec<PlanEntry> {
+    let files = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    let mut tasks: Vec<(u64, PlanEntry)> = files
+        .filter_map(|file| {
+            let path = file.path();
+            let number = path.file_name()?.to_str()?.strip_suffix(".json")?;
+            let task: Value = serde_json::from_slice(&std::fs::read(&path).ok()?).ok()?;
+            Some((number.parse().ok()?, entry(&task, "subject")))
+        })
+        .collect();
+    tasks.sort_by_key(|(number, _)| *number);
+    tasks.into_iter().map(|(_, entry)| entry).collect()
+}
+
 struct Claude {
     spec: SessionSpec,
     io: Io,
@@ -326,7 +355,11 @@ struct Claude {
     /// not end with the turn.
     tasks: Vec<(Work, bool)>,
     /// Servers that were already said to be missing.
-    lost: HashSet<String>,
+    lost: BTreeSet<String>,
+    /// Calls that change Claude's list of tasks.
+    planning: HashSet<String>,
+    /// The mode change that is not confirmed yet, by its request, and the mode before it.
+    changing: Option<(String, Mode)>,
     /// Commands a person changed before allowing them, by tool call.
     edited: HashMap<String, String>,
     usage: Usage,
@@ -398,7 +431,9 @@ pub async fn run(mut spec: SessionSpec, io: Io, first: Prompt) -> Result<()> {
         tools: HashMap::new(),
         requests: HashMap::new(),
         tasks: vec![],
-        lost: HashSet::new(),
+        lost: BTreeSet::new(),
+        planning: HashSet::new(),
+        changing: None,
         edited: HashMap::new(),
         usage: Usage::default(),
         spent: 0.,
@@ -497,13 +532,14 @@ impl Claude {
             }
             Command::SetMode(mode) => {
                 let restart = needs_restart(self.spec.mode, mode);
-                self.spec.mode = mode;
+                let before = std::mem::replace(&mut self.spec.mode, mode);
                 self.restart |= restart;
                 // A stricter mode counts at once, also in the middle of a turn.
                 if mode != Mode::Bypass {
                     self.control(
                         json!({ "subtype": "set_permission_mode", "mode": permission_mode(mode) }),
                     );
+                    self.changing = Some((format!("c{}", self.control_id), before));
                 }
             }
             Command::SetModel(model) => {
@@ -559,6 +595,13 @@ impl Claude {
                     Level::Warning,
                     format!("Claude refused a change: {text}"),
                 ));
+                let refused = |(id, _): &mut (String, Mode)| frame["response"]["request_id"] == **id;
+                let before = self.changing.take_if(refused);
+                // A new process starts in the mode that was asked for, or asks before everything.
+                if let Some((_, mode)) = before.filter(|_| !self.restart) {
+                    self.spec.mode = mode;
+                    self.io.send(Event::ModeChanged { mode });
+                }
             }
             "result" => self.result(&frame),
             _ => {}
@@ -591,11 +634,18 @@ impl Claude {
     fn lost_servers(&mut self, servers: &Value) {
         let failed = servers.as_array().into_iter().flatten();
         let failed = failed.filter(|server| server["status"] == "failed");
-        for name in failed.filter_map(|server| server["name"].as_str()) {
-            if self.lost.insert(name.into()) {
-                let text = format!("MCP server {name} failed to start");
-                self.io.send(Event::notice(Level::Warning, text));
-            }
+        let failed = failed.filter_map(|server| server["name"].as_str());
+        let before = self.lost.len();
+        self.lost.extend(failed.map(String::from));
+        if self.lost.len() > before {
+            let names: Vec<_> = self.lost.iter().map(String::as_str).collect();
+            let text = match names[..] {
+                [name] => format!("MCP server {name} failed to start"),
+                _ => format!("MCP servers failed to start: {}", names.join(", ")),
+            };
+            let level = Level::Warning;
+            // Every process finds out again; one id keeps it one line of the conversation.
+            self.io.send(Event::item("lost", Body::Notice { level, text }));
         }
     }
 
@@ -778,6 +828,10 @@ impl Claude {
                         self.todos(&block["input"]);
                         continue;
                     }
+                    if BOARD.contains(&name) {
+                        self.planning.insert(tool_id.into());
+                        continue;
+                    }
                     let tool = tool_from_input(name, &block["input"], &self.spec.cwd);
                     self.tools
                         .insert(tool_id.into(), (parent.clone(), tool.clone()));
@@ -803,20 +857,9 @@ impl Claude {
     }
 
     fn todos(&self, input: &Value) {
-        let entries = input["todos"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|todo| PlanEntry {
-                text: todo["content"].as_str().unwrap_or_default().into(),
-                status: match todo["status"].as_str() {
-                    Some("completed") => PlanStatus::Done,
-                    Some("in_progress") => PlanStatus::Active,
-                    _ => PlanStatus::Pending,
-                },
-            });
+        let todos = input["todos"].as_array().into_iter().flatten();
         self.io.send(Event::Plan {
-            entries: entries.collect(),
+            entries: todos.map(|todo| entry(todo, "content")).collect(),
         });
     }
 
@@ -845,6 +888,17 @@ impl Claude {
             let Some(id) = block["tool_use_id"].as_str() else {
                 continue;
             };
+            if self.planning.remove(id)
+                && let Some(session) = &self.spec.resume
+            {
+                let home = self.spec.agent.env.get("CLAUDE_CONFIG_DIR").cloned();
+                let home = home.or_else(|| std::env::var("CLAUDE_CONFIG_DIR").ok());
+                let home = home.map_or_else(|| crate::config::home().join(".claude"), Into::into);
+                let entries = board(&home.join("tasks").join(session));
+                if !entries.is_empty() {
+                    self.io.send(Event::Plan { entries });
+                }
+            }
             let Some((parent, mut tool)) = self.tools.remove(id) else {
                 continue;
             };
@@ -1316,6 +1370,32 @@ fn result_diff(detail: &Value, cwd: &std::path::Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_list_of_tasks_is_read_in_the_order_of_its_numbers() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, subject, status) in [
+            ("10", "last", "pending"),
+            ("1", "first", "completed"),
+            ("2", "second", "in_progress"),
+        ] {
+            let task = json!({ "id": name, "subject": subject, "status": status });
+            std::fs::write(dir.path().join(format!("{name}.json")), task.to_string()).unwrap();
+        }
+        std::fs::write(dir.path().join(".lock"), "").unwrap();
+        std::fs::write(dir.path().join("3.json"), "{").unwrap();
+        let entries = board(dir.path());
+        let texts: Vec<_> = entries.iter().map(|e| (e.text.as_str(), e.status)).collect();
+        assert_eq!(
+            texts,
+            [
+                ("first", PlanStatus::Done),
+                ("second", PlanStatus::Active),
+                ("last", PlanStatus::Pending)
+            ]
+        );
+        assert!(board(&dir.path().join("none")).is_empty());
+    }
 
     #[test]
     fn subagents_are_told_in_claudes_words() {

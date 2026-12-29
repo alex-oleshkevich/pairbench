@@ -10,6 +10,7 @@ use debil_core::server::{Do, Own, Queued};
 use debil_core::session::{Switch, When};
 use debil_core::store::{Team, Tuning};
 use gpui_kit::assets::IconName;
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{
     Escape, IndentInline, Input, InputEvent, InputState, MoveDown, MoveUp, Textarea, TextareaState,
 };
@@ -19,6 +20,7 @@ use gpui_kit::component::{Disableable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use pairbench::look::{Mention, Of, Query};
+use pairbench::tidy;
 use pairbench::wire::AgentInfo;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -322,6 +324,14 @@ fn times() -> Vec<(&'static str, u64)> {
     all.filter(|(_, at)| *at > now).collect()
 }
 
+pub fn compact() -> Do {
+    Do::Submit {
+        prompt: "/compact".into(),
+        when: When::Next,
+        terminal: None,
+    }
+}
+
 pub struct Composer {
     session: String,
     hub: Entity<Hub>,
@@ -339,6 +349,8 @@ pub struct Composer {
     /// Asked anew each time `@` is typed.
     terminal: Option<bool>,
     time_problem: bool,
+    /// A cold conversation goes on as it is, not compacted.
+    whole: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -429,6 +441,7 @@ impl Composer {
             asking_names: false,
             terminal: None,
             time_problem: false,
+            whole: false,
             _subscriptions: subscriptions,
         }
     }
@@ -697,9 +710,13 @@ impl Composer {
         self.hints.clear();
         self.write(String::new(), window, cx);
         let (hub, session) = (self.hub.clone(), self.session.clone());
+        let compacts = !self.whole && self.cold(cx).is_some();
         cx.spawn(async move |_, cx| {
             let (prompt, missing) = prompt.await;
             hub.update(cx, |hub, cx| {
+                if compacts && !prompt.text.starts_with('/') {
+                    hub.tell(&session, compact(), cx);
+                }
                 for problem in missing {
                     hub.problem(problem, cx);
                 }
@@ -716,6 +733,16 @@ impl Composer {
             });
         })
         .detach();
+    }
+
+    fn cold(&self, cx: &App) -> Option<u64> {
+        let hub = self.hub.read(cx);
+        let meta = &hub.head(&self.session)?.meta;
+        tidy::cold(
+            meta,
+            hub.worker_of(&self.session)?,
+            debil_core::store::now(),
+        )
     }
 
     fn deferrable(&self, cx: &App) -> bool {
@@ -1441,6 +1468,7 @@ impl Render for Composer {
             .unwrap_or_default();
         let mode = meta.map(|meta| meta.mode);
         let in_turn = meta.is_some_and(|meta| meta.in_turn);
+        let stops = in_turn || meta.is_some_and(|meta| meta.held);
         let interrupting = head.is_some_and(|head| head.interrupting);
         let plan = waiting(&self.session, cx);
         let problem = later_problem(&self.session, cx);
@@ -1487,6 +1515,19 @@ impl Render for Composer {
         });
         let chips = (!self.files.is_empty()).then(|| self.chips(cx));
         let hints = open.then(|| self.suggestions(cx));
+        let cold = self.cold(cx).filter(|_| can_send).map(|tokens| {
+            Checkbox::new("compact-first")
+                .label(fill(
+                    "Сначала сжать разговор, {0} тыс. токенов",
+                    &[&((tokens + 500) / 1000)],
+                ))
+                .checked(!self.whole)
+                .tooltip(t("Claude давно не читал этот разговор и возьмёт за него полную цену. После сжатия он помнит пересказ, без подробностей."))
+                .on_click(cx.listener(|this, on: &bool, _, cx| {
+                    this.whole = !on;
+                    cx.notify();
+                }))
+        });
 
         let choices = h_flex()
             .flex_1()
@@ -1504,7 +1545,7 @@ impl Render for Composer {
             .items_end()
             .gap(px(2.))
             .child(choices)
-            .when(in_turn, |this| {
+            .when(stops, |this| {
                 this.child(
                     icon("stop", IconName::Square, t("Остановить агента"), cx)
                         .disabled(interrupting)
@@ -1548,6 +1589,7 @@ impl Render for Composer {
             .children(plan)
             .children(problem.map(|text| ui::problem(text, cx).text_size(ui::SMALL)))
             .children(chips)
+            .children(cold)
             .child(
                 Textarea::new(&self.input)
                     .appearance(false)

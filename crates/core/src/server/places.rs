@@ -424,6 +424,9 @@ impl Server {
         for id in self.sessions.side_chats(id).into_iter().chain([id.into()]) {
             self.with(&id, |s, store| {
                 s.meta.archived = done;
+                if done && s.is_working() {
+                    s.stop_all(store);
+                }
                 // One that still works is ended when it is through.
                 if done && !s.is_working() {
                     s.close();

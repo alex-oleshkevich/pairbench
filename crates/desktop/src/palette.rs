@@ -384,6 +384,14 @@ fn commands(hub: &Entity<Hub>, row: Option<&Row>, cx: &App) -> Vec<Entry> {
             tell(
                 hub,
                 id,
+                IconName::Shrink,
+                t("Сжать разговор"),
+                "",
+                composer::compact(),
+            ),
+            tell(
+                hub,
+                id,
                 IconName::Search,
                 t("Проверить изменения другим взглядом"),
                 t("Ревью агентом"),

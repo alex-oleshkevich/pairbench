@@ -29,8 +29,13 @@ Options:
   --code <code>       for a worker: the code that `pairbench pair-worker` shows, only the first time
   --sessions <n>      for a worker: how many sessions may work at once, the others wait (no limit)
   --data <folder>     where everything is kept (~/.local/share/pairbench)
-  --backup <folder>   for a host: copy the database there every day; it has secrets in it
+  --backup <folder>   for a host: copy the database there every hour, one copy a day; it has secrets in it
   --web <folder>      the web app";
+
+const ALONE: &str = "\
+Only this computer reaches the host now. To let others in, for example over Tailscale:
+  tailscale serve --bg 4100
+and start the host with --name-as <this machine>.<your net>.ts.net";
 
 struct Options {
     listen: SocketAddr,
@@ -163,6 +168,9 @@ fn pair(options: &Options, kind: &str) -> Result<()> {
     let url = format!("http://{}/api/host", options.listen);
     let offer = post(&url, Some(&key), &json!({ "offer": kind }))?;
     let text = |name: &str| offer[name].as_str().unwrap_or_default().to_owned();
+    if options.listen.ip().is_loopback() && options.names.is_empty() {
+        println!("{ALONE}\n");
+    }
     if kind == "worker" {
         println!("On the other machine, within 5 minutes:\n");
         let host = text("url").replacen("http", "ws", 1);
@@ -232,7 +240,12 @@ fn main() -> Result<()> {
         println!("{HELP}");
         return Ok(());
     }
-    let options = options(args)?;
+    let args: Vec<String> = args.collect();
+    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
+        println!("{HELP}");
+        return Ok(());
+    }
+    let options = options(args.into_iter())?;
     match command.as_str() {
         "pair" => return pair(&options, "client"),
         "pair-worker" => return pair(&options, "worker"),

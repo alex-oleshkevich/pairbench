@@ -86,6 +86,9 @@ impl Server {
         when: When,
         terminal: Option<String>,
     ) {
+        if self.sessions.find(id).is_some_and(|s| s.meta.archived) {
+            self.set_done(id, false);
+        }
         if !self.submit(id, prompt.clone(), when, terminal) {
             self.say(News::Unsent(id.into(), prompt));
         }

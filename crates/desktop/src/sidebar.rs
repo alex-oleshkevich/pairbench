@@ -295,6 +295,7 @@ mod tests {
             project: PathBuf::new(),
             branch: None,
             state: State::Ready,
+            commands: 0,
             unread: false,
             archived: false,
             updated: 0,

@@ -3,13 +3,15 @@ use crate::flows::Flows;
 use crate::look::{self, Mention, Query};
 use crate::screen::Screens;
 use crate::terminal::{Term, Terminals};
-use crate::tidy::{self, Tidy, User};
+use crate::tidy::{self, Compact, Tidy, User};
 use crate::tools::Tools;
 use crate::tunnel::{Pipe, Pipes, pump};
-use crate::watch::Watch;
-use crate::wire::{self, Answer, BEAT, FromWorker, SILENCE, ToWorker, What, WorkerInfo};
+use crate::watch::{Watch, submit};
+use crate::wire::{
+    self, Answer, BEAT, Frame, FromWorker, Outbox, SILENCE, ToWorker, What, WorkerInfo,
+};
 use anyhow::{Context as _, Result, bail, ensure};
-use debil_core::config::Agent;
+use debil_core::config::{Agent, Backend};
 use debil_core::event::{Body, Item, Level, ModelInfo, TurnEnd};
 use debil_core::project;
 use debil_core::provider::supported_modes;
@@ -17,13 +19,13 @@ use debil_core::rules::RuleStore;
 use debil_core::runtime::Runtime;
 use debil_core::server::{Ask, Client, Do, News, Own, Parts, Setup, Told};
 use debil_core::session::Session;
-use debil_core::store::{SessionMeta, Store, WorktreeInfo, read_json, write_json};
+use debil_core::store::{SessionMeta, Space, Store, WorktreeInfo, now, read_json, write_json};
 use futures_util::future::BoxFuture;
 use futures_util::stream::FuturesUnordered;
 use futures_util::{FutureExt as _, SinkExt as _, StreamExt as _};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -31,6 +33,7 @@ use tokio::net::TcpStream;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::sync::{broadcast, oneshot};
 use tokio::time::{sleep, timeout};
+use tokio_tungstenite::MaybeTlsStream;
 use tokio_tungstenite::tungstenite::Message;
 
 const BEHIND: usize = 1024;
@@ -41,6 +44,7 @@ const PROBE: Duration = Duration::from_secs(60);
 const NEWS: usize = 100;
 const GONE: usize = 1000;
 const JUST: Duration = Duration::from_secs(60);
+const COMPACT: &str = "/compact";
 const LOOK_EVERY: Duration = Duration::from_secs(2 * 60);
 const CLOCK_EVERY: Duration = Duration::from_secs(30);
 const TIDY_EVERY: Duration = Duration::from_secs(60 * 60);
@@ -84,9 +88,12 @@ struct State {
     gone: VecDeque<String>,
     /// When a session was last told to work. The turn begins a moment later.
     told: HashMap<String, Instant>,
+    /// Compacted on our own; not again until a person writes.
+    compacted: HashSet<String>,
     news: VecDeque<News>,
     connected: bool,
     found: Option<UnboundedSender<FromWorker>>,
+    spaces: Vec<Space>,
 }
 
 pub struct Desk {
@@ -103,7 +110,7 @@ pub struct Desk {
     screens: Screens,
     pipes: Pipes,
     pub(crate) tidy: Tidy,
-    tidying: Mutex<()>,
+    pub(crate) tidying: Mutex<()>,
     rules: Arc<RuleStore>,
     runtime: Arc<Runtime>,
     models: Mutex<HashMap<String, (Instant, Vec<ModelInfo>)>>,
@@ -219,10 +226,10 @@ impl Desk {
     }
 
     pub(crate) fn tell_waiting(&self) {
-        let waiting = self.flows.waiting();
+        let (waiting, failed) = (self.flows.waiting(), self.flows.failed());
         let mut state = self.state();
-        if state.info.waiting != waiting {
-            state.info.waiting = waiting;
+        if (state.info.waiting, state.info.failed) != (waiting, failed) {
+            (state.info.waiting, state.info.failed) = (waiting, failed);
             self.say(FromWorker::Worker(state.info.clone()));
         }
     }
@@ -379,16 +386,29 @@ impl Desk {
                 self.tidy.note(&metas)?;
                 Ok(json!(self.tidy.list(&users)))
             }
-            Query::Tidy(path) => {
+            Query::DropProject(dir) => {
+                let id = self
+                    .state()
+                    .spaces
+                    .iter()
+                    .find(|s| s.dir == dir)
+                    .map(|s| s.id.clone());
+                let id = id.context("There is no such project.")?;
+                Ok(json!(self.send(What::Ask(Ask::DropSpace(id)))))
+            }
+            Query::Tidy { path, files } => {
                 let _one = self
                     .tidying
                     .lock()
                     .expect("nothing panics while it has this");
-                Ok(json!(self.tidy.remove(&path, &|| self.users())?))
+                Ok(json!(self.tidy.remove(&path, files, &|| self.users())?))
             }
             Query::Rules(rules) => {
                 if let Some(rules) = rules {
                     self.tidy.set_rules(&rules)?;
+                    let mut state = self.state();
+                    state.info.compact = rules.compact;
+                    self.say(FromWorker::Worker(state.info.clone()));
                 }
                 Ok(json!(self.tidy.rules()))
             }
@@ -461,6 +481,10 @@ impl Desk {
             )?)),
             Query::AnswerFlow { run, step, yes } => Ok(json!(self.flows.answer(&run, step, yes)?)),
             Query::ResumeFlow { run, skip } => Ok(json!(self.resume_flow(&run, skip)?)),
+            Query::SeenFlow(run) => {
+                self.flows.seen(&run);
+                Ok(json!(self.tell_waiting()))
+            }
             Query::StopFlow(run) => {
                 let work = self.stop_flow(&run);
                 Ok(json!(tokio::runtime::Handle::current().block_on(work)?))
@@ -520,13 +544,44 @@ impl Desk {
         let mut state = self.state();
         state.told.retain(|_, time| time.elapsed() < JUST);
         state.told.insert(id.clone(), Instant::now());
+        if !matches!(what, Do::Submit { prompt, .. } if prompt.text == COMPACT) {
+            state.compacted.remove(id);
+        }
         let tree = meta.worktree.filter(|tree| !tree.path.exists())?;
         Some((id.clone(), tree))
     }
 
-    fn set_projects(&self, spaces: Vec<debil_core::store::Space>) {
+    fn compact_what_rests(&self) {
+        let due: Vec<String> = {
+            let mut state = self.state();
+            if state.info.compact != Compact::Before {
+                return;
+            }
+            let agents = state.info.agents.iter().filter(|agent| agent.cools);
+            let agents: Vec<_> = agents.map(|agent| &agent.id).collect();
+            let metas = state.copies.values().filter_map(|copy| copy.head.as_ref());
+            let due = metas.map(|head| &head.meta).filter(|meta| {
+                !state.compacted.contains(&meta.id)
+                    && agents.contains(&&meta.agent)
+                    && tidy::cools_soon(meta, now())
+            });
+            let due: Vec<_> = due.map(|meta| meta.id.clone()).collect();
+            state.compacted.extend(due.iter().cloned());
+            due
+        };
+        for id in due {
+            self.send(What::Ask(Ask::To(id, submit(COMPACT.into()))));
+        }
+    }
+
+    fn set_projects(&self, spaces: Vec<Space>) {
+        let projects: Vec<_> = spaces.iter().map(|space| space.dir.clone()).collect();
+        let android = projects.iter().filter(|dir| look::is_android(dir));
+        let android = android.cloned().collect();
         let mut state = self.state();
-        state.info.projects = spaces.into_iter().map(|space| space.dir).collect();
+        state.info.projects = projects;
+        state.info.android = android;
+        state.spaces = spaces;
         self.say(FromWorker::Worker(state.info.clone()));
     }
 }
@@ -570,9 +625,12 @@ pub async fn run(config: Config, stop: impl Future<Output = ()>) -> Result<()> {
             name: agent.name.clone(),
             installed: agent.installed() != Some(false),
             own_modes: supported_modes(agent.backend).is_empty(),
+            cools: agent.backend == Backend::Claude,
         });
+    let tidy = Tidy::new(&config.data, store.worktrees_dir());
     let info = WorkerInfo {
         name: config.name.clone(),
+        compact: tidy.rules().compact,
         agents: agents.collect(),
         ..WorkerInfo::default()
     };
@@ -589,16 +647,18 @@ pub async fn run(config: Config, stop: impl Future<Output = ()>) -> Result<()> {
             done: BTreeMap::new(),
             gone: read_json(&config.data.join("gone.json")).unwrap_or_default(),
             told: HashMap::new(),
+            compacted: HashSet::new(),
             news: VecDeque::new(),
             connected: false,
             found: None,
+            spaces: Vec::new(),
         }),
         happened: broadcast::channel(BEHIND).0,
         epoch: uuid::Uuid::new_v4().to_string(),
         terminals: Terminals::default(),
         screens: Screens::new(browser, android),
         pipes: Pipes::default(),
-        tidy: Tidy::new(&config.data, store.worktrees_dir()),
+        tidy,
         tidying: Mutex::default(),
         rules,
         runtime: runtime.clone(),
@@ -724,6 +784,7 @@ pub async fn run(config: Config, stop: impl Future<Output = ()>) -> Result<()> {
             _ = clock.tick() => {
                 desk.flows_due();
                 desk.send_later();
+                desk.compact_what_rests();
                 desk.rest_screens();
             }
             Some((what, tell)) = ordered.recv() => {
@@ -802,8 +863,11 @@ pub async fn run(config: Config, stop: impl Future<Output = ()>) -> Result<()> {
                         desk.screens.leave(viewer);
                     }
                     let cwd = match &what {
-                        Term::Open { session, .. } => desk.meta(session).map(|meta| meta.cwd),
-                        _ => None,
+                        Term::Open { session, .. } => {
+                            let meta = desk.meta(session).context("There is no such session.");
+                            meta.and_then(|meta| look::present(&meta).map(|()| meta.cwd))
+                        }
+                        _ => Ok(PathBuf::new()),
                     };
                     desk.terminals.hear(viewer, what, cwd);
                 }
@@ -862,21 +926,19 @@ async fn connect(desk: &Desk, messages: &UnboundedSender<ToWorker>, met: &mut Me
     let connecting =
         tokio_tungstenite::connect_async_with_config(url, Some(crate::client::large()), true);
     let (socket, _) = timeout(SILENCE, connecting).await??;
+    match socket.get_ref() {
+        MaybeTlsStream::Plain(stream) => wire::prompt(stream),
+        MaybeTlsStream::Rustls(stream) => wire::prompt(stream.get_ref().0),
+        _ => {}
+    }
     let (mut out, mut input) = socket.split();
-    let lines = |message: &FromWorker| {
-        let text = serde_json::to_string(message).expect("plain data");
-        let lines = match wire::packed(&text) {
-            Some(pieces) => pieces.into_iter().map(Message::binary).collect(),
-            None => vec![Message::text(text)],
-        };
-        futures_util::stream::iter(lines).map(Ok)
-    };
     let worker = desk.state().info.clone();
     let hello = FromWorker::Hello {
         token: desk.config.token.clone(),
         worker,
     };
-    out.send_all(&mut lines(&hello)).await?;
+    let hello = serde_json::to_string(&hello).expect("plain data");
+    out.send(Message::text(hello)).await?;
 
     let (again, mut missed) = unbounded_channel::<(String, Place)>();
     let mut happened = desk.happened.subscribe();
@@ -959,12 +1021,33 @@ async fn connect(desk: &Desk, messages: &UnboundedSender<ToWorker>, met: &mut Me
             state.found = Some(found);
             state.news.drain(..).map(FromWorker::News).collect()
         };
+        let mut waiting = Outbox::default();
         for message in everything(&mut follower).into_iter().chain(news) {
-            out.send_all(&mut lines(&message)).await?;
+            waiting.add(message.about().as_deref(), &message);
         }
+        // Sessions that went on while a large message about them was on its way.
+        let mut late = BTreeSet::new();
         let mut beat = tokio::time::interval(BEAT);
         loop {
+            if let Some(frame) = waiting.pop() {
+                let message = match frame {
+                    Frame::Text(text) => Message::text(text),
+                    Frame::Piece(piece) => Message::binary(piece),
+                };
+                out.send(message).await?;
+            }
+            let caught_up = late.extract_if(.., |id: &String| !waiting.holds(id));
+            let steps: Vec<_> = {
+                let state = desk.state();
+                let step = |id: String| follower.catch_up(&id, state.copies.get(&id)?);
+                caught_up.filter_map(step).collect()
+            };
+            for step in steps {
+                let message = FromWorker::Step(step);
+                waiting.add(message.about().as_deref(), &message);
+            }
             let message = tokio::select! {
+                biased;
                 _ = beat.tick() => FromWorker::Beat,
                 Some(answer) = answers.recv() => answer,
                 Some((viewer, what)) = shown.recv() => FromWorker::Terminal { viewer, what },
@@ -979,6 +1062,10 @@ async fn connect(desk: &Desk, messages: &UnboundedSender<ToWorker>, met: &mut Me
                     Ok(Happened::Say(message)) => message,
                     Ok(Happened::Step(step)) => {
                         let id = &step.update.session;
+                        if waiting.holds(id) {
+                            late.insert(id.clone());
+                            continue;
+                        }
                         let place = follower.0.entry(id.clone()).or_default().clone();
                         let copy = || desk.state().copies.get(id)?.since(id, &place);
                         let Some(step) = follower.next(&step, copy) else { continue };
@@ -986,14 +1073,15 @@ async fn connect(desk: &Desk, messages: &UnboundedSender<ToWorker>, met: &mut Me
                     }
                     Err(broadcast::error::RecvError::Lagged(_)) => {
                         for message in everything(&mut follower) {
-                            out.send_all(&mut lines(&message)).await?;
+                            waiting.add(message.about().as_deref(), &message);
                         }
                         continue;
                     }
                     Err(broadcast::error::RecvError::Closed) => return anyhow::Ok(()),
                 },
+                () = std::future::ready(()), if !waiting.is_empty() => continue,
             };
-            out.send_all(&mut lines(&message)).await?;
+            waiting.add(message.about().as_deref(), &message);
         }
     };
     tokio::select! {

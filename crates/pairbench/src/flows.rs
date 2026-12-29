@@ -120,6 +120,9 @@ pub struct Run {
     /// The session of the step that goes on now.
     pub session: Option<String>,
     pub since: u64,
+    /// Somebody knows that it failed.
+    #[serde(default)]
+    pub seen: bool,
 }
 
 impl Run {
@@ -246,6 +249,16 @@ impl Flows {
         let inner = self.inner();
         let waits = |run: &&Run| matches!(run.state, State::Waiting | State::Interrupted);
         inner.runs.values().filter(waits).count()
+    }
+
+    pub fn failed(&self) -> usize {
+        let inner = self.inner();
+        let failed = |run: &&Run| run.state == State::Failed && !run.seen;
+        inner.runs.values().filter(failed).count()
+    }
+
+    pub fn seen(&self, id: &str) {
+        self.change(id, |run| run.seen = true);
     }
 
     pub fn list(&self, projects: &[PathBuf], trusted: impl Fn(&Path) -> bool) -> Value {
@@ -446,6 +459,7 @@ impl Desk {
                 run.since = now();
                 run.session = None;
                 run.state = State::Running;
+                run.seen = false;
             });
             let run = run.context("The run is gone.")?;
             let Some(step) = run.flow.steps.get(run.done.len()) else {
@@ -484,8 +498,9 @@ impl Desk {
 
     async fn command(&self, run: &Run, command: &str) -> Result<String> {
         let last = run.done.last().map(|done| done.output.clone());
-        let mut child = tokio::process::Command::new("bash")
-            .args(["-c", &format!("exec 2>&1\n{command}")])
+        let mut child = tokio::process::Command::new("nice")
+            .args(["-n", "10", "bash", "-c"])
+            .arg(format!("exec 2>&1\n{command}"))
             .current_dir(&run.project)
             // A program cannot be started with more than 128 KB in one variable.
             .env("PAIRBENCH_INPUT", head(&run.input, INPUT))
@@ -752,7 +767,11 @@ mod tests {
     fn a_run_that_was_cut_off_waits_for_a_person() {
         let dir = tempfile::tempdir().unwrap();
         let flows = Flows::new(dir.path());
-        for (id, state) in [("a", State::Running), ("b", State::Done)] {
+        for (id, state) in [
+            ("a", State::Running),
+            ("b", State::Done),
+            ("c", State::Failed),
+        ] {
             let run = Run {
                 id: id.into(),
                 state,
@@ -765,5 +784,8 @@ mod tests {
         assert_eq!(flows.inner().runs["a"].state, State::Interrupted);
         assert_eq!(flows.inner().runs["b"].state, State::Done);
         assert_eq!(flows.waiting(), 1);
+        assert_eq!(flows.failed(), 1);
+        flows.seen("c");
+        assert_eq!(flows.failed(), 0);
     }
 }

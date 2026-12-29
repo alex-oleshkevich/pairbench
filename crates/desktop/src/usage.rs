@@ -1,3 +1,4 @@
+use crate::composer;
 use crate::hub::Hub;
 use crate::theme::palette;
 use crate::ui::{self, muted, plain, quiet};
@@ -5,6 +6,7 @@ use crate::words::{fill, is_english, t};
 use debil_core::event::Limit;
 use debil_core::server::Do;
 use debil_core::store::SessionMeta;
+use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::progress::Progress;
@@ -63,7 +65,7 @@ fn line(name: &'static str, value: String) -> Div {
         .child(value)
 }
 
-fn sheet(meta: &SessionMeta, limits: &[Limit], cx: &App) -> Div {
+fn sheet(meta: &SessionMeta, limits: &[Limit], compact: Option<Button>, cx: &App) -> Div {
     let p = palette(cx);
     let usage = meta.usage;
     let rule = || div().w_full().h(px(1.)).my(px(4.)).bg(p.line);
@@ -84,6 +86,7 @@ fn sheet(meta: &SessionMeta, limits: &[Limit], cx: &App) -> Div {
                     .value(filled)
                     .accessibility_label(t("Заполнен контекст")),
             )
+            .children(compact)
             .child(rule());
     }
     for (n, limit) in limits.iter().enumerate() {
@@ -173,6 +176,19 @@ pub fn chip(session: &str, hub: &Entity<Hub>, cx: &App) -> Option<AnyElement> {
                     .placeholder(t("не задано"))
                     .default_value(value)
             });
+            let compacts = hub.read(cx).worker_of(&session).is_some_and(|worker| {
+                let mut agents = worker.agents.iter();
+                agents.any(|agent| agent.id == meta.agent && !agent.own_modes)
+            });
+            let compact = compacts.then(|| {
+                let (hub, session) = (hub.clone(), session.clone());
+                plain("compact", t("Сжать разговор"))
+                    .tooltip(t("Агент перескажет разговор себе и продолжит с пересказом"))
+                    .on_click(cx.listener(move |popover, _, window, cx| {
+                        hub.update(cx, |hub, cx| hub.tell(&session, composer::compact(), cx));
+                        popover.dismiss(window, cx);
+                    }))
+            });
             let (hub, session, typed) = (hub.clone(), session.clone(), input.clone());
             let set = plain("set-limit", t("Задать")).on_click(cx.listener(
                 move |popover, _, window, cx| {
@@ -188,7 +204,7 @@ pub fn chip(session: &str, hub: &Entity<Hub>, cx: &App) -> Option<AnyElement> {
                     popover.dismiss(window, cx);
                 },
             ));
-            sheet(&meta, &limits, cx)
+            sheet(&meta, &limits, compact, cx)
                 .child(
                     h_flex()
                         .w_full()

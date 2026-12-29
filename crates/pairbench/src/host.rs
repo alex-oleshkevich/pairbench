@@ -1,13 +1,14 @@
 use crate::db::{Changes, Db, Saved};
 use crate::feed::{Copy, Follower, Place, Step};
+use crate::push::{self, Push};
 use crate::terminal::Shown;
 use crate::tunnel::Pipes;
 use crate::vault::{self, Fetch, Part, Programs, Vault};
 use crate::wire::{
-    self, BEAT, FromClient, FromWorker, Kind, LARGEST, Row, SILENCE, State as SessionState,
-    ToClient, ToWorker, What, WorkerInfo,
+    self, BEAT, Frame, FromClient, FromWorker, Kind, LARGEST, Outbox, Row, SILENCE,
+    State as SessionState, ToClient, ToWorker, What, WorkerInfo,
 };
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use axum::Router;
 use axum::extract::State as Of;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -21,7 +22,7 @@ use debil_core::store::now;
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt as _, StreamExt as _};
 use serde::{Serialize, de::DeserializeOwned};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::Permissions;
 use std::net::{IpAddr, SocketAddr};
 use std::os::unix::fs::PermissionsExt as _;
@@ -41,6 +42,9 @@ const BACKUPS: u64 = 7;
 const HELLO: Duration = Duration::from_secs(10);
 const BEHIND: usize = 256;
 const WINDOW: usize = 64;
+const LIST: &str = "list";
+/// Stands for the workflows where a phone is told of a session.
+const FLOW: &str = "flow";
 
 pub struct Config {
     pub data: PathBuf,
@@ -52,7 +56,7 @@ pub struct Config {
 
 #[derive(Clone)]
 enum Happened {
-    Line(Arc<str>),
+    Line(Arc<ToClient>),
     Step(Arc<Step>),
 }
 
@@ -99,6 +103,7 @@ struct Hub {
     ip: IpAddr,
     pipes: Pipes,
     programs: Programs,
+    push: Option<Arc<Push>>,
 }
 
 type Shared = Arc<Hub>;
@@ -132,6 +137,9 @@ pub async fn serve(
         ip: address.ip(),
         pipes: Pipes::default(),
         programs: Programs::default(),
+        push: Push::load(&config.data.join("push.json"))
+            .context("push.json")?
+            .map(Arc::new),
     });
     hub.restore(saved);
     let keys = hub.db.keys().await?;
@@ -152,7 +160,7 @@ pub async fn serve(
         .route("/ws/terminal", get(api::terminal))
         .route("/file/{code}", get(api::file))
         .with_state(hub.clone());
-    let listener = listener.tap_io(|stream| drop(stream.set_nodelay(true)));
+    let listener = listener.tap_io(|stream| wire::prompt(stream));
     tokio::select! {
         done = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).into_future() => done?,
         () = stop => {}
@@ -228,6 +236,7 @@ fn row(id: &str, worker: &str, head: &Head) -> Row {
         project: meta.project().into(),
         branch: meta.worktree.as_ref().and_then(|t| t.branch.clone()),
         state,
+        commands: head.tasks.iter().filter(|task| !task.agent).count(),
         unread: meta.unread,
         archived: meta.archived,
         updated: meta.updated,
@@ -299,8 +308,8 @@ impl Hub {
         }
     }
 
-    fn tell_all(&self, message: &ToClient) {
-        let _ = self.happened.send(Happened::Line(line(message).into()));
+    fn tell_all(&self, message: ToClient) {
+        let _ = self.happened.send(Happened::Line(Arc::new(message)));
     }
 
     fn take(&self, worker: &str, step: Step) -> Option<ToWorker> {
@@ -345,11 +354,28 @@ impl Hub {
         };
         let now = row(&id, worker, session.copy.head.as_ref()?);
         if is_new || now != session.row {
+            let was = (!is_new).then_some(session.row.state);
             session.row = now.clone();
-            self.tell_all(&ToClient::Row(now));
+            let listed = !now.archived || now.state == SessionState::Waiting;
+            if listed && now.beside.is_none() && push::is_news(was, now.state) {
+                self.wake_phones(&state, &id, now.state);
+            }
+            self.tell_all(ToClient::Row(now));
         }
         let _ = self.happened.send(Happened::Step(Arc::new(taken)));
         None
+    }
+
+    fn wake_phones(&self, all: &State, id: &str, state: SessionState) {
+        let Some(push) = &self.push else { return };
+        for device in all.keys.values().filter_map(|key| key.push.clone()) {
+            let (push, id) = (push.clone(), id.to_owned());
+            tokio::spawn(async move {
+                if let Err(error) = push.wake(&device, &id, state).await {
+                    log::warn!("a phone could not be woken: {error:#}");
+                }
+            });
+        }
     }
 
     async fn forget(&self, gone: impl Fn(&str, &Session) -> bool) {
@@ -362,7 +388,7 @@ impl Hub {
             let forget = |id: String| {
                 state.sessions.remove(&id);
                 self.programs.end(&id);
-                self.tell_all(&ToClient::Gone(id.clone()));
+                self.tell_all(ToClient::Gone(id.clone()));
                 self.db.forget(id)
             };
             ids.into_iter().map(forget).collect()
@@ -445,17 +471,6 @@ fn line(message: &impl Serialize) -> String {
 
 async fn say(out: &mut Out, message: &impl Serialize) -> Result<()> {
     Ok(out.send(Message::text(line(message))).await?)
-}
-
-async fn say_packed(out: &mut Out, message: &ToClient) -> Result<()> {
-    let text = line(message);
-    let Some(pieces) = wire::packed(&text) else {
-        return Ok(out.send(Message::text(text)).await?);
-    };
-    for piece in pieces {
-        out.send(Message::binary(piece)).await?;
-    }
-    Ok(())
 }
 
 async fn hear<T: DeserializeOwned>(input: &mut In, patience: Duration) -> Option<T> {
@@ -593,6 +608,7 @@ async fn tell_client(
         ToClient::List {
             workers: state.workers.clone(),
             sessions: state.sessions.values().map(|s| s.row.clone()).collect(),
+            version: env!("CARGO_PKG_VERSION").into(),
         }
     };
     let catch_up = |follower: &mut Follower| -> Vec<Step> {
@@ -607,36 +623,75 @@ async fn tell_client(
     };
     let mut follower = Follower::default();
     let mut beat = tokio::time::interval(BEAT);
-    say_packed(&mut out, &list()).await?;
+    let mut waiting = Outbox::default();
+    waiting.add(Some(LIST), &list());
+    // Sessions that went on while a large message about them was on its way.
+    let mut late = BTreeSet::new();
+    let step = |waiting: &mut Outbox, step: Step| {
+        waiting.add(Some(&step.update.session.clone()), &ToClient::Step(step));
+    };
     loop {
+        if let Some(frame) = waiting.pop() {
+            let message = match frame {
+                Frame::Text(text) => Message::text(text),
+                Frame::Piece(piece) => Message::binary(piece),
+            };
+            out.send(message).await?;
+        }
+        let caught_up = late.extract_if(.., |id: &String| !waiting.holds(id));
+        let steps: Vec<_> = {
+            let state = hub.state();
+            let step = |id: String| {
+                let copy = &state.sessions.get(&id)?.copy;
+                follower
+                    .0
+                    .contains_key(&id)
+                    .then(|| follower.catch_up(&id, copy))?
+            };
+            caught_up.filter_map(step).collect()
+        };
+        for missed in steps {
+            step(&mut waiting, missed);
+        }
         tokio::select! {
             biased;
-            Some(message) = own.recv() => say(&mut out, &message).await?,
-            Some(places) = watched.recv() => {
+            Some(message) = own.recv() => waiting.add(None, &message),
+            Some(mut places) = watched.recv() => {
+                // The client does not know yet what is on its way to it.
+                for (id, place) in &mut places {
+                    if let Some(own) = follower.0.get(id).filter(|_| waiting.holds(id)) {
+                        place.clone_from(own);
+                    }
+                }
                 follower.0 = places;
-                for step in catch_up(&mut follower) {
-                    say_packed(&mut out, &ToClient::Step(step)).await?;
+                for missed in catch_up(&mut follower) {
+                    step(&mut waiting, missed);
                 }
             }
-            _ = beat.tick() => say(&mut out, &ToClient::Beat).await?,
+            _ = beat.tick() => waiting.add(None, &ToClient::Beat),
             what = happened.recv() => match what {
-                Ok(Happened::Line(text)) => out.send(Message::text(&*text)).await?,
-                Ok(Happened::Step(step)) => {
-                    let id = &step.update.session;
+                Ok(Happened::Line(message)) => waiting.add(Some(LIST), &*message),
+                Ok(Happened::Step(news)) => {
+                    let id = &news.update.session;
+                    if waiting.holds(id) {
+                        late.insert(id.clone());
+                        continue;
+                    }
                     let place = follower.0.get(id).cloned().unwrap_or_default();
                     let missed = || hub.state().sessions.get(id)?.copy.since(id, &place);
-                    if let Some(step) = follower.next(&step, missed) {
-                        say_packed(&mut out, &ToClient::Step(Step::clone(&step))).await?;
+                    if let Some(news) = follower.next(&news, missed) {
+                        step(&mut waiting, Step::clone(&news));
                     }
                 }
                 Err(broadcast::error::RecvError::Lagged(_)) => {
-                    say_packed(&mut out, &list()).await?;
-                    for step in catch_up(&mut follower) {
-                        say_packed(&mut out, &ToClient::Step(step)).await?;
+                    waiting.add(Some(LIST), &list());
+                    for missed in catch_up(&mut follower) {
+                        step(&mut waiting, missed);
                     }
                 }
                 Err(broadcast::error::RecvError::Closed) => return Ok(()),
-            }
+            },
+            () = std::future::ready(()), if !waiting.is_empty() => {}
         }
     }
 }
@@ -733,8 +788,17 @@ async fn worker(Of(hub): Of<Shared>, headers: HeaderMap, upgrade: WebSocketUpgra
 
 impl Hub {
     fn set_worker(&self, info: WorkerInfo) {
-        self.state().workers.insert(info.name.clone(), info.clone());
-        self.tell_all(&ToClient::Worker(info));
+        let mut state = self.state();
+        let was = state.workers.insert(info.name.clone(), info.clone());
+        let was = was.map_or((0, 0), |was| (was.waiting, was.failed));
+        if info.waiting > was.0 {
+            self.wake_phones(&state, FLOW, SessionState::Waiting);
+        }
+        if info.failed > was.1 {
+            self.wake_phones(&state, FLOW, SessionState::Failed);
+        }
+        drop(state);
+        self.tell_all(ToClient::Worker(info));
     }
 }
 
@@ -853,7 +917,7 @@ async fn hear_worker(hub: &Shared, name: &str, mut input: In, out: &UnboundedSen
                     }
                 }
             }
-            FromWorker::News(news) => hub.tell_all(&ToClient::News {
+            FromWorker::News(news) => hub.tell_all(ToClient::News {
                 worker: name.into(),
                 news,
             }),

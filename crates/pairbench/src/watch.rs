@@ -41,7 +41,7 @@ impl Watch {
     }
 }
 
-fn submit(text: String) -> Do {
+pub fn submit(text: String) -> Do {
     Do::Submit {
         prompt: Prompt::from(text),
         when: When::Next,

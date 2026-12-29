@@ -1,14 +1,14 @@
 use super::{line, list};
 use crate::hub::{Hub, when_done};
 use crate::theme::palette;
-use crate::ui::{self, bytes, muted, quiet, session_name, visible};
+use crate::ui::{self, bytes, choice, muted, quiet, session_name, visible};
 use crate::words::{fill, many, t};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable as _, h_flex, v_flex};
 use gpui_kit::*;
 use pairbench::look::Query;
-use pairbench::tidy::Rules;
+use pairbench::tidy::{Compact, Rules};
 use serde::Deserialize;
 use serde_json::Value;
 use std::path::PathBuf;
@@ -108,7 +108,10 @@ impl Trees {
     fn tidy(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.removing = Some(path.clone());
         self.error.clear();
-        let query = Query::Tidy(path.clone());
+        let query = Query::Tidy {
+            path: path.clone(),
+            files: false,
+        };
         let work = self.hub.read(cx).api.worker::<Value>(&self.worker, query);
         when_done(work, cx, move |this, said, _| {
             this.removing = None;
@@ -299,6 +302,22 @@ impl Render for Trees {
                     t("Дней после завершения сессии"),
                 ))
                 .child(days(&self.idle, t("дней без работы"), t("Дней без работы")))
+                .child(muted(t("Сжимать длинные разговоры Claude"), cx).pt(px(6.)))
+                .child(h_flex().flex_wrap().gap(px(2.)).children([
+                    (Compact::Return, t("Предлагать, когда вы вернётесь")),
+                    (Compact::Before, t("Самому, через час простоя")),
+                    (Compact::Never, t("Никогда")),
+                ].map(|(when, name)| {
+                    choice(name, name, rules.compact == when, cx).on_click(cx.listener(
+                        move |this, _, window, cx| {
+                            if let Some(mut rules) = this.rules.clone() {
+                                rules.compact = when;
+                                this.save(rules, window, cx);
+                            }
+                        },
+                    ))
+                })))
+                .child(muted(t("От 200 тысяч токенов. После часа простоя Claude читает такой разговор заново по полной цене."), cx))
         });
         v_flex()
             .gap(px(8.))

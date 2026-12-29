@@ -1,5 +1,5 @@
 use crate::screen::{Act, View};
-use anyhow::{Context as _, Result};
+use anyhow::Result;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use debil_core::process::strip_ansi;
 use debil_core::tui::{Size, pty};
@@ -139,7 +139,7 @@ impl Terminals {
         self.state().running.retain(|_, t| t.session != session);
     }
 
-    pub fn hear(&self, viewer: u64, what: Term, cwd: Option<PathBuf>) {
+    pub fn hear(&self, viewer: u64, what: Term, cwd: Result<PathBuf>) {
         let mut state = self.state();
         let Some(out) = state.out.clone() else { return };
         if let Term::Open {
@@ -151,9 +151,8 @@ impl Terminals {
         } = what
         {
             if !state.running.contains_key(&id) {
-                let started = cwd
-                    .context("There is no such session.")
-                    .and_then(|cwd| self.start(&id, &cwd, command.as_deref(), columns, rows));
+                let started =
+                    cwd.and_then(|cwd| self.start(&id, &cwd, command.as_deref(), columns, rows));
                 match started {
                     Ok((pty, input)) => {
                         let viewers = HashMap::new();
@@ -353,21 +352,21 @@ mod tests {
     async fn somebody_who_comes_back_sees_what_was_there() {
         let all = Terminals::default();
         let mut shown = all.connected();
-        let here = Some(std::env::temp_dir());
+        let here = || Ok(std::env::temp_dir());
         all.hear(
             1,
             open("t", "echo ready; read line; echo got $line; sleep 60"),
-            here.clone(),
+            here(),
         );
         until(&mut shown, 1, "ready").await;
-        all.hear(1, Term::Input(STANDARD.encode("one\n")), here.clone());
+        all.hear(1, Term::Input(STANDARD.encode("one\n")), here());
         until(&mut shown, 1, "got one").await;
-        all.hear(1, Term::Leave, here.clone());
-        all.hear(2, open("t", "echo another"), here.clone());
+        all.hear(1, Term::Leave, here());
+        all.hear(2, open("t", "echo another"), here());
         let seen = until(&mut shown, 2, "got one").await;
         assert!(seen.contains("ready") && !seen.contains("another"));
         assert!(all.in_use("s"));
-        all.hear(2, Term::Close, here.clone());
+        all.hear(2, Term::Close, here());
         until(&mut shown, 2, "[ended").await;
         assert!(!all.in_use("s"));
     }
@@ -376,14 +375,14 @@ mod tests {
     async fn a_slow_viewer_is_not_buried() {
         let all = Terminals::default();
         let mut shown = all.connected();
-        let here = Some(std::env::temp_dir());
+        let here = || Ok(std::env::temp_dir());
         all.hear(
             1,
             open(
                 "t",
                 "head -c 5000000 /dev/zero | tr '\\0' x; echo; echo end; sleep 60",
             ),
-            here.clone(),
+            here(),
         );
         tokio::time::sleep(Duration::from_secs(2)).await;
         let mut size = 0;
@@ -393,7 +392,7 @@ mod tests {
             }
         }
         assert!(size <= MAX_OWED + 2 * PIECE, "{size}");
-        all.hear(1, Term::Taken(size), here.clone());
+        all.hear(1, Term::Taken(size), here());
         until(&mut shown, 1, "end").await;
     }
 }

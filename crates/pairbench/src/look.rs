@@ -44,7 +44,13 @@ pub enum Query {
     /// What an agent offers, by its id.
     Models(String),
     Trees,
-    Tidy(PathBuf),
+    /// Without the files that are not committed it only takes a clean one.
+    Tidy {
+        path: PathBuf,
+        #[serde(default)]
+        files: bool,
+    },
+    DropProject(PathBuf),
     Rules(Option<Rules>),
     Project(PathBuf),
     Trust(PathBuf, bool),
@@ -86,6 +92,8 @@ pub enum Query {
         skip: bool,
     },
     StopFlow(String),
+    /// Somebody has looked at why it failed.
+    SeenFlow(String),
     Hook {
         code: String,
         body: String,
@@ -172,6 +180,7 @@ pub fn folders(dir: &Path) -> Result<Value> {
         Ok(rest) => debil_core::config::home().join(rest),
         Err(_) => dir.to_owned(),
     };
+    ensure!(dir.is_dir(), "There is no such folder.");
     let entries = std::fs::read_dir(&dir).with_context(|| dir.display().to_string())?;
     let mut found: Vec<(String, bool)> = entries
         .flatten()
@@ -182,6 +191,12 @@ pub fn folders(dir: &Path) -> Result<Value> {
         .collect();
     found.sort_by_key(|(name, _)| name.to_lowercase());
     Ok(json!({ "dir": dir, "git": dir.join(".git").exists(), "folders": found }))
+}
+
+pub fn is_android(dir: &Path) -> bool {
+    let kinds = ["*AndroidManifest.xml", "pubspec.yaml"];
+    let args = [&["ls-files", "--"], &kinds[..]].concat();
+    run(dir, &args).is_ok_and(|found| !found.is_empty())
 }
 
 pub fn clone(address: &str, into: &Path) -> Result<Value> {
@@ -381,13 +396,19 @@ pub fn pull(dir: &Path, number: Option<u64>) -> Result<String> {
     Ok(text)
 }
 
-pub fn of(meta: &SessionMeta, own: &Path, what: Of) -> Result<Value> {
-    let dir = &meta.cwd;
-    let uploads = matches!(what, Of::Keep { .. } | Of::Read { .. } | Of::Size(_));
+pub fn present(meta: &SessionMeta) -> Result<()> {
     ensure!(
-        uploads || meta.worktree.is_none() || dir.exists(),
+        meta.worktree.is_none() || meta.cwd.exists(),
         "The worktree was tidied away. It comes back with the next message."
     );
+    Ok(())
+}
+
+pub fn of(meta: &SessionMeta, own: &Path, what: Of) -> Result<Value> {
+    let dir = &meta.cwd;
+    if !matches!(what, Of::Keep { .. } | Of::Read { .. } | Of::Size(_)) {
+        present(meta)?;
+    }
     match what {
         Of::Changes { span, spaces } => changes(meta, &span, spaces),
         Of::Commits => commits(meta),

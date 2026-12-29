@@ -661,6 +661,9 @@ impl Feed {
     fn item(&self, item: &Item, items: &[(Item, u64)], cx: &Context<Self>) -> AnyElement {
         let p = palette(cx);
         match &item.body {
+            Body::User(prompt) if prompt.text == "/compact" => {
+                muted(t("Сжатие разговора"), cx).into_any_element()
+            }
             Body::User(prompt) => self
                 .message(item, &prompt.text, prompt.images.len(), cx)
                 .into_any_element(),
@@ -805,17 +808,13 @@ impl Feed {
         div()
             .w_full()
             .group("code")
-            .child(
-                div()
-                    .w_full()
-                    .max_w(px(860.))
-                    .mx_auto()
-                    .px(px(16.))
-                    .py(px(5.))
-                    .children(inside),
-            )
+            .child(column().py(px(5.)).children(inside))
             .into_any_element()
     }
+}
+
+fn column() -> Div {
+    div().w_full().max_w(px(860.)).mx_auto().px(px(16.))
 }
 
 impl Render for Feed {
@@ -854,23 +853,18 @@ impl Render for Feed {
                 )
             })
             .children(sending.into_iter().map(|text| {
-                h_flex()
-                    .w_full()
-                    .justify_end()
-                    .px(px(16.))
-                    .py(px(5.))
-                    .child(
-                        div()
-                            .max_w(relative(0.84))
-                            .px(px(10.))
-                            .py(px(7.))
-                            .rounded(px(7.))
-                            .bg(p.bg)
-                            .opacity(0.6)
-                            .child(text),
-                    )
+                column().flex().justify_end().py(px(5.)).child(
+                    div()
+                        .max_w(relative(0.84))
+                        .px(px(10.))
+                        .py(px(7.))
+                        .rounded(px(7.))
+                        .bg(p.bg)
+                        .opacity(0.6)
+                        .child(text),
+                )
             }))
-            .children(working.map(|text| muted(text, cx).px(px(16.)).pb(px(6.))))
+            .children(working.map(|text| column().pb(px(6.)).child(muted(text, cx))))
             .when(away, |this| {
                 this.child(
                     div().absolute().bottom(px(8.)).right(px(16.)).child(

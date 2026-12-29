@@ -154,7 +154,9 @@ impl Hub {
             Heard::Message(message) => message,
         };
         match message {
-            ToClient::List { sessions, workers } => {
+            ToClient::List {
+                sessions, workers, ..
+            } => {
                 self.workers = workers;
                 let rows = sessions.into_iter();
                 self.rows = rows.map(|row| (row.id.clone(), row)).collect();

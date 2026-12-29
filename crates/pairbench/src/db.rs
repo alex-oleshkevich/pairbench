@@ -213,6 +213,18 @@ impl Db {
         })
     }
 
+    pub async fn change_key(&self, key: &Key) -> Result<()> {
+        let (id, about) = (key.id.clone(), serde_json::to_string(key)?);
+        self.run(move |db| {
+            db.execute(
+                "UPDATE keys SET about = ?2 WHERE id = ?1",
+                params![id, about],
+            )
+            .map(drop)
+        })
+        .await
+    }
+
     pub async fn drop_key(&self, id: String) -> Result<()> {
         self.run(move |db| db.execute("DELETE FROM keys WHERE id = ?1", [id]).map(drop))
             .await
