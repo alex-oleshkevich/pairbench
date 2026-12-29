@@ -74,6 +74,10 @@ impl Sessions {
         if self.find(id).is_some_and(|s| s.is_working()) {
             return Some("The agent is at work. Wait until it is done, or stop it.".into());
         }
+        self.beside(id, folders)
+    }
+
+    pub fn beside(&self, id: &str, folders: &[PathBuf]) -> Option<String> {
         let other = self.at_work(folders, id)?;
         Some(format!(
             "The agent of “{other}” is at work in the same folder. Wait until it is done, or stop it."

@@ -442,7 +442,7 @@ pub fn of(meta: &SessionMeta, own: &Path, what: Of) -> Result<Value> {
         Of::Keep { name, from, data } => keep(own, &name, from, &data),
         Of::Commit(message) => Ok(json!(git::commit_all(dir, &message)?)),
         Of::Push => Ok(json!(git::push_on(dir)?)),
-        Of::Dirty => Ok(json!(git::dirty_files(dir).unwrap_or(0))),
+        Of::Dirty => Ok(json!(git::dirty_files(dir)?)),
         Of::Pull => {
             let remote = !git::remotes(dir).is_empty();
             let found = if remote { pull::find(dir)? } else { None };

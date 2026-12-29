@@ -116,6 +116,7 @@
 ["Nothing of it is used, because its manifest names a folder outside of it: {0}", "Из него ничего не используется: манифест указывает на папку вне его: {0}"],
 ["Nothing was pushed: {0} is the main branch, and everybody would get the commits at once.", "Ничего не отправлено: {0} — основная ветка, коммиты сразу получили бы все."],
 ["Nothing was put back.", "Ничего не возвращено."],
+["The agent did not stop, so nothing was changed.", "Агент не остановился, поэтому ничего не изменено."],
 ["Nothing was put back. {0}", "Ничего не возвращено. {0}"],
 ["Nothing was sent, because there are new commits. Look at them and send it again.", "Ничего не отправлено: появились новые коммиты. Посмотрите их и отправьте снова."],
 ["Only Computer(*) works: rules for single programs are not possible", "Работает только Computer(*): правил для отдельных программ нет"],

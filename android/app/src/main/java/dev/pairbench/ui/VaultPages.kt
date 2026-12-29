@@ -106,7 +106,6 @@ fun Secrets(state: State) {
                 Text(used.secret)
                 val by = when (used.by) {
                     "agent" -> stringResource(R.string.given_to_agent)
-                    "restart" -> stringResource(R.string.given_again)
                     else -> stringResource(R.string.used_for, used.by)
                 }
                 Muted("${used.title ?: stringResource(R.string.session_deleted)}, $by, ${ago(used.time, now)}")

@@ -768,6 +768,7 @@ pub async fn run(config: Config, stop: impl Future<Output = ()>) -> Result<()> {
                 client.tell(ask);
                 None
             }
+            What::Own(own @ Own::Rewind { .. }) => Some(client.ask_own(own)),
             What::Own(own) => {
                 client.own(own);
                 None
@@ -906,10 +907,7 @@ pub async fn run(config: Config, stop: impl Future<Output = ()>) -> Result<()> {
                     what: Term::Act(act),
                 } => desk.screens.hear(viewer, act, desk.terminals.out()),
                 ToWorker::Pipe { number, what } => desk.clone().pipe(number, what),
-                ToWorker::Catalog(catalog) => {
-                    desk.tools.learn(catalog);
-                    tools::recall(&desk);
-                }
+                ToWorker::Catalog(catalog) => desk.tools.learn(catalog),
                 ToWorker::Fetched { number, what } => desk.tools.fetched(number, what),
                 ToWorker::Revealed { number, value } => desk.tools.revealed(number, value),
                 ToWorker::Terminal { viewer, what } => {

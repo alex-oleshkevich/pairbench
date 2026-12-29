@@ -393,11 +393,20 @@ impl Desk {
         );
         let session = run.session.as_deref();
         let output = session.map_or_else(String::new, |id| self.last_answer(id));
+        let (state, step) = (run.state, run.done.len());
+        let mut late = false;
         self.flows.change(id, |run| {
+            // Another client may have been faster, and then this would skip the next step.
+            late = run.state != state || run.done.len() != step;
+            if late {
+                return;
+            }
             // The step that failed has a result already.
             if failed && !skip {
                 run.done.pop();
-            } else if !failed && skip {
+            } else if let Some(done) = run.done.last_mut().filter(|_| failed) {
+                done.skipped = true;
+            } else if skip {
                 run.done.push(Outcome {
                     output,
                     from: run.since,
@@ -409,6 +418,7 @@ impl Desk {
             }
             run.state = State::Running;
         });
+        ensure!(!late, "This run does not wait for that.");
         self.go_on(id);
         Ok(())
     }

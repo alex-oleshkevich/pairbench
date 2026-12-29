@@ -17,10 +17,11 @@ use debil_core::event::{self, Channel, Event, Mode, Prompt, Request, RequestKind
 use debil_core::provider::supported_modes;
 use debil_core::server::{Ask, Do, NewSession, Own, Place};
 use debil_core::session::When;
-use debil_core::store::SessionMeta;
+use debil_core::store::{SessionMeta, read_json, write_json};
 use futures_util::{StreamExt as _, stream};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -32,6 +33,8 @@ use tokio::sync::oneshot;
 const PING: Duration = Duration::from_secs(10);
 const LONGEST: Duration = Duration::from_secs(50 * 60);
 const ASKED: &str = "pairbench-";
+const HOLDS: &str =
+    "The task holds a secret. Name the secret instead, the other agent asks for it itself.";
 
 #[derive(Default)]
 struct Shared {
@@ -42,15 +45,13 @@ struct Shared {
     values: HashMap<u64, oneshot::Sender<Answer>>,
     asked: HashMap<String, oneshot::Sender<event::Answer>>,
     granted: HashSet<(String, String)>,
-    hidden: BTreeSet<String>,
+    /// The values that agents were given, the longest first, because one may begin with another.
+    hidden: Vec<String>,
     /// The ends of texts that may be the start of a secret, by session and item.
     held: HashMap<String, BTreeMap<String, (Channel, String)>>,
-    /// Which secrets agents of which sessions were given, by name. It is kept for the next start.
-    given: BTreeSet<(String, String)>,
-    recalled: BTreeSet<(String, String)>,
 }
 
-fn cover_text(text: &mut String, hidden: &BTreeSet<String>) -> bool {
+fn cover_text(text: &mut String, hidden: &[String]) -> bool {
     let mut found = false;
     for secret in hidden {
         if text.contains(secret.as_str()) {
@@ -62,7 +63,7 @@ fn cover_text(text: &mut String, hidden: &BTreeSet<String>) -> bool {
 }
 
 /// How much of the end of a text could go on as a secret.
-fn unfinished(text: &str, hidden: &BTreeSet<String>) -> usize {
+fn unfinished(text: &str, hidden: &[String]) -> usize {
     let starts = hidden.iter().flat_map(|secret| {
         secret
             .char_indices()
@@ -73,22 +74,52 @@ fn unfinished(text: &str, hidden: &BTreeSet<String>) -> usize {
     found.map(str::len).max().unwrap_or(0)
 }
 
-fn cover(value: &mut Value, hidden: &BTreeSet<String>) -> bool {
+/// Where the texts are that hold a secret, as JSON pointers.
+fn found(value: &Value, hidden: &[String], at: String, all: &mut Vec<String>) {
     match value {
-        Value::String(text) => cover_text(text, hidden),
-        Value::Array(all) => all
-            .iter_mut()
-            .fold(false, |any, one| any | cover(one, hidden)),
-        Value::Object(all) => all
-            .values_mut()
-            .fold(false, |any, one| any | cover(one, hidden)),
-        _ => false,
+        Value::String(text) => {
+            if hidden.iter().any(|secret| text.contains(secret.as_str())) {
+                all.push(at);
+            }
+        }
+        Value::Array(list) => {
+            for (place, one) in list.iter().enumerate() {
+                found(one, hidden, format!("{at}/{place}"), all);
+            }
+        }
+        Value::Object(map) => {
+            for (key, one) in map {
+                let key = key.replace('~', "~0").replace('/', "~1");
+                found(one, hidden, format!("{at}/{key}"), all);
+            }
+        }
+        _ => {}
     }
+}
+
+fn covered(event: Event, hidden: &[String]) -> Event {
+    let Ok(mut value) = serde_json::to_value(&event) else {
+        return event;
+    };
+    let mut all = vec![];
+    found(&value, hidden, String::new(), &mut all);
+    let mut clean = event;
+    for at in all {
+        let mut next = value.clone();
+        if let Some(Value::String(text)) = next.pointer_mut(&at) {
+            cover_text(text, hidden);
+        }
+        // A word of the format itself, such as the status of a tool, may read like a secret.
+        if let Ok(event) = serde_json::from_value(next.clone()) {
+            (clean, value) = (event, next);
+        }
+    }
+    clean
 }
 
 #[derive(Default)]
 pub struct Tools {
-    /// Names only, a value is never written.
+    /// The values as well, as the conversation of the agent on this disk has them anyway.
     kept: PathBuf,
     shared: Mutex<Shared>,
     next: AtomicU64,
@@ -96,10 +127,8 @@ pub struct Tools {
 
 impl Tools {
     pub fn open(kept: PathBuf) -> Self {
-        let given = std::fs::read(&kept).ok();
-        let given = given.and_then(|text| serde_json::from_slice(&text).ok());
         let shared = Shared {
-            given: given.unwrap_or_default(),
+            hidden: read_json(&kept).unwrap_or_default(),
             ..Shared::default()
         };
         Self {
@@ -132,7 +161,7 @@ impl Tools {
             return events;
         }
         let mut ends = held.remove(session).unwrap_or_default();
-        let mut covered = Vec::with_capacity(events.len());
+        let mut all = Vec::with_capacity(events.len());
         for event in events {
             match event {
                 Event::Delta { id, channel, text } => {
@@ -143,14 +172,14 @@ impl Tools {
                     if !end.is_empty() {
                         ends.insert(id.clone(), (channel, end));
                     }
-                    covered.push(Event::Delta { id, channel, text });
+                    all.push(Event::Delta { id, channel, text });
                     continue;
                 }
                 Event::Item(ref item) => drop(ends.remove(&item.id)),
                 Event::Cut { .. } => ends.clear(),
                 Event::TurnEnded { .. } => {
                     let ends = std::mem::take(&mut ends).into_iter();
-                    covered.extend(ends.map(|(id, (channel, text))| Event::Delta {
+                    all.extend(ends.map(|(id, (channel, text))| Event::Delta {
                         id,
                         channel,
                         text,
@@ -158,35 +187,34 @@ impl Tools {
                 }
                 _ => {}
             }
-            let clean = serde_json::to_value(&event).ok().and_then(|mut value| {
-                let found = cover(&mut value, hidden);
-                found.then(|| serde_json::from_value(value).ok()).flatten()
-            });
-            covered.push(clean.unwrap_or(event));
+            all.push(covered(event, hidden));
         }
         if !ends.is_empty() {
             held.insert(session.into(), ends);
         }
-        covered
+        all
     }
 
-    /// A shorter one would cover half of every text.
-    fn conceal(&self, value: &str) {
+    /// Has to work before an agent gets the value.
+    fn conceal(&self, value: &str) -> Result<()> {
         let whole = value.trim();
-        if whole.len() >= 4 {
-            self.shared().hidden.insert(whole.into());
+        ensure!(
+            whole.len() >= 4,
+            "The value is too short to be covered in the conversation, so it is not given."
+        );
+        let mut shared = self.shared();
+        if !shared.hidden.iter().any(|known| known == whole) {
+            let mut hidden = shared.hidden.clone();
+            hidden.push(whole.into());
+            hidden.sort_by_key(|secret| Reverse(secret.len()));
+            write_json(&self.kept, &hidden)?;
+            shared.hidden = hidden;
         }
+        Ok(())
     }
 
-    fn keep(&self, grant: (String, String)) {
-        let mut shared = self.shared();
-        if shared.given.insert(grant)
-            && let Err(error) = serde_json::to_vec(&shared.given)
-                .map_err(anyhow::Error::from)
-                .and_then(|text| Ok(std::fs::write(&self.kept, text)?))
-        {
-            log::error!("could not note which secret was given: {error:#}");
-        }
+    fn hides(&self, text: &str) -> bool {
+        cover_text(&mut text.to_owned(), &self.shared().hidden)
     }
 
     pub fn fetched(&self, number: u64, what: Part) {
@@ -628,6 +656,10 @@ async fn secret_for(
         !name.is_empty() && name.chars().all(good),
         "This is not a name."
     );
+    ensure!(
+        !desk.tools.hides(why) && !desk.tools.hides(site),
+        "Do not write a secret into `why` or `site`."
+    );
     let project = desk.meta(session).context("The session is gone.")?;
     let grant = (session.to_owned(), name.to_owned());
     let known = || {
@@ -688,13 +720,12 @@ async fn secret_for(
             all.collect::<Vec<_>>().join("\n")
         ));
     }
-    let value = reveal(desk, session, name, false).await?;
-    desk.tools.shared().granted.insert(grant.clone());
-    desk.tools.keep(grant);
+    let value = reveal(desk, session, name).await?;
+    desk.tools.shared().granted.insert(grant);
     Ok(value)
 }
 
-async fn reveal(desk: &Desk, session: &str, name: &str, again: bool) -> Result<String> {
+async fn reveal(desk: &Desk, session: &str, name: &str) -> Result<String> {
     let number = desk.tools.number();
     let (tell, value) = oneshot::channel();
     desk.tools.shared().values.insert(number, tell);
@@ -702,33 +733,16 @@ async fn reveal(desk: &Desk, session: &str, name: &str, again: bool) -> Result<S
         number,
         session: session.into(),
         name: name.into(),
-        again,
     });
     ensure!(sent, "The host is not connected.");
     match value.await {
         Ok(Ok(value)) => {
-            desk.tools.conceal(&value);
+            desk.tools.conceal(&value)?;
             Ok(value)
         }
         Ok(Err(error)) => bail!("{error}"),
         Err(_) => bail!("The connection to the host was lost."),
     }
-}
-
-/// A conversation still holds what was given before the worker was started again.
-pub fn recall(desk: &Arc<Desk>) {
-    let mut shared = desk.tools.shared();
-    let shared = &mut *shared;
-    for (session, name) in shared.given.difference(&shared.recalled) {
-        let (desk, session, name) = (desk.clone(), session.clone(), name.clone());
-        tokio::spawn(async move {
-            if let Err(error) = reveal(&desk, &session, &name, true).await {
-                log::warn!("{name} cannot be covered now: {error:#}");
-                desk.tools.shared().recalled.remove(&(session, name));
-            }
-        });
-    }
-    shared.recalled = shared.given.clone();
 }
 
 async fn ask(
@@ -804,7 +818,7 @@ async fn artifact(desk: &Desk, session: &str, args: &Value) -> Result<String> {
             };
             file_name(&name)?;
             ensure!(
-                !cover_text(&mut name.clone(), &desk.tools.shared().hidden),
+                !desk.tools.hides(&name),
                 "The name holds a secret. Choose another `name`."
             );
             let file = tokio::fs::File::open(&file).await;
@@ -846,6 +860,7 @@ async fn agent(desk: &Desk, session: &str, args: &Value) -> Result<String> {
         "start" => {
             let task = text("task");
             ensure!(!task.is_empty(), "Say what the task is.");
+            ensure!(!desk.tools.hides(&task), "{}", HOLDS);
             let meta = desk.meta(session).context("The session is gone.")?;
             ensure!(
                 meta.parent.is_none() || meta.side,
@@ -902,6 +917,7 @@ async fn agent(desk: &Desk, session: &str, args: &Value) -> Result<String> {
             );
             let prompt = Prompt::from(text("task").as_str());
             ensure!(!prompt.is_empty(), "Say what to send.");
+            ensure!(!desk.tools.hides(&prompt.text), "{}", HOLDS);
             let submit = Do::Submit {
                 prompt,
                 when: When::Next,
@@ -960,7 +976,8 @@ mod tests {
 
     #[test]
     fn a_given_secret_is_covered_wherever_it_stands() {
-        let tools = Tools::default();
+        let dir = tempfile::tempdir().unwrap();
+        let tools = Tools::open(dir.path().join("given.json"));
         let event = |text: &str| {
             let text = text.into();
             Event::Item(Item::new("a", None, Body::Assistant { text }))
@@ -968,15 +985,16 @@ mod tests {
         let hide = |event: Event| tools.hide("s", vec![event]).remove(0);
         let said = event("DB=p\"ss wörd and p\"ss wörd");
         assert_eq!(hide(said.clone()), said);
-        tools.conceal(" p\"ss wörd\n");
+        tools.conceal(" p\"ss wörd\n").unwrap();
         assert_eq!(hide(said), event("DB=•••• and ••••"));
         assert_eq!(hide(event("nothing")), event("nothing"));
     }
 
     #[test]
     fn a_secret_in_pieces_is_covered() {
-        let tools = Tools::default();
-        tools.conceal("pässword-1");
+        let dir = tempfile::tempdir().unwrap();
+        let tools = Tools::open(dir.path().join("given.json"));
+        tools.conceal("pässword-1").unwrap();
         let said = |pieces: &[(&str, &str)]| {
             let pieces = pieces.iter().map(|(id, text)| Event::Delta {
                 id: (*id).into(),
@@ -1004,11 +1022,25 @@ mod tests {
     }
 
     #[test]
-    fn what_was_given_is_known_after_a_start() {
+    fn what_was_given_is_covered_after_a_start() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("given.json");
-        Tools::open(file.clone()).keep(("s".into(), "DB".into()));
+        let tools = Tools::open(file.clone());
+        assert!(tools.conceal("abc").is_err());
+        for value in ["first-1", "first-1-and-more", "done"] {
+            tools.conceal(value).unwrap();
+        }
+        let tool = |status: &str, output: &str| {
+            let tool = json!({ "name": "Bash", "status": status, "output": output });
+            let tool = serde_json::from_value(tool).unwrap();
+            Event::Item(Item::new("a", None, Body::Tool(tool)))
+        };
         let again = Tools::open(file);
-        assert!(again.shared().given.contains(&("s".into(), "DB".into())));
+        let said = tool("done", "first-1-and-more first-1 done");
+        assert_eq!(
+            again.hide("s", vec![said]),
+            [tool("done", "•••• •••• ••••")]
+        );
+        assert!(again.hides("it is first-1"));
     }
 }

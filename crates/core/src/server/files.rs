@@ -251,9 +251,19 @@ impl Server {
     /// Puts files back, unless an agent is at work there. What they were is kept, and the
     /// message offers to take it back.
     pub(super) fn put_back(&mut self, id: &str, what: Back) {
+        self.put_back_then(id, what, |_, _| {});
+    }
+
+    pub(super) fn put_back_then(
+        &mut self,
+        id: &str,
+        what: Back,
+        then: impl FnOnce(&mut Self, Result<(), String>) + 'static,
+    ) {
         if let Some(text) = self.sessions.busy(id, &what.folders()) {
             let text = format!("Nothing was put back. {text}");
-            return self.message(Level::Warning, text);
+            self.message(Level::Warning, text.clone());
+            return then(self, Err(text));
         }
         let id = id.to_owned();
         let undoing = matches!(what, Back::Undo(_));
@@ -297,8 +307,13 @@ impl Server {
                 };
                 lines.insert(0, what);
                 let text = lines.join("\n");
+                let done = match level {
+                    Level::Error => Err(text.clone()),
+                    _ => Ok(()),
+                };
                 this.say(News::PutBack(id.clone(), level, text, undo, undoing));
                 this.count(&id);
+                then(this, done);
             },
         );
     }

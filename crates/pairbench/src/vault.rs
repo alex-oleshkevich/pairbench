@@ -202,15 +202,12 @@ impl Vault {
         Ok(secret.value.clone())
     }
 
-    fn filled(&mut self, text: &str, session: &str, by: &str) -> Result<String> {
+    fn filled(&mut self, text: &str, project: &Path, session: &str, by: &str) -> Result<String> {
         let (mut rest, mut full) = (text, String::new());
         while let Some((before, after)) = rest.split_once("${secret:") {
             let (name, after) = after.split_once('}').context("a secret without its end")?;
-            let secret = self.secrets.get(name);
             full += before;
-            full += &secret
-                .with_context(|| format!("There is no secret {name}."))?
-                .value;
+            full += &self.secret(name, project)?.value;
             self.used(name, session, by);
             rest = after;
         }
@@ -228,7 +225,9 @@ impl Vault {
                     .with_context(|| format!("There is no server {name} for this project."))?;
                 let fill = |vault: &mut Self, all: &BTreeMap<String, String>| {
                     all.iter()
-                        .map(|(key, value)| Ok((key.clone(), vault.filled(value, session, name)?)))
+                        .map(|(key, value)| {
+                            Ok((key.clone(), vault.filled(value, project, session, name)?))
+                        })
                         .collect::<Result<Vec<_>>>()
                 };
                 if !tool.command.is_empty() {
@@ -656,6 +655,15 @@ mod tests {
         let mut vault = vault();
         let hub = || Target::Secret("HUB".into());
         let work = Path::new("/work");
+        let everywhere = Tool {
+            url: "https://hub.test/mcp".into(),
+            headers: [("X-Key".to_owned(), "${secret:DB}".to_owned())].into(),
+            ..Tool::default()
+        };
+        vault.tools.insert("own".into(), everywhere);
+        let own = to(Target::Tool("own".into()), "");
+        assert!(vault.plan(&own, work).is_ok());
+        assert!(vault.plan(&own, Path::new("/other")).is_err());
         let plan = vault
             .plan(&to(hub(), "/api.hub.test/repos?x=1"), work)
             .unwrap();

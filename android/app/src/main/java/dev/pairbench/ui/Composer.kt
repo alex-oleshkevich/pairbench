@@ -282,7 +282,7 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
     fun defer(second: Long) {
         val sent = field.text
         if (second * 1000 <= System.currentTimeMillis()) link.problem = past
-        if (sent.isBlank() || files.isNotEmpty() || second * 1000 <= System.currentTimeMillis()) return
+        if (sent.isBlank() || files.isNotEmpty() || rewriting != null || second * 1000 <= System.currentTimeMillis()) return
         state.run {
             val said = context(sent, emptyList())
             if (state.later(row, second to if (said.isEmpty()) sent.trim() else "${sent.trim()}\n\n$said") && state.store.get(draft) == sent) {
@@ -481,7 +481,7 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
                         enabled = ready, shape = RoundedCornerShape(12.dp),
                         colors = IconButtonDefaults.filledIconButtonColors(colors.ac, colors.on, colors.bg, colors.mu),
                     ) { Mark(Glyph.Up) }
-                    SendLater(field.text.isNotBlank(), files.isEmpty(), ::defer)
+                    SendLater(field.text.isNotBlank(), files.isEmpty() && rewriting == null, ::defer)
                 }
             }
         }

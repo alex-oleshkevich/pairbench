@@ -231,7 +231,7 @@ impl Hub {
 
     pub(super) async fn ask_worker(&self, worker: &str, query: Query) -> Said {
         let (tell, answer) = oneshot::channel();
-        {
+        let number = {
             let mut state = self.state();
             state.connections += 1;
             let number = state.connections;
@@ -240,11 +240,15 @@ impl Hub {
             let _ = link.say.send(ToWorker::Query { number, query });
             let id = link.id;
             state.asked.insert(number, (id, tell));
-        }
+            number
+        };
         match timeout(PATIENCE, answer).await {
             Ok(Ok(said)) => said,
             Ok(Err(_)) => Err("The connection to the worker was lost.".into()),
-            Err(_) => Err("The worker took too long.".into()),
+            Err(_) => {
+                self.state().asked.remove(&number);
+                Err("The worker took too long.".into())
+            }
         }
     }
 

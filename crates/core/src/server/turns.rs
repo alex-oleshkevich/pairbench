@@ -242,8 +242,9 @@ impl Server {
         };
         let (store, rules, runtime) = (&self.store, &self.rules, &self.runtime);
         let joins = provider::can_steer(agent.backend) || begun || session.is_stopping();
+        let waiting = session.meta.queue.len();
         let events = session.submit(prompt, when, &agent, store, rules, runtime);
-        if when == When::Now && !joins {
+        if when == When::Now && !joins && session.meta.queue.len() > waiting {
             session.send_now(session.meta.queue.len() - 1, store);
         }
         let begun = begun && session.meta.in_turn;

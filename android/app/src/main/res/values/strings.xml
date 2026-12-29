@@ -551,7 +551,6 @@
     <string name="secret_put">Хост подставляет в запросы к %1$s</string>
     <string name="last_uses">Последние обращения</string>
     <string name="given_to_agent">выдан агенту</string>
-    <string name="given_again">воркеру после перезапуска, чтобы скрывать значение</string>
     <string name="used_for">для %1$s</string>
     <string name="session_deleted">Сессия удалена</string>
     <string name="in_projects">Проекты: %1$s</string>
