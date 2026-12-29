@@ -39,14 +39,14 @@ actions!(
 
 pub fn keys(cx: &mut App) {
     cx.bind_keys([
-        KeyBinding::new("secondary-k", ShowPalette, None),
-        KeyBinding::new("secondary-b", ToggleSidebar, None),
-        KeyBinding::new("secondary-j", ToggleWork, None),
+        KeyBinding::new("ctrl-k", ShowPalette, None),
+        KeyBinding::new("ctrl-b", ToggleSidebar, None),
+        KeyBinding::new("ctrl-j", ToggleWork, None),
         KeyBinding::new("alt-n", NewSessionHere, None),
-        KeyBinding::new("secondary-,", ShowSettings, None),
+        KeyBinding::new("ctrl-,", ShowSettings, None),
         KeyBinding::new("alt-w", NextWaiting, None),
         KeyBinding::new("alt-left", GoBack, None),
-        KeyBinding::new("secondary-q", CloseWindow, None),
+        KeyBinding::new("ctrl-q", CloseWindow, None),
     ]);
 }
 
