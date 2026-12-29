@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { askWorker } from "./api";
+  import SettingsSources from "./SettingsSources.svelte";
   import { folderName } from "./text.svelte";
   import type { Project } from "./wire";
 
@@ -55,6 +56,7 @@ buttons:
     {/if}
   </div>
   {#if error}<div><p class="er" role="alert">{error}</p></div>{/if}
+  <SettingsSources {worker} {dir} />
   {#if project}
     <div>
       {#if empty}

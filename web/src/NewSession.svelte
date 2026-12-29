@@ -23,6 +23,7 @@
   let busy = $state(false);
   let adding = $state(false);
   let importing = $state(false);
+  let more = $state<string[]>([]);
   let gone = false;
 
   onDestroy(() => (gone = true));
@@ -36,6 +37,8 @@
   );
   const dir = $derived(picked || worker?.projects[0] || "");
   const dirs = $derived([...new Set([...(worker?.projects ?? []), ...(dir ? [dir] : [])])]);
+  const others = $derived(worker?.projects.filter((d) => d !== dir) ?? []);
+  const extra = $derived(others.filter((d) => more.includes(d)));
   const installed = $derived(worker?.agents.filter((a) => a.installed) ?? []);
   const agent = $derived(installed.find((a) => a.id === chosenAgent) ?? installed.find((a) => a.id === "claude") ?? installed[0]);
   const ready = $derived(!busy && !!text.trim() && !!dir && !!agent);
@@ -60,7 +63,7 @@
       const place = worktree ? "new_worktree" : "local";
       const id = await link.create(
         worker.name,
-        { dir, extra: [], agent: agent.id, mode, model: null, team: { kind: "single" }, tuning: { effort: null, fast: false }, place },
+        { dir, extra, agent: agent.id, mode, model: null, team: { kind: "single" }, tuning: { effort: null, fast: false }, place },
         { text: sent },
       );
       if (localStorage.getItem(DRAFT) === sent) localStorage.removeItem(DRAFT);
@@ -90,8 +93,8 @@
     <div class="box">
       <textarea aria-label="Задача" placeholder="Что сделать?" rows="4" bind:value={text} oninput={keep} onkeydown={pressed} {@attach focus}></textarea>
       <div class="tools">
-        <Menu label="Проект: {dir || 'не выбран'}" title={dir || "Проект"} class="acc">
-          {#snippet button()}<Icon name="folder" size={13} /><span class="el">{dir ? folderName(dir) : "Проект"}</span><Icon name="chevd" size={12} />{/snippet}
+        <Menu label="Проект: {dir || 'не выбран'}{extra.length ? `, ещё папок: ${extra.length}` : ''}" title={[dir, ...extra].join("\n") || "Проект"} class="acc">
+          {#snippet button()}<Icon name="folder" size={13} /><span class="el">{dir ? folderName(dir) : "Проект"}</span>{#if extra.length}<span>+{extra.length}</span>{/if}<Icon name="chevd" size={12} />{/snippet}
           {#snippet children(close)}
             {#each dirs as d (d)}
               <button type="button" class={["mi", { on: d === dir }]} onclick={() => { picked = d; close(); }}>
@@ -99,6 +102,16 @@
               </button>
             {/each}
             {#if dirs.length}<div class="line"></div>{/if}
+            {#if others.length}
+              <p class="mu sm also">Ещё папки</p>
+              {#each others as d (d)}
+                <label class="mi" title={d}>
+                  <input type="checkbox" checked={more.includes(d)} onchange={(e) => (more = e.currentTarget.checked ? [...more, d] : more.filter((m) => m !== d))} />
+                  <span>{folderName(d)}</span><span class="mu sm el">{d}</span>
+                </label>
+              {/each}
+              <div class="line"></div>
+            {/if}
             <button type="button" class="mi" disabled={!worker?.online} onclick={() => { close(); adding = true; }}><Icon name="plus" size={13} />Добавить проект…</button>
           {/snippet}
         </Menu>
@@ -171,4 +184,5 @@
     .new, section { padding: 12px; }
   }
   .old { justify-self: start; }
+  .also { padding: 2px 9px; }
 </style>

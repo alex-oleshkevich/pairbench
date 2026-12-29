@@ -1,7 +1,9 @@
 import type { Component } from "svelte";
-import type { Row } from "./wire";
+import { SvelteMap } from "svelte/reactivity";
+import type { Row, Sources } from "./wire";
 
 export type Tab = "files" | "terminal" | "browser" | "device" | "pull";
+export type Screen = "reviews" | "issues" | "docs" | "flows";
 
 function kept<T>(name: string, first: T): T {
   try {
@@ -22,6 +24,9 @@ class View {
   part = $state<"agent" | "work">("agent");
   settings = $state<string | null>(null);
   palette = $state(false);
+  screen = $state<Screen | null>(null);
+  project = $state(kept("project", ""));
+  sources = new SvelteMap<string, Sources>();
   /** A place in a file that something asked to show. */
   file = $state.raw<{ path: string; line?: number } | null>(null);
   /** Text that something wants in the message box. */
@@ -29,7 +34,7 @@ class View {
   /** Commands of the project that wait for a terminal. */
   run = $state.raw<{ session: string; command: string } | null>(null);
 
-  keep(name: "sidebar" | "work" | "split") {
+  keep(name: "sidebar" | "work" | "split" | "project") {
     localStorage.setItem(`pairbench.${name}`, JSON.stringify(this[name]));
   }
 
@@ -39,6 +44,7 @@ class View {
   }
 
   show(tab: Tab) {
+    this.screen = null;
     this.tab = tab;
     this.work = true;
     this.part = "work";

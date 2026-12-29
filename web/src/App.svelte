@@ -1,21 +1,28 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import { askProject } from "./api";
   import Composer from "./Composer.svelte";
+  import Docs from "./Docs.svelte";
   import Enter from "./Enter.svelte";
   import Feed from "./Feed.svelte";
+  import Flows from "./Flows.svelte";
   import Icon from "./Icon.svelte";
+  import type { IconName } from "./icons";
+  import Issues from "./Issues.svelte";
   import { link } from "./link.svelte";
   import Menu from "./Menu.svelte";
   import NewSession from "./NewSession.svelte";
   import Palette from "./Palette.svelte";
+  import Reviews from "./Reviews.svelte";
+  import { chosenPlace } from "./Screen.svelte";
   import SessionMenu from "./SessionMenu.svelte";
   import SideChat, { openSide } from "./SideChat.svelte";
   import Settings from "./Settings.svelte";
   import Sidebar from "./Sidebar.svelte";
   import { folderName } from "./text.svelte";
   import Usage from "./Usage.svelte";
-  import { view } from "./view.svelte";
-  import type { Row } from "./wire";
+  import { view, type Screen } from "./view.svelte";
+  import type { Row, Sources } from "./wire";
   import Work from "./Work.svelte";
 
   const row = $derived(link.current ? link.rows.get(link.current) : undefined);
@@ -24,6 +31,27 @@
   const model = $derived(head?.models.find((m) => m.id === head.current_model)?.name ?? head?.current_model);
   const unsent = $derived(link.commands.filter((c) => !c.accepted).length);
   const waiting = $derived([...link.rows.values()].filter((r) => r.state === "waiting" && !r.archived));
+
+  const SCREENS: [Screen, string, IconName][] = [["reviews", "Ревью", "pr"], ["issues", "Задачи", "issue"], ["docs", "Доки", "docs"], ["flows", "Воркфлоу", "flow"]];
+  const place = $derived(chosenPlace());
+  const sources = $derived(place && view.sources.get(place.key));
+  const screens = $derived(SCREENS.filter(([id]) => !(id === "issues" && sources?.issues === "none") && !(id === "docs" && sources?.docs === null)));
+  const flowsWaiting = $derived([...link.workers.values()].reduce((sum, w) => sum + (w.waiting ?? 0), 0));
+  const asking = $derived(waiting.length + flowsWaiting);
+  const unknown = $derived(link.state === "open" && place?.online && !sources ? place.key : null);
+
+  $effect(() => {
+    if (!unknown) return;
+    const [worker, dir] = unknown.split("\n") as [string, string];
+    askProject<Sources>(worker, dir, { sources: null }).then((said) => view.sources.set(`${worker}\n${dir}`, said), () => {});
+  });
+
+  function sessions() {
+    const phone = matchMedia("(width < 720px)").matches;
+    if (phone) link.open(null);
+    else if (view.screen) view.screen = null;
+    else view.toggle("sidebar");
+  }
 
   let main = $state<HTMLElement>();
   let renamed = $state<Row | null>(null);
@@ -73,10 +101,13 @@
 {:else if view.settings !== null}
   <Settings />
 {:else}
-  <div class={["app", { open: row, bare: !view.sidebar }]}>
+  <div class={["app", { open: row && !view.screen, bare: !view.sidebar, screened: view.screen }]}>
     <header>
       <button class="ib back" aria-label="К сессиям" onclick={() => link.open(null)}><Icon name="back" /></button>
-      {#if row}
+      {#if view.screen}
+        {#if place}<span class="mu project el">{folderName(place.dir)}</span><span class="mu project">/</span>{/if}
+        <h1>{SCREENS.find(([id]) => id === view.screen)![1]}</h1>
+      {:else if row}
         <span class="mu project el">{folderName(row.project)}</span><span class="mu project">/</span>
         <Menu label="Действия с сессией" class="name">
           {#snippet button()}<h1 class="el">{row.title || "Новая сессия"}</h1><Icon name="chevd" size={12} />{/snippet}
@@ -93,60 +124,80 @@
       <button class="mu find" onclick={() => (view.palette = true)}><Icon name="search" size={14} /><span>Команды</span> <kbd>Ctrl K</kbd></button>
       <button class="ib" aria-label="Настройки" title="Настройки" onclick={() => (view.settings = "")}><Icon name="gear" /></button>
     </header>
-    {#if row}
+    {#if row && !view.screen}
       <div class="parts" role="tablist">
         <button role="tab" aria-selected={view.part === "agent"} onclick={() => (view.part = "agent")}>Агент</button>
         <button role="tab" aria-selected={view.part === "work"} onclick={() => (view.part = "work")}>Рабочая зона</button>
       </div>
     {/if}
-    <div class="side"><Sidebar {rename} /></div>
-    <main bind:this={main} data-part={view.part}>
-      {#if link.current && row}
-        {#key link.current}
-          <section class="agent" aria-label="Агент" style:width={view.work ? `${view.split}%` : "100%"}>
-            <Feed copy={link.copy} session={link.current} />
-            <Composer copy={link.copy} {row} {worker} />
-          </section>
-          {#if view.work}
-            <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-            <div
-              class="divider"
-              role="separator"
-              tabindex="0"
-              aria-label="Ширина агента"
-              aria-orientation="vertical"
-              aria-valuenow={Math.round(view.split)}
-              onpointerdown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
-              onpointermove={dragged}
-              onpointerup={() => view.keep("split")}
-              onkeydown={nudged}
-            ></div>
-            <div class="work"><Work {row} copy={link.copy} /></div>
-          {/if}
-        {/key}
-        <SideChat />
+    {#if view.screen}
+      {#if !place}
+        <p class="empty none">Проектов пока нет. Они появятся после первой сессии.</p>
       {:else}
-        <NewSession />
+        {#key `${view.screen}\n${place.key}`}
+          {#if view.screen === "reviews"}<Reviews at={place} />{:else if view.screen === "issues"}<Issues at={place} />{:else if view.screen === "docs"}<Docs at={place} />{:else}<Flows at={place} />{/if}
+        {/key}
       {/if}
-    </main>
+    {:else}
+      <div class="side"><Sidebar {rename} /></div>
+      <main bind:this={main} data-part={view.part}>
+        {#if link.current && row}
+          {#key link.current}
+            <section class="agent" aria-label="Агент" style:width={view.work ? `${view.split}%` : "100%"}>
+              <Feed copy={link.copy} session={link.current} />
+              <Composer copy={link.copy} {row} {worker} />
+            </section>
+            {#if view.work}
+              <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+              <div
+                class="divider"
+                role="separator"
+                tabindex="0"
+                aria-label="Ширина агента"
+                aria-orientation="vertical"
+                aria-valuenow={Math.round(view.split)}
+                onpointerdown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+                onpointermove={dragged}
+                onpointerup={() => view.keep("split")}
+                onkeydown={nudged}
+              ></div>
+              <div class="work"><Work {row} copy={link.copy} /></div>
+            {/if}
+          {/key}
+          <SideChat />
+        {:else}
+          <NewSession />
+        {/if}
+      </main>
+    {/if}
     <footer>
-      <button class={["ib", { lit: view.sidebar }]} aria-label="Список сессий" title="Список сессий (Ctrl+B)" aria-pressed={view.sidebar} onclick={() => view.toggle("sidebar")}><Icon name="chat" size={14} /></button>
+      <nav class="places" aria-label="Разделы">
+        <button class={["ib", { lit: view.sidebar && !view.screen }]} aria-label="Список сессий" title="Список сессий (Ctrl+B)" aria-pressed={view.sidebar && !view.screen} onclick={sessions}><Icon name="chat" size={14} /><span>Сессии</span></button>
+        {#each screens as [id, name, icon] (id)}
+          {const count = $derived(id === "flows" ? flowsWaiting : 0)}
+          <button class={["ib", { lit: view.screen === id }]} aria-label={count ? `${name}, ждут вас: ${count}` : name} title={name} aria-pressed={view.screen === id} onclick={() => (view.screen = id)}>
+            <Icon name={icon} size={14} /><span>{name}</span>{#if count}<b>{count}</b>{/if}
+          </button>
+        {/each}
+      </nav>
       <span class="el" role="status">
         {#if link.state !== "open"}
           Нет связи с хостом, подключаюсь{unsent ? `. Ждут отправки: ${unsent}` : ""}
         {:else if worker && !worker.online}
           Воркер {worker.name} не на связи
+        {:else if view.screen}
+          {place?.worker ?? ""}
         {:else if row}
           {row.worker}
         {/if}
       </span>
-      {#if waiting[0]}
-        <button class="waits" onclick={() => link.go(waiting[0]!.id)}><i></i>{waiting.length} {waiting.length === 1 ? "ждёт" : "ждут"} вас</button>
+      {#if asking}
+        <button class="waits" onclick={() => (waiting[0] ? link.go(waiting[0].id) : (view.screen = "flows"))}><i></i>{asking} {asking % 10 === 1 && asking % 100 !== 11 ? "ждёт" : "ждут"} вас</button>
       {/if}
       <span class="grow"></span>
-      {#if row && head?.meta.id === row.id}{#key row.id}<Usage session={row.id} meta={head.meta} />{/key}{/if}
-      {#if model}<span class="el model">{model}</span>{/if}
-      {#if row}<button class={["ib work-button", { lit: view.work }]} aria-label="Рабочая зона" title="Рабочая зона (Ctrl+J)" aria-pressed={view.work} onclick={() => view.toggle("work")}><Icon name="panel" size={14} /></button>{/if}
+      {#if !view.screen && row && head?.meta.id === row.id}{#key row.id}<Usage session={row.id} meta={head.meta} />{/key}{/if}
+      {#if !view.screen && model}<span class="el model">{model}</span>{/if}
+      {#if !view.screen && row}<button class={["ib work-button", { lit: view.work }]} aria-label="Рабочая зона" title="Рабочая зона (Ctrl+J)" aria-pressed={view.work} onclick={() => view.toggle("work")}><Icon name="panel" size={14} /></button>{/if}
     </footer>
   </div>
   <Palette {row} rename={() => row && rename(row)} />
@@ -188,6 +239,10 @@
   .work { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   footer { grid-area: foot; padding: 0 6px; display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--ln); background: var(--bg); font-size: 12px; color: var(--mu); white-space: nowrap; min-width: 0; }
   footer .ib { height: 20px; }
+  .places { display: flex; align-items: center; gap: 2px; }
+  .places span { display: none; }
+  .places b { margin-left: 2px; color: var(--wa); font-size: 11px; }
+  .none { grid-area: side / side / main / main; }
   .lit { background: var(--acs); color: var(--ac); }
   .waits { display: flex; align-items: center; gap: 5px; color: var(--wa); font-weight: 600; }
   .waits i { width: 8px; height: 8px; border-radius: 50%; background: var(--wa); }
@@ -209,8 +264,15 @@
     .app.open .side { display: none; }
     .side { border: 0; }
     .app.open .back { display: inline-flex; }
-    .project, .branch, .find kbd, .find span, .model, footer .ib { display: none; }
-    footer { min-height: 26px; padding: 0 12px; }
+    .app.screened { grid-template: "head" 52px "main" minmax(0, 1fr) "foot" auto / minmax(0, 1fr); }
+    .project, .branch, .find kbd, .find span, .model, .work-button { display: none; }
+    footer { min-height: 26px; padding: 0 12px; flex-wrap: wrap; row-gap: 0; }
+    .none { grid-area: main; }
+    .places { order: 1; width: 100%; }
+    footer .places .ib { flex: 1; width: auto; height: 48px; flex-direction: column; gap: 2px; font-size: 11px; }
+    .places span { display: block; }
+    .places b { position: absolute; margin: -22px 0 0 26px; }
+    .app.open .places, .app:has(:global(.screen.open)) .places { display: none; }
     .parts { grid-area: parts; display: flex; border-bottom: 1px solid var(--ln); }
     .parts button { flex: 1; height: 44px; text-align: center; color: var(--mu); }
     .parts button[aria-selected="true"] { color: var(--ink); font-weight: 500; box-shadow: inset 0 -2px 0 var(--ac); }

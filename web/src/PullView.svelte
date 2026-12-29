@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
-  import { askSession } from "./api";
+  import { askSession, askWorker } from "./api";
   import Icon from "./Icon.svelte";
   import type { IconName } from "./icons";
   import { link } from "./link.svelte";
@@ -100,6 +101,45 @@
     void panel.act("ready", at, () => askSession(at, "change_pull", { number, what: "ready" }));
   }
 
+  let watched = $state<boolean | null>(null);
+  let unwatched = $state("");
+  let asked = 0;
+
+  async function watch(on: boolean | null) {
+    const mine = ++asked;
+    const before = watched;
+    if (on !== null) watched = on;
+    unwatched = "";
+    try {
+      const now = await askWorker(row.worker, "watch", { session: row.id, on });
+      if (mine === asked) watched = now;
+    } catch (error) {
+      if (mine !== asked) return;
+      watched = before;
+      unwatched = (error as Error).message;
+    }
+  }
+
+  const session = $derived(row.id);
+  $effect(() => {
+    void session;
+    untrack(() => {
+      watched = null;
+      watch(null);
+    });
+  });
+
+  const answers = $state<Record<string, string>>({});
+
+  function reply(thread: NonNullable<Pull["remarks"][number]["thread"]>, text: string, resolve: boolean) {
+    const at = row;
+    const what = { pull: $state.snapshot(pull), thread: $state.snapshot(thread), text, resolve };
+    void panel.act(`reply ${thread.id}`, at, async () => {
+      await askSession(at, "reply", what);
+      if (text) delete answers[thread.id];
+    });
+  }
+
   function push() {
     const at = row;
     void panel.act("push", at, () => askSession(at, "push", null));
@@ -124,6 +164,14 @@
     <button class="btn2" disabled={busy} onclick={push}>{panel.busy === "push" ? "Отправляю…" : `Отправить ${many(pull.unpushed, "коммит", "коммита", "коммитов")}`}</button>
   </div>
   {@render failed("push")}
+{/if}
+
+{#if live}
+  <div>
+    <label class="watch"><input type="checkbox" role="switch" checked={watched === true} disabled={watched === null} onchange={(e) => watch(e.currentTarget.checked)} />Агент следит за PR</label>
+    <p class="mu sm">Сообщу агенту об упавшей проверке или конфликте</p>
+    {#if unwatched}<p class="er said" role="alert">{unwatched}</p>{/if}
+  </div>
 {/if}
 
 {#if checks.length}
@@ -169,6 +217,24 @@
       {/if}
     </div>
     <p class="said">{r.text}</p>
+    {#if r.thread}
+      {const thread = $derived(r.thread)}
+      {#if answers[thread.id] === undefined}
+        <div class="do">
+          <button class="acc" aria-label="Ответить: {r.author}" onclick={() => (answers[thread.id] = "")}>Ответить</button>
+          {#if thread.resolvable && !r.resolved}
+            <button class="acc" aria-label="Решено: {r.author}" disabled={busy} onclick={() => reply(thread, "", true)}>Решено</button>
+          {/if}
+        </div>
+      {:else}
+        <textarea class="field" rows="2" aria-label="Ответ: {r.author}" bind:value={answers[thread.id]} {@attach (box) => box.focus()}></textarea>
+        <div class="do">
+          <button class="btn2" disabled={busy || !answers[thread.id]?.trim()} onclick={() => reply(thread, answers[thread.id]!.trim(), false)}>{panel.busy === `reply ${thread.id}` ? "Отправляю…" : "Отправить ответ"}</button>
+          <button class="acc" onclick={() => delete answers[thread.id]}>Отмена</button>
+        </div>
+      {/if}
+      {@render failed(`reply ${thread.id}`)}
+    {/if}
   </li>
 {/snippet}
 
@@ -263,11 +329,14 @@
   .do { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   section .card + .do, details { margin-top: 8px; }
   summary { cursor: pointer; margin-bottom: 6px; }
+  .watch { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+  .remark textarea { height: auto; margin-top: 6px; padding-block: 5px; resize: vertical; }
+  .remark .do { margin-top: 4px; gap: 4px; }
   .merge { display: flex; flex-direction: column; gap: 8px; }
   select { height: 26px; border: 0; border-radius: 4px; background: var(--sf); color: var(--mu); cursor: pointer; }
   select:hover { background: var(--hv); }
   @media (pointer: coarse) {
-    select, summary, .place { min-height: 44px; }
+    select, summary, .place, .watch { min-height: 44px; }
     summary { line-height: 44px; }
     .acts .acc { font-size: 14px; }
   }

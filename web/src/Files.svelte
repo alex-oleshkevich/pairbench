@@ -8,7 +8,7 @@
   import Icon from "./Icon.svelte";
   import { link } from "./link.svelte";
   import Menu from "./Menu.svelte";
-  import { many } from "./text.svelte";
+  import { folderName, many } from "./text.svelte";
   import { view } from "./view.svelte";
   import type { Commit, Row, Span } from "./wire";
 
@@ -228,6 +228,10 @@
     {/if}
   </div>
 
+  {#if copy.head?.meta.extra.length}
+    <p class="only mu sm">Показана основная папка. Файлы и изменения в {copy.head.meta.extra.map((e) => folderName(e.dir)).join(", ")} здесь пока не видны.</p>
+  {/if}
+
   {#if mode === "all"}
     <FilesAll {row} {version} bind:target />
   {:else}
@@ -286,6 +290,7 @@
   .seg button { white-space: nowrap; }
   .top :global(.span) { min-width: 0; max-width: 210px; white-space: nowrap; }
   .head { padding: 2px 9px; }
+  .only { flex: none; padding: 3px 12px; border-bottom: 1px solid var(--ln); }
   .failed { flex: none; padding: 4px 8px 4px 12px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--ln); overflow-wrap: anywhere; }
   .changed { flex: 1; min-height: 0; display: flex; }
   .list { width: 188px; flex: none; overflow: auto; padding: 6px; border-right: 1px solid var(--ln); }

@@ -13,10 +13,13 @@
 
 <script lang="ts">
   import { setContext, tick, untrack } from "svelte";
+  import { later, planned, waiting, when } from "./Composer.svelte";
   import Doing from "./Doing.svelte";
   import FeedPart from "./FeedPart.svelte";
   import { link } from "./link.svelte";
   import RequestCard from "./RequestCard.svelte";
+  import { jump } from "./Search.svelte";
+  import { clock } from "./text.svelte";
 
   interface Props { copy: Copy; session: string }
   let { copy, session }: Props = $props();
@@ -82,20 +85,48 @@
     toEnd();
   }
 
+  const row = $derived(link.rows.get(session));
+  const plan = $derived(waiting(session));
+  const reset = $derived.by(() => {
+    const full = head?.limits?.filter((l) => (l.full || l.used >= 100) && l.resets * 1000 > clock.now) ?? [];
+    return full.length ? Math.max(...full.map((l) => l.resets)) + 60 : null;
+  });
+
+  const shownAt = (parent: string | undefined) => !!parent && under.has(parent);
+
   async function show(id: string) {
     const at = copy.entries.findIndex((e) => e.item.id === id);
     if (at < 0) return;
+    const { parent } = copy.entries[at]!.item;
+    if (shownAt(parent)) {
+      await show(parent!);
+      // The card draws what is in it only after it has opened.
+      await new Promise((done) => setTimeout(done, 50));
+    }
     atEnd = false;
     wanted = Math.floor(at / PART);
     await tick();
-    const card = box.querySelector<HTMLDetailsElement>(`[data-item="${CSS.escape(id)}"]`);
-    if (!card) return;
-    card.open = true;
-    card.scrollIntoView({ block: "start" });
-    card.querySelector("summary")?.focus({ preventScroll: true });
+    const found = box.querySelector<HTMLElement>(`[data-item="${CSS.escape(id)}"]`);
+    if (!found) return;
+    if (found instanceof HTMLDetailsElement) {
+      found.open = true;
+      found.querySelector("summary")?.focus({ preventScroll: true });
+    } else {
+      found.animate([{ outline: "2px solid var(--ac)" }, { outline: "2px solid var(--ac)", offset: 0.7 }, { outline: "2px solid transparent" }], 2500);
+    }
+    found.scrollIntoView({ block: "start" });
     // The parts around it take their real height only now.
-    setTimeout(() => card.scrollIntoView({ block: "start" }), 100);
+    setTimeout(() => found.scrollIntoView({ block: "start" }), 100);
   }
+
+  $effect(() => {
+    const to = jump.to;
+    if (to?.session !== session || !copy.entries.some((e) => e.item.id === to.item)) return;
+    untrack(() => {
+      jump.to = null;
+      show(to.item);
+    });
+  });
 
   $effect(() => {
     const follow = new ResizeObserver(() => {
@@ -145,7 +176,16 @@
       <section class="ask" aria-label="Ход не закончился">
         <strong>Ход не закончился</strong>
         <p class="why">{failed}</p>
-        <div><button class="btn" disabled={sending.length > 0} onclick={again}>Повторить</button></div>
+        {#if plan}<p role="status">Продолжит в {when(plan[0])}</p>{/if}
+        {#if planned.get(session)?.problem}<p class="er" role="alert">{planned.get(session)!.problem}</p>{/if}
+        <div class="row">
+          {#if plan}
+            <button class="btn2" onclick={() => later(row!, [0, ""])}>Отменить</button>
+          {:else if reset && row}
+            <button class="btn" onclick={() => later(row!, [reset!, "Continue."])}>Продолжить в {when(reset)}</button>
+          {/if}
+          <button class={reset || plan ? "btn2" : "btn"} disabled={sending.length > 0} onclick={again}>Повторить</button>
+        </div>
       </section>
     {/if}
     {#if head?.meta.limit_hit}

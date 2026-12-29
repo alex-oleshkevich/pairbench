@@ -1,12 +1,48 @@
-<script lang="ts">
+<script lang="ts" module>
+  import { SvelteMap } from "svelte/reactivity";
   import { askSession, askWorker } from "./api";
+  import { clock } from "./text.svelte";
+  import type { Row } from "./wire";
+
+  export const planned = new SvelteMap<string, { what?: [number, string] | null; problem?: string }>();
+  const asked = new Map<string, number>();
+
+  export async function later(row: Row, what: [number, string] | null): Promise<boolean> {
+    const mine = (asked.get(row.id) ?? 0) + 1;
+    asked.set(row.id, mine);
+    try {
+      const now = await askWorker(row.worker, "later", { session: row.id, what });
+      if (asked.get(row.id) === mine) planned.set(row.id, { what: now });
+      return true;
+    } catch (e) {
+      if (asked.get(row.id) === mine) planned.set(row.id, { ...planned.get(row.id), problem: (e as Error).message });
+      return false;
+    }
+  }
+
+  export function waiting(session: string): [number, string] | null {
+    const what = planned.get(session)?.what;
+    return what && what[0] * 1000 > clock.now ? what : null;
+  }
+
+  export function when(second: number, day = false): string {
+    const date = new Date(second * 1000);
+    const near = !day && date.toDateString() === new Date(clock.now).toDateString();
+    const far = second * 1000 - clock.now > 6 * 86_400_000;
+    return date.toLocaleString("ru", { ...(!near && (far ? { day: "numeric", month: "short" } : { weekday: "short" })), hour: "2-digit", minute: "2-digit" });
+  }
+</script>
+
+<script lang="ts">
+  import { onDestroy, untrack } from "svelte";
   import type { Copy } from "./copy.svelte";
+  import { canDictate, Dictation } from "./dictate.svelte";
   import Icon from "./Icon.svelte";
   import { link } from "./link.svelte";
   import Menu from "./Menu.svelte";
   import { bytes } from "./text.svelte";
   import { view } from "./view.svelte";
-  import type { Mode, Prompt, Row, Tuning, Worker } from "./wire";
+  import type { Mode, Prompt, Tuning, Worker } from "./wire";
 
   interface Props { copy: Copy; row: Row; worker: Worker | undefined }
   let { copy, row, worker }: Props = $props();
@@ -42,6 +78,64 @@
   const agents = $derived(worker?.agents ?? []);
   const next = $derived(meta?.switch?.agent ?? row.agent);
   const loading = $derived(files.some((f) => !f.path && !f.error));
+  const plan = $derived(waiting(row.id));
+  const deferrable = $derived(!!text.trim() && !files.length);
+
+  const id = $derived(row.id);
+  $effect(() => {
+    void id;
+    untrack(() => later(row, null));
+  });
+
+  const dictation = new Dictation();
+  let warned = $state(false);
+  onDestroy(() => dictation.stop());
+
+  function dictate() {
+    warned = !localStorage.getItem("pairbench.dictated");
+    localStorage.setItem("pairbench.dictated", "true");
+    dictation.start();
+  }
+
+  function heard(take: boolean) {
+    const words = dictation.stop();
+    if (take && words) {
+      text = text.trim() ? `${text.trimEnd()} ${words}` : words;
+      keep();
+    }
+    queueMicrotask(() => box.focus());
+  }
+
+  function escaped(event: KeyboardEvent) {
+    if (!dictation.on || event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    heard(false);
+  }
+
+  function times(): [string, number][] {
+    const now = new Date();
+    const at = (days: number, hour: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, hour).getTime() / 1000;
+    const all: [string, number][] = [["Через час", Math.floor(now.getTime() / 1000) + 3600], ["Сегодня вечером", at(0, 19)], ["Завтра в 9", at(1, 9)]];
+    return all.filter(([, second]) => second * 1000 > now.getTime());
+  }
+
+  async function defer(second: number) {
+    if (!deferrable || !(second * 1000 > Date.now())) return;
+    const sent = text;
+    const { context } = await prompt();
+    const done = await later(row, [second, context ? `${sent.trim()}\n\n${context}` : sent.trim()]);
+    if (done && text === sent) {
+      text = "";
+      keep();
+    }
+  }
+
+  function chosenTime(event: SubmitEvent, close: () => void) {
+    event.preventDefault();
+    defer(new Date(String(new FormData(event.currentTarget as HTMLFormElement).get("time"))).getTime() / 1000);
+    close();
+  }
 
   $effect(() => {
     const wanted = view.insert;
@@ -208,6 +302,8 @@
   }
 </script>
 
+<svelte:window onkeydowncapture={escaped} />
+
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="composer" ondragover={(e) => e.preventDefault()} ondrop={dropped}>
   {#if hints.length}
@@ -243,6 +339,13 @@
       <button onclick={() => choose(row.agent)}>Отменить</button>
     </p>
   {/if}
+  {#if plan}
+    <p class="row note sm">
+      <span class="grow el" title={plan[1]}>Отправится {when(plan[0])}: {plan[1]}</span>
+      <button onclick={() => later(row, [0, ""])}>Отменить</button>
+    </p>
+  {/if}
+  {#if planned.get(row.id)?.problem}<p class="er sm" role="alert">{planned.get(row.id)!.problem}</p>{/if}
   {#if files.length}
     <div class="files">
       {#each files as file, n (n)}
@@ -254,7 +357,21 @@
       {/each}
     </div>
   {/if}
+  {#if dictation.on}
+    <p class="said" aria-live="polite">{text} <span class="mu">{dictation.text}</span></p>
+    <div class="row">
+      {#if dictation.problem}
+        <span class="er sm grow" role="alert">{dictation.problem}</span>
+      {:else}
+        <i class="rec"></i><span class="grow">Слушаю, {Math.floor(dictation.seconds / 60)}:{String(dictation.seconds % 60).padStart(2, "0")}</span>
+      {/if}
+      <button class="btn2" onclick={() => heard(false)}>Отмена</button>
+      <button class="btn" onclick={() => heard(true)} {@attach (button) => button.focus()}>Готово</button>
+    </div>
+    {#if warned}<p class="mu sm">Речь распознаёт браузер, запись может уйти его разработчику.</p>{/if}
+  {/if}
   <textarea
+    class={{ off: dictation.on }}
     bind:this={box}
     rows="2"
     aria-label="Сообщение агенту"
@@ -267,7 +384,7 @@
     onpaste={pasted}
     onblur={() => (typed = "")}
   ></textarea>
-  <div class="row tools">
+  <div class={["row tools", { off: dictation.on }]}>
     <button class="ib" aria-label="Приложить файл" title="Приложить файл" onclick={() => picker.click()}><Icon name="clip" /></button>
     <input bind:this={picker} type="file" multiple hidden onchange={(e) => { add([...(e.currentTarget.files ?? [])]); e.currentTarget.value = ""; }} />
     {#if meta}
@@ -314,11 +431,28 @@
         {/snippet}
       </Menu>
     {/if}
-    <span class="grow"></span>
-    {#if meta?.in_turn}
-      <button class="ib" aria-label="Стоп" title="Остановить агента" disabled={copy.head?.interrupting} onclick={() => link.to(row.id, "stop")}><Icon name="stop" /></button>
-    {/if}
-    <button class="btn" disabled={(!text.trim() && !files.length) || loading} title="Enter. Ctrl+Enter отправляет сразу, не дожидаясь конца хода" onclick={() => send()}>{meta?.in_turn ? "В очередь" : "Отправить"}</button>
+    <div class="end">
+      {#if meta?.in_turn}
+        <button class="ib" aria-label="Стоп" title="Остановить агента" disabled={copy.head?.interrupting} onclick={() => link.to(row.id, "stop")}><Icon name="stop" /></button>
+      {/if}
+      {#if canDictate}
+        <button class="ib" aria-label="Продиктовать" title="Продиктовать" onclick={dictate}><Icon name="mic" /></button>
+      {/if}
+      <button class="btn" disabled={(!text.trim() && !files.length) || loading} title="Enter. Ctrl+Enter отправляет сразу, не дожидаясь конца хода" onclick={() => send()}>{meta?.in_turn ? "В очередь" : "Отправить"}</button>
+      <Menu label="Отправить позже" class="ib" up>
+        {#snippet button()}<Icon name="chevd" size={14} />{/snippet}
+        {#snippet children(close)}
+          <p class="mu sm head">{files.length ? "Отложить можно только текст, без файлов" : text.trim() ? "Отправить позже" : "Отправить позже: сначала напишите"}</p>
+          {#each times() as [label, second] (label)}
+            <button class="mi" disabled={!deferrable} onclick={() => (close(), defer(second))}>{label}<span class="grow"></span><span class="mu sm">{when(second)}</span></button>
+          {/each}
+          <form class="own" onsubmit={(e) => chosenTime(e, close)}>
+            <label>Своё время <input type="datetime-local" name="time" required /></label>
+            <button class="btn2" disabled={!deferrable}>Назначить</button>
+          </form>
+        {/snippet}
+      </Menu>
+    </div>
   </div>
 </div>
 
@@ -327,12 +461,21 @@
   .composer:focus-within { border-color: var(--ac); }
   textarea { width: 100%; padding: 0; border: 0; outline: 0; background: none; resize: none; field-sizing: content; max-height: 40vh; }
   .hints { position: absolute; z-index: 3; left: 0; right: 0; bottom: calc(100% + 4px); padding: 4px; max-height: 320px; overflow: auto; border: 1px solid var(--ln); border-radius: 7px; background: var(--sf); box-shadow: 0 8px 24px rgb(16 20 21 / 0.18); }
-  .tools { gap: 2px; margin-left: -5px; }
+  .tools { flex-wrap: wrap; gap: 2px; margin-left: -5px; }
+  .end { display: flex; align-items: center; gap: 2px; margin-left: auto; }
   .queued { padding-bottom: 6px; border-bottom: 1px solid var(--ln); }
   .note { color: var(--ac); }
   .note button { text-decoration: underline; }
   .files { display: flex; flex-wrap: wrap; gap: 6px; }
   .file { max-width: 260px; height: 24px; padding: 0 6px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--ln); border-radius: 5px; }
   .two { padding-block: 4px; flex-direction: column; align-items: start; gap: 0; }
+  .off { display: none; }
+  .said { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow: auto; }
+  .rec { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--er); }
+  .head { padding: 4px 9px; }
+  .own { padding: 4px 9px; display: flex; flex-wrap: wrap; align-items: end; gap: 6px; }
+  .own label { display: grid; gap: 2px; }
+  .own input { height: 26px; border: 1px solid var(--ln); border-radius: 4px; background: var(--sf); }
+  @media (pointer: coarse) { .own input { height: 44px; } }
   select { height: 24px; border: 1px solid var(--ln); border-radius: 4px; background: var(--sf); }
 </style>

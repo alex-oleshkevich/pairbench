@@ -1,5 +1,6 @@
 import { SvelteMap } from "svelte/reactivity";
 import { Copy } from "./copy.svelte";
+import { view } from "./view.svelte";
 import type { Do, FromClient, NewSession, Place, Prompt, Result, Row, Switch, ToClient, What, Worker } from "./wire";
 
 const KEY = "pairbench.key";
@@ -80,6 +81,7 @@ class Link {
   }
 
   open(id: string | null) {
+    view.screen = null;
     if (id !== this.current) this.beside = null;
     this.current = id;
     this.copy = id ? this.#copyOfSession(id) : new Copy();

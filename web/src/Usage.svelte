@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { when } from "./Composer.svelte";
   import { link } from "./link.svelte";
   import Menu from "./Menu.svelte";
   import type { Head } from "./wire";
@@ -8,6 +9,8 @@
 
   const usage = $derived(meta.usage);
   const full = $derived(usage.window ? Math.round((usage.context / usage.window) * 100) : null);
+  const limits = $derived(link.copy.head?.meta.id === session ? (link.copy.head.limits ?? []) : []);
+  const span = (minutes: number) => (minutes === 300 ? "5 часов" : minutes === 10080 ? "Неделя" : `${Math.round(minutes / 60)} ч`);
   const count = new Intl.NumberFormat("ru");
   const money = (value: number) => `${value.toLocaleString("ru", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $`;
 
@@ -35,6 +38,11 @@
         <progress max={usage.window} value={usage.context} aria-label="Заполнен контекст"></progress>
         <hr />
       {/if}
+      {#each limits as limit, n (n)}
+        <div>{span(limit.minutes)}: {Math.round(limit.used)} %, <span class="mu">сброс {when(limit.resets, true)}</span></div>
+        <progress class={{ spent: limit.full || limit.used >= 100 }} max="100" value={limit.used} aria-label="Лимит: {span(limit.minutes)}"></progress>
+      {/each}
+      {#if limits.length}<hr />{/if}
       <div class="line2"><span>Вход</span><span>{count.format(usage.input)}</span></div>
       <div class="line2 mu"><span>из них из кэша</span><span>{count.format(usage.cached)}</span></div>
       <div class="line2"><span>Выход</span><span>{count.format(usage.output)}</span></div>
@@ -61,6 +69,8 @@
   progress::-webkit-progress-bar { background: var(--ln); }
   progress::-webkit-progress-value { background: var(--ac); }
   progress::-moz-progress-bar { background: var(--ac); }
+  .spent::-webkit-progress-value { background: var(--er); }
+  .spent::-moz-progress-bar { background: var(--er); }
   hr { margin: 4px 0; border: 0; border-top: 1px solid var(--ln); }
   .field { height: 26px; min-width: 0; flex: 1; }
   @media (pointer: coarse) {

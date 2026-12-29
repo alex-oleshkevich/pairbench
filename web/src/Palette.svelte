@@ -3,6 +3,7 @@
   import Icon from "./Icon.svelte";
   import type { IconName } from "./icons";
   import { link } from "./link.svelte";
+  import Search from "./Search.svelte";
   import { openSide } from "./SideChat.svelte";
   import { folderName } from "./text.svelte";
   import { view } from "./view.svelte";
@@ -11,12 +12,13 @@
   interface Props { row: Row | undefined; rename: () => void }
   let { row, rename }: Props = $props();
 
-  interface Entry { icon: IconName; label: string; about: string; run: () => void }
+  interface Entry { icon: IconName; label: string; about: string; said?: true; run: () => void }
 
   let dialog: HTMLDialogElement;
   let text = $state("");
   let chosen = $state(0);
   let files = $state.raw<string[]>([]);
+  let said = $state.raw<(Entry & { said: true })[]>([]);
 
   $effect(() => {
     if (!view.palette) return dialog.close();
@@ -51,6 +53,12 @@
         ["fork", "Сделать копию сессии", "", () => link.copyOf(id, "duplicate").then((copy) => link.open(copy), (e: Error) => (link.problem = e.message))],
       );
     }
+    all.push(
+      ["pr", "Ревью", "Pull request проекта", () => (view.screen = "reviews")],
+      ["issue", "Задачи", "", () => (view.screen = "issues")],
+      ["docs", "Доки", "", () => (view.screen = "docs")],
+      ["flow", "Воркфлоу", "", () => (view.screen = "flows")],
+    );
     return all.map(([icon, label, about, run]) => ({ icon, label, about, run }));
   });
 
@@ -66,7 +74,7 @@
     const fits = (entry: Entry) => words.every((w) => `${entry.label} ${entry.about}`.toLowerCase().includes(w));
     const names = files.map((path): Entry => ({ icon: "file", label: folderName(path), about: path, run: () => view.openFile(path) }));
     if (!words.length) return [...commands.slice(0, 9), ...sessions.slice(0, 6)];
-    return [...commands.filter(fits).slice(0, 9), ...sessions.filter(fits).slice(0, 8), ...names.filter(fits).slice(0, 12)];
+    return [...commands.filter(fits).slice(0, 9), ...sessions.filter(fits).slice(0, 8), ...names.filter(fits).slice(0, 12), ...said];
   });
 
   function run(entry: Entry | undefined) {
@@ -87,16 +95,18 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <dialog bind:this={dialog} aria-label="Команды" onclose={() => (view.palette = false)} onclick={(e) => e.target === dialog && dialog.close()}>
-  <input aria-label="Команда, сессия или файл" placeholder="Команда, сессия или файл" role="combobox" aria-expanded="true" aria-controls="found" bind:value={text} oninput={() => (chosen = 0)} onkeydown={pressed} />
+  <input aria-label="Команда, сессия или файл" placeholder="Команда, сессия, файл или слова из разговора" role="combobox" aria-expanded="true" aria-controls="found" bind:value={text} oninput={() => (chosen = 0)} onkeydown={pressed} />
   <div id="found" role="listbox" aria-label="Найдено">
     {#each found as entry, n (n)}
-      <button class={["mi", { on: n === chosen }]} role="option" aria-selected={n === chosen} onclick={() => run(entry)}>
+      {#if entry.said && !found[n - 1]?.said}<p class="mu sm group" role="presentation">В разговорах</p>{/if}
+      <button class={["mi", { on: n === chosen, said: entry.said }]} role="option" aria-selected={n === chosen} onclick={() => run(entry)}>
         <Icon name={entry.icon} size={14} /><span class="el">{entry.label}</span><span class="grow"></span><span class="mu sm el">{entry.about}</span>
       </button>
     {:else}
       <p class="mu none">Ничего не нашлось.</p>
     {/each}
   </div>
+  {#if view.palette}<Search {text} bind:entries={said} />{/if}
 </dialog>
 
 <style>
@@ -105,4 +115,6 @@
   [role="listbox"] { max-height: 50vh; overflow: auto; padding: 4px; }
   .mi .el { max-width: 60%; }
   .none { padding: 12px; }
+  .said .mu { max-width: 35%; }
+  .group { padding: 6px 9px 2px; }
 </style>
