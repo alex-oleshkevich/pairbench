@@ -526,7 +526,7 @@
       </Menu>
     {/if}
     <div class="end">
-      {#if meta?.in_turn}
+      {#if meta?.in_turn || meta?.held}
         <button class="ib" aria-label={t("Стоп")} title={t("Остановить агента")} disabled={copy.head?.interrupting} onclick={() => link.to(row.id, "stop")}><Icon name="stop" /></button>
       {/if}
       {#if canDictate && !text.trim() && !files.length}
