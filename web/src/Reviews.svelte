@@ -230,7 +230,7 @@
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <div class="about" onclickcapture={noFiles}>
           <h1>{pull.title}</h1>
-          <p class="mu sm">{STATES[pull.state]}, {pull.head} → {pull.base}{pull.review ? `, ${REVIEWS[pull.review] ?? pull.review}` : ""}</p>
+          <p class="mu sm">{STATES[pull.state]}, {pull.head} → {pull.base}{pull.review && (pull.state === "open" || pull.state === "draft") ? `, ${REVIEWS[pull.review] ?? pull.review}` : ""}</p>
           {#if pull.conflicts}<p class="er sm">{t("Есть конфликты с {0}.", pull.base)}</p>{/if}
           {#if pull.body.trim()}
             {#key pull.number}<PullBody text={pull.body} />{/key}
@@ -259,7 +259,7 @@
                   <textarea class="box" rows="1" aria-label={t("Ответ для {0}", r.author)} placeholder={t("Ответить")} bind:value={answers[thread.id]}></textarea>
                   <button class="btn2" disabled={!!replying || !answers[thread.id]?.trim()} onclick={() => reply(thread, false)}>{t("Ответить")}</button>
                   {#if thread.resolvable && !r.resolved}
-                    <button class="btn2" disabled={!!replying} onclick={() => reply(thread, true)}>{t("Решено")}</button>
+                    <button class="btn2" disabled={!!replying} onclick={() => reply(thread, true)}>{t("Отметить решённым")}</button>
                   {/if}
                   {#if replyError?.id === thread.id}<p class="er sm" role="alert">{replyError.text}</p>{/if}
                 </div>

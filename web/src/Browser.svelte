@@ -313,9 +313,9 @@
   <button class={["ib", { lit: mobile }]} aria-label={mobile ? t("Компьютер") : t("Телефон")} title={mobile ? t("Показать как на компьютере") : t("Показать как на телефоне")} aria-pressed={mobile} onclick={() => (mobile = !mobile)}><Icon name="phone" /></button>
   <button class={["ib", { lit: pick }]} aria-label={t("Указать элемент")} title={t("Указать элемент")} aria-pressed={!!pick} disabled={!tab} onclick={() => (pick = pick ? null : "armed")}><Icon name="pick" /></button>
   <button class={["acc", { lit: logged }]} aria-pressed={logged} disabled={!tab} onclick={() => ((logged = !logged), (record = null))}>{t("Консоль")}{#if errors}<b class="er" aria-label={t("ошибок: {0}", errors)}>{errors}</b>{/if}</button>
-  <button class="acc" disabled={!tab} onclick={() => screen.send("picture")}>{t("Снимок")}</button>
+  <button class="acc" disabled={!tab} onclick={() => screen.send("picture")}>{t("Снимок в сообщение")}</button>
   {#if local}
-    <button class="btn2 here" aria-label={t("Открыть у себя")} title={t("Открыть у себя")} onclick={() => openHere(local)}><Icon name="ext" size={14} /><span>{t("Открыть у себя")}</span></button>
+    <button class="btn2 here" aria-label={t("Открыть на этом устройстве")} title={t("Открыть на этом устройстве")} onclick={() => openHere(local)}><Icon name="ext" size={14} /><span>{t("Открыть на этом устройстве")}</span></button>
   {/if}
 </div>
 
@@ -366,7 +366,7 @@
       <code class="el">{pick.element.selector}</code>
       <div class="row">
         <input class="field" aria-label={t("Что с ним сделать?")} placeholder={t("Что с ним сделать?")} bind:value={question} {@attach focused} />
-        <button class="btn">{t("Отдать агенту")}</button>
+        <button class="btn">{t("Вставить в сообщение")}</button>
         <button type="button" class="ib" aria-label={t("Отменить")} title={t("Отменить")} onclick={() => (pick = null)}><Icon name="x" /></button>
       </div>
     </form>
@@ -443,7 +443,7 @@
     <div class="bar">
       <span class="grow">{t("Консоль")}</span>
       <button class="btn2" onclick={() => screen.send("record")}>{t("Обновить")}</button>
-      <button class="btn2" disabled={!failed} onclick={handErrors}>{t("Отдать агенту")}</button>
+      <button class="btn2" disabled={!failed} onclick={handErrors}>{t("Вставить в сообщение")}</button>
       <button class="ib" aria-label={t("Закрыть консоль")} title={t("Закрыть")} onclick={() => (logged = false)}><Icon name="x" size={12} /></button>
     </div>
     <div class="lines">

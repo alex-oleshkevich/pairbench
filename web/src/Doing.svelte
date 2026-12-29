@@ -3,6 +3,7 @@
   import type { Copy } from "./copy.svelte";
   import Icon from "./Icon.svelte";
   import { link } from "./link.svelte";
+  import { many } from "./text.svelte";
   import type { Task } from "./wire";
   import { t } from "./words";
 
@@ -20,7 +21,7 @@
   const count = $derived.by(() => {
     const agents = tasks.filter((t) => t.agent).length;
     const commands = tasks.length - agents;
-    const text = [agents && t("субагенты {0}", agents), commands && t("команды {0}", commands)].filter(Boolean).join(", ");
+    const text = [agents && t("субагенты {0}", agents), commands && t("работает в фоне: {0}", many(commands, "команда", "команды", "команд"))].filter(Boolean).join(", ");
     return text && text[0]!.toUpperCase() + text.slice(1);
   });
 

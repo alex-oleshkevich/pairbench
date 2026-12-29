@@ -2,6 +2,7 @@
   import FeedItem from "./FeedItem.svelte";
   import Icon from "./Icon.svelte";
   import { many } from "./text.svelte";
+  import { planFile, stopped as wasStopped } from "./rules";
   import type { Item } from "./wire";
   import { t } from "./words";
 
@@ -12,17 +13,24 @@
 
   const tools = $derived(items.filter((i): i is Tool => i.kind === "tool"));
   const running = $derived(tools.findLast((t) => t.status === "running"));
-  const failed = $derived(tools.filter((t) => t.status === "failed").length);
-  const declined = $derived(tools.filter((t) => t.status === "declined").length);
+  const failed = $derived(tools.filter((t) => t.status === "failed" && !wasStopped(t)).length);
+  const declined = $derived(tools.filter((t) => t.status === "declined"));
+  const halted = $derived(tools.filter(wasStopped));
+  const form = (n: number) => {
+    if (n % 10 === 1 && n % 100 !== 11) return 0;
+    return n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 1 : 2;
+  };
+  function refused(list: Tool[], commands: [string, string, string], other: [string, string, string]): string {
+    const count = list.length;
+    const command = list.every((t) => t.tool === "execute");
+    const what = command ? many(count, "команда", "команды", "команд") : many(count, "действие", "действия", "действий");
+    return (command ? commands : other)[form(count)]!.replace("{0}", what);
+  }
   const summary = $derived.by(() => {
-    const tried = tools.filter((t) => t.status !== "declined");
-    const files = new Set(tried.filter((t) => t.tool === "edit").map((t) => t.title)).size;
+    const tried = tools.filter((t) => t.status !== "declined" && !wasStopped(t));
+    const files = new Set(tried.filter((t) => t.tool === "edit" && !planFile(t.title)).map((t) => t.title)).size;
     const commands = tried.filter((t) => t.tool === "execute").length;
     const rest = tried.length - tried.filter((t) => t.tool === "edit" || t.tool === "execute").length;
-    const form = (n: number) => {
-      if (n % 10 === 1 && n % 100 !== 11) return 0;
-      return n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 1 : 2;
-    };
     const changed = many(files, "файл", "файла", "файлов");
     const ran = many(commands, "команда", "команды", "команд");
     const parts = [
@@ -40,7 +48,7 @@
     {#if running}
       <i></i><span class="el">{running.name}{running.title ? `: ${running.title}` : ""}</span>
     {:else}
-      {#if summary}<span>{summary}</span>{/if}{#if declined}<span class="wa">{t("Отклонено: {0}", declined)}</span>{/if}{#if failed}<span class="er">{t("с ошибкой: {0}", failed)}</span>{/if}
+      {#if summary}<span>{summary}</span>{/if}{#if declined.length}<span class="wa">{refused(declined, [t("отклонена {0}"), t("отклонены {0}"), t("отклонено {0}")], [t("отклонено {0}"), t("отклонено {0}"), t("отклонено {0}")])}</span>{/if}{#if halted.length}<span>{refused(halted, [t("остановлена {0}"), t("остановлены {0}"), t("остановлено {0}")], [t("остановлено {0}"), t("остановлено {0}"), t("остановлено {0}")])}</span>{/if}{#if failed}<span class="er">{t("с ошибкой: {0}", failed)}</span>{/if}
     {/if}
     <Icon name="chev" size={12} />
   </summary>

@@ -3,9 +3,12 @@
   import Icon from "./Icon.svelte";
   import { link } from "./link.svelte";
   import Menu from "./Menu.svelte";
+  import { view } from "./view.svelte";
   import { nested } from "./nest";
+  import { projectName, ready, shelf } from "./rules";
   import SessionMenu from "./SessionMenu.svelte";
-  import { ago, clock, folderName } from "./text.svelte";
+  import { when } from "./Composer.svelte";
+  import { ago, clock } from "./text.svelte";
   import { t } from "./words";
   import type { Row } from "./wire";
 
@@ -14,24 +17,26 @@
 
   const STATES = { running: t("Работает"), waiting: t("Ждёт вас"), failed: t("Ошибка"), ready: t("Готово") };
 
-  function isLater(row: Row) {
-    return row.folder?.startsWith("later:") && Number(row.folder.slice(6)) > clock.now / 1000 && row.state !== "waiting";
-  }
-
   const all = $derived([...link.rows.values()].filter((r) => !r.beside).sort((a, b) => b.updated - a.updated));
-  const pinned = $derived(all.filter((r) => !r.archived && r.folder === "pinned"));
-  const later = $derived(all.filter((r) => !r.archived && isLater(r)));
-  const done = $derived(all.filter((r) => r.archived));
+  const pinned = $derived(all.filter((r) => shelf(r, clock.now) === "pinned"));
+  const later = $derived(all.filter((r) => shelf(r, clock.now) === "later"));
+  const done = $derived(all.filter((r) => shelf(r, clock.now) === "done"));
   const projects = $derived.by(() => {
     const groups = new Map<string, Row[]>();
     for (const row of all) {
-      if (row.archived || row.folder === "pinned" || isLater(row)) continue;
-      const own = groups.get(row.project);
+      if (shelf(row, clock.now)) continue;
+      const key = `${row.worker}\n${row.project}`;
+      const own = groups.get(key);
       if (own) own.push(row);
-      else groups.set(row.project, [row]);
+      else groups.set(key, [row]);
     }
     return [...groups];
   });
+
+  function newSession() {
+    link.open(null);
+    view.composing = true;
+  }
 
   let list: HTMLElement;
   const shown = () => [...list.querySelectorAll<HTMLElement>(".session")].filter((s) => s.checkVisibility());
@@ -57,9 +62,11 @@
 {#snippet session(row: Row, depth: number)}
   <div class={["session", { on: row.id === link.current }]} data-id={row.id}>
     <button class="open" style:margin-left="{depth * 14}px" aria-current={row.id === link.current} onclick={() => link.open(row.id)}>
-      <span class="dot {row.state}" role="img" aria-label={STATES[row.state]} title={STATES[row.state]}></span>
-      <span class={["grow el", { unread: row.unread }]}>{row.title || t("Новая сессия")}</span>
-      <time class="mu sm">{ago(row.updated)}</time>
+      {const behind = $derived(row.state === "ready" && !ready(row))}
+      {const state = $derived(behind ? t("Работает в фоне") : STATES[row.state])}
+      <span class="dot {behind ? "behind" : row.state}" role="img" aria-label={state} title={state}></span>
+      <span class={["grow el", { unread: row.unread }]} title={row.title}>{row.title || t("Новая сессия")}</span>
+      <time class="mu sm">{shelf(row, clock.now) === "later" ? t("до {0}", when(Number(row.folder!.slice(6)))) : ago(row.updated)}</time>
     </button>
     <Menu label={t("Действия с сессией")} class="ib more">
       {#snippet button()}<Icon name="more" size={14} />{/snippet}
@@ -71,14 +78,14 @@
 <nav bind:this={list} aria-label={t("Сессии")}>
   <div class="head">
     <h2 class="grow">{t("Сессии")}</h2>
-    <button class="ib" aria-label={t("Новая сессия")} title={t("Новая сессия (Alt+N)")} onclick={() => link.open(null)}><Icon name="plus" /></button>
+    <button class="ib" aria-label={t("Новая сессия")} title={t("Новая сессия (Alt+N)")} onclick={newSession}><Icon name="plus" /></button>
   </div>
   {#if pinned.length}
     <h3>{t("Закреплённые")}</h3>
     {#each nested(pinned) as [row, depth] (row.id)}{@render session(row, depth)}{/each}
   {/if}
-  {#each projects as [project, rows] (project)}
-    <h3 title={project}>{folderName(project)}</h3>
+  {#each projects as [key, rows] (key)}
+    <h3 title={rows[0]!.project}>{projectName(rows[0]!.project, rows[0]!.worker, link.workers.values())}</h3>
     {#each nested(rows) as [row, depth] (row.id)}{@render session(row, depth)}{/each}
   {/each}
   {#if !all.length && link.state === "open"}<p class="mu none">{t("Сессий пока нет.")}</p>{/if}
@@ -113,6 +120,7 @@
   .running { border: 2px solid var(--ac); border-right-color: transparent; animation: turn 1.2s linear infinite; }
   .waiting { background: var(--wa); }
   .failed { background: var(--er); }
+  .behind { border: 2px solid var(--ac); }
   .none { padding: 8px; }
   @keyframes turn { to { transform: rotate(1turn); } }
   @media (prefers-reduced-motion: reduce) { .running { animation: none; } }

@@ -4,7 +4,7 @@
   import SettingsConnect from "./SettingsConnect.svelte";
   import SettingsRevoke from "./SettingsRevoke.svelte";
   import SettingsTrees from "./SettingsTrees.svelte";
-  import { ago } from "./text.svelte";
+  import { since } from "./text.svelte";
   import { t } from "./words";
   import type { Key } from "./wire";
 
@@ -44,14 +44,13 @@
         <div class="grow">
           <h3 class="el">{name}</h3>
           <p class={["sm", worker?.online ? "mu" : "wa"]}>
-            {worker?.online ? t("На связи") : own[0] ? t("Не на связи, был: {0}", ago(own[0].seen)) : t("Не на связи")}
+            {worker?.online ? t("На связи") : own[0] ? t("Не на связи, был: {0}", since(own[0].seen)) : t("Не на связи")}
           </p>
           {#if worker?.agents.length}
             <p class="mu sm">{worker.agents.map((a) => `${a.name}: ${a.installed ? t("установлен") : t("не установлен")}`).join(", ")}</p>
           {/if}
         </div>
-        {#each own as key (key.id)}<SettingsRevoke id={key.id} {name} done={load} />{/each}
-        {#if worker && !worker.online}<SettingsRevoke {name} done={load} />{/if}
+        {#if own.length || (worker && !worker.online)}<SettingsRevoke {name} keys={own.map((k) => k.id)} done={load} />{/if}
       </div>
     </div>
     {#if worker?.online}<SettingsTrees worker={name} />{/if}

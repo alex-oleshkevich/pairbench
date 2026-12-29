@@ -38,9 +38,9 @@
   <h1>{t("Подключить это устройство")}</h1>
   <p class="mu">{t("Введите PIN. Его показывают «Настройки → Устройства» на уже подключённом устройстве или команда")} <code>pairbench pair</code> {t("на хосте.")}</p>
   {#if link.key && !link.code}<p class="wa" role="status">{t("Хост больше не пускает это устройство.")}</p>{/if}
-  <input class="field" aria-label="PIN" autocomplete="one-time-code" inputmode="numeric" placeholder={t("6 цифр")} required bind:value={code} />
+  <input class="field" aria-label="PIN" autocomplete="one-time-code" inputmode="numeric" placeholder={t("6 цифр")} required bind:value={() => code, (v) => (code = v.replace(/[^\d\s]/g, ""))} />
   {#if error}<p class="er" role="alert">{error}</p>{/if}
-  <button class="btn" disabled={busy}>{busy ? t("Подключаю") : t("Подключить")}</button>
+  <button class="btn" disabled={busy || !/^\d{6}$/.test(code.replace(/\s/g, ""))}>{busy ? t("Подключаю") : t("Подключить")}</button>
 </form>
 
 <style>

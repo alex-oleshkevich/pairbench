@@ -120,6 +120,7 @@ export interface Row {
   project: string;
   branch: string | null;
   state: State;
+  commands?: number;
   unread: boolean;
   archived: boolean;
   updated: number;
@@ -135,11 +136,14 @@ export interface Row {
 export interface Worker {
   name: string;
   /** One with modes of its own does not know ours. */
-  agents: { id: string; name: string; installed: boolean; own_modes?: boolean }[];
+  agents: { id: string; name: string; installed: boolean; own_modes?: boolean; cools?: boolean }[];
   projects: string[];
   online: boolean;
   /** Runs of workflows that wait for a person. */
   waiting?: number;
+  failed?: number;
+  android?: string[];
+  compact?: Compact;
 }
 
 export interface Talk { agent: string; id: string; title: string; cwd: string; updated: number; file: string }
@@ -199,7 +203,7 @@ export type FromClient =
 
 /** A `list` or a `step` that is large comes as binary frames of 32 KB, the last one shorter: the same JSON, gzip. The order of all frames holds. */
 export type ToClient =
-  | { list: { workers: Record<string, Worker>; sessions: Row[] } }
+  | { list: { workers: Record<string, Worker>; sessions: Row[]; version?: string } }
   | { worker: Worker }
   /** The worker was removed. */
   | { no_worker: string }
@@ -266,7 +270,8 @@ export interface Of {
 }
 
 export interface Tree { path: string; origin: string | null; branch: string | null; sessions: string[]; size: number; kept: string | null }
-export interface Rules { on: boolean; done_days: number; idle_days: number }
+export type Compact = "return" | "before" | "never";
+export interface Rules { on: boolean; done_days: number; idle_days: number; compact: Compact }
 export interface Project { trusted: boolean; about: { prepare: string | null; copy: string[]; buttons: Record<string, string> } }
 
 /** What a worker is asked, and what it answers. */
@@ -278,7 +283,8 @@ export interface Query {
   folders: [string, { dir: string; git: boolean; folders: [string, boolean][] }];
   clone: [{ address: string; into: string }, string];
   trees: [null, Tree[]];
-  tidy: [string, null];
+  tidy: [{ path: string; files: boolean }, null];
+  drop_project: [string, null];
   rules: [Rules | null, Rules];
   project: [string, Project];
   trust: [[string, boolean], null];
@@ -298,6 +304,7 @@ export interface Query {
   /** For a run that was interrupted or failed: does its step again, or goes on after it. */
   resume_flow: [{ run: string; skip: boolean }, null];
   stop_flow: [string, null];
+  seen_flow: [string, null];
   /** Whether the agent hears of failed checks and conflicts of its pull request. `null` only asks. */
   watch: [{ session: string; on: boolean | null }, boolean];
   /** A message for a time to come, a second and the text. `null` only asks, an empty text takes it back. */
@@ -486,6 +493,7 @@ export interface FlowRun {
   input: string;
   started: number;
   state: "running" | "waiting" | "interrupted" | "failed" | "done" | "stopped";
+  seen?: boolean;
   /** Of the steps that are over. The step at `done.length` goes on now. */
   done: { output: string; session: string | null; from: number; to: number; failed: boolean }[];
   session: string | null;

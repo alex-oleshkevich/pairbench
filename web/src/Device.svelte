@@ -161,10 +161,10 @@
       {#each about.devices as one (one.id)}
         <div class="row one">
           <span class="grow el">{one.name} <span class="mu">{one.version}</span></span>
-          <button class="btn2" aria-label={t("Запустить {0}", one.name)} onclick={() => screen.send({ start: one.id })}>{t("Запустить")}</button>
+          <button class="btn2" disabled={!!about.obstacle} aria-label={t("Запустить {0}", one.name)} onclick={() => screen.send({ start: one.id })}>{t("Запустить")}</button>
         </div>
       {:else}
-        <p class="empty">{t("Устройств нет")}</p>
+        <p class="empty">{t("Эмуляторов нет")}</p>
       {/each}
     </div>
   {:else if !ready || !frame}
@@ -172,7 +172,7 @@
       <p>{PHASES[device.phase]}</p>
       {#if device.error}<p class="er">{said(device.error)}</p>{/if}
       {#if about.obstacle && about.obstacle !== device.error}<p class="er">{said(about.obstacle)}</p>{/if}
-      {#if device.phase === "failed"}<button class="btn2" onclick={() => screen.send({ start: device.id })}>{t("Запустить снова")}</button>{/if}
+      {#if device.phase === "failed"}<button class="btn2" disabled={!!about.obstacle} onclick={() => screen.send({ start: device.id })}>{t("Запустить снова")}</button>{/if}
     </div>
   {/if}
 </div>

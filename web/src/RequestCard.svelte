@@ -87,6 +87,8 @@
     answers[n] = value ? [...picked, value] : picked;
   }
 
+  const chosenAny = $derived(answers.some((a) => a?.length));
+
   function send() {
     if (kind.kind !== "questions") return;
     answer({ questions: kind.questions.map((_, n) => $state.snapshot(answers[n]) ?? []) });
@@ -125,13 +127,13 @@
       <fieldset>
         <legend>{plain(question.text)}</legend>
         {#each question.options as [label, about] (label)}
-          <button class="btn2" aria-pressed={answers[n]?.includes(label) ?? false} title={about} onclick={() => choose(n, label, question.multiple)}>{#if answers[n]?.includes(label)}<Icon name="check" size={12} /> {/if}{plain(label)}</button>
+          <button class="btn2 option" aria-pressed={answers[n]?.includes(label) ?? false} onclick={() => choose(n, label, question.multiple)}><span>{#if answers[n]?.includes(label)}<Icon name="check" size={12} /> {/if}{plain(label)}</span>{#if about}<span class="mu sm">{plain(about)}</span>{/if}</button>
         {/each}
-        <input class="field" aria-label={t("Свой ответ")} placeholder={t("Свой ответ")} onchange={(e) => own(n, question, e.currentTarget.value)} />
+        <input class="field" aria-label={t("Свой ответ")} placeholder={t("Свой ответ")} oninput={(e) => own(n, question, e.currentTarget.value.trim())} />
       </fieldset>
     {/each}
     <div class="row">
-      <button class="btn" onclick={send}>{t("Ответить")}</button>
+      <button class="btn" disabled={!chosenAny} onclick={send}>{t("Ответить")}</button>
       <button class="btn2" onclick={() => answer({ deny: { feedback: null } })}>{t("Пропустить")}</button>
     </div>
   {:else}
@@ -145,13 +147,14 @@
           <button class="btn2" onclick={() => answer({ option: option.id })}>{plain(option.label)}</button>
         {/each}
       {:else}
-        <button class="btn" onclick={() => answer({ allow: { command: null } })}>{kind.kind === "plan" ? t("Реализовать") : t("Разрешить")}</button>
+        <button class={instead.trim() ? "btn2" : "btn"} onclick={() => answer({ allow: { command: null } })}>{kind.kind === "plan" ? t("Выполнить") : t("Разрешить")}</button>
         {#if kind.kind !== "plan"}
-          <button class="btn2" onclick={() => answer({ allow: { command: null } }, "session")}>{t("Для всей сессии")}</button>
+          <button class="btn2" onclick={() => answer({ allow: { command: null } }, "session")}>{kind.kind === "command" || kind.kind === "outside" ? t("Разрешать такие команды до конца сессии") : t("Разрешать такое до конца сессии")}</button>
         {/if}
-        <button class="btn2" onclick={() => answer({ deny: { feedback: instead.trim() || null } })}>{t("Отклонить")}</button>
+        <button class={instead.trim() ? "btn" : "btn2"} onclick={() => answer({ deny: { feedback: instead.trim() || null } })}>{instead.trim() ? t("Отклонить и ответить") : t("Отклонить")}</button>
       {/if}
     </div>
+    {#if kind.kind === "plan" && !request.options?.length}<p class="mu sm">{t("Дальше режим «Правит сам»")}</p>{/if}
   {/if}
   </fieldset>
 </section>
@@ -165,5 +168,6 @@
   fieldset { border: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
   .all { display: grid; gap: 8px; min-width: 0; }
   legend { padding: 0 0 6px; }
+  .option { height: auto; min-height: 26px; padding-block: 3px; display: grid; justify-items: start; text-align: left; white-space: normal; }
   [aria-pressed="true"] { border: 2px solid var(--ac); background: var(--acs); color: var(--ac); font-weight: 600; }
 </style>

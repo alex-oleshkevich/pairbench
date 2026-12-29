@@ -1,7 +1,8 @@
 <script lang="ts" module>
   import { SvelteMap } from "svelte/reactivity";
   import { askSession, askWorker } from "./api";
-  import { clock } from "./text.svelte";
+  import { clock, many } from "./text.svelte";
+  import { view } from "./view.svelte";
   import { language, said, t } from "./words";
   import type { Mode, Row } from "./wire";
 
@@ -12,6 +13,10 @@
     smart: [t("Работает сам"), t("Спрашивает только о рискованном")],
     bypass: [t("Полный доступ"), t("Без вопросов")],
   };
+
+  const LONG = 200_000;
+  const FORGOTTEN = 70 * 60;
+  export const COMPACT = { submit: { prompt: { text: "/compact" }, when: "next" as const, terminal: null } };
 
   type Editing = { at: number; text: string; images?: string[]; context?: string; goal?: string };
 
@@ -36,6 +41,11 @@
     return what && what[0] * 1000 > clock.now ? what : null;
   }
 
+  export async function unplan(row: Row) {
+    const was = waiting(row.id)?.[1];
+    if ((await later(row, [0, ""])) && was && was !== "Continue.") view.insert = { session: row.id, text: was };
+  }
+
   export function when(second: number, day = false): string {
     const date = new Date(second * 1000);
     const near = !day && date.toDateString() === new Date(clock.now).toDateString();
@@ -53,9 +63,8 @@
   import { link } from "./link.svelte";
   import { mentions } from "./mention";
   import Menu from "./Menu.svelte";
-  import { askModels, EFFORTS, modelsOf } from "./models.svelte";
+  import { askModels, EFFORTS, FAST, modelName, modelsOf, offered } from "./models.svelte";
   import { bytes } from "./text.svelte";
-  import { view } from "./view.svelte";
   import type { Prompt, Tuning, Worker } from "./wire";
 
   interface Props { copy: Copy; row: Row; worker: Worker | undefined }
@@ -91,15 +100,59 @@
   }
 
   const meta = $derived(copy.head?.meta);
-  // The list is of the agent that works now, not of the one that is next.
-  const models = $derived(copy.head && !meta?.switch ? modelsOf(copy.head, row.worker, row.agent) : []);
-  const model = $derived(models.find((m) => m.id === (copy.head?.current_model ?? meta?.model)));
   const agents = $derived(worker?.agents ?? []);
   const next = $derived(meta?.switch?.agent ?? row.agent);
+  const offer = $derived(meta?.switch ? offered(row.worker, next) : undefined);
+  const models = $derived(!copy.head ? [] : meta?.switch ? (offer?.list ?? []) : modelsOf(copy.head, row.worker, row.agent));
+  const model = $derived(models.find((m) => m.id === (meta?.switch ? meta.switch.model : (copy.head?.current_model ?? meta?.model))));
+  const options = $derived(meta?.switch ? [] : (copy.head?.agent_options ?? []));
+  const switching = $derived(meta?.switch && worker?.online ? `${row.worker}\n${meta.switch.agent}` : "");
+  $effect(() => {
+    const [of, agent] = switching.split("\n");
+    if (of && agent) untrack(() => askModels(of, agent));
+  });
   const ownModes = $derived(copy.head?.agent_modes);
   const loading = $derived(files.some((f) => !f.path && !f.error));
   const plan = $derived(waiting(row.id));
-  const deferrable = $derived(!!text.trim() && !files.length);
+
+  type Rewriting = { item: string; files: boolean; was: { text: string; files: Attached[] } };
+  // svelte-ignore state_referenced_locally
+  const rewritten = `pairbench.rewrite.${row.id}`;
+  let rewriting = $state.raw<Rewriting | null>(JSON.parse(localStorage.getItem(rewritten) ?? "null"));
+
+  function remember(next: Rewriting | null) {
+    rewriting = next;
+    if (next) localStorage.setItem(rewritten, JSON.stringify(next));
+    else localStorage.removeItem(rewritten);
+  }
+
+  const deferrable = $derived(!!text.trim() && !files.length && !rewriting);
+
+  $effect(() => {
+    const wanted = view.rewrite;
+    if (wanted?.session !== row.id) return;
+    untrack(() => {
+      view.rewrite = null;
+      if (editing) {
+        link.to(row.id, { edit: null });
+        change(null);
+      }
+      remember({ item: wanted.item, files: wanted.files, was: rewriting?.was ?? { text, files: $state.snapshot(files) } });
+      text = wanted.text;
+      files.splice(0, files.length, ...wanted.attached);
+      keep();
+      box.focus();
+    });
+  });
+
+  function keepAsItWas() {
+    const { was } = rewriting!;
+    text = was.text;
+    files.splice(0, files.length, ...was.files);
+    remember(null);
+    keep();
+    box.focus();
+  }
 
   const unlisted = $derived(copy.head && !copy.head.models.length && worker?.online ? `${row.worker}\n${row.agent}` : "");
   $effect(() => {
@@ -108,8 +161,9 @@
   });
 
   const id = $derived(row.id);
+  const reached = $derived(link.state === "open" && worker?.online);
   $effect(() => {
-    void id;
+    void [id, reached];
     untrack(() => later(row, null));
   });
 
@@ -185,10 +239,11 @@
         ...(copy.head?.agent_commands ?? []).filter((c) => c.id !== "goal"),
       ];
       const firsts = ["clear", "compact", "goal"];
+      const ours: Record<string, string> = { clear: t("Начать разговор заново"), compact: t("Сжать разговор: останется пересказ") };
       return own
         .sort((a, b) => firsts.indexOf(b.id) - firsts.indexOf(a.id))
         .filter((c) => c.id.toLowerCase().includes(word))
-        .map((c) => ({ kind: "command", label: `/${c.id}`, about: c.description, insert: `/${c.id} ` }) as const)
+        .map((c) => ({ kind: "command", label: `/${c.id}`, about: ours[c.id] ?? c.description, insert: `/${c.id} ` }) as const)
         .slice(0, 12);
     }
     if (!typed.startsWith("@")) return [];
@@ -284,6 +339,13 @@
     add([...(event.dataTransfer?.files ?? [])]);
   }
 
+  let whole = $state(false);
+  const cold = $derived.by(() => {
+    const cools = worker?.compact === "return" && worker.agents.some((a) => a.id === row.agent && a.cools);
+    const rests = meta && !meta.in_turn && !meta.queue.length && !meta.switch && clock.now / 1000 - meta.updated > FORGOTTEN;
+    return cools && rests && meta.usage.context >= LONG ? meta.usage.context : 0;
+  });
+
   async function prompt(): Promise<Prompt> {
     const ready = files.filter((f) => f.path);
     const others = ready.filter((f) => !f.image).map((f) => t("Приложен файл {0}: {1}", f.name, f.path));
@@ -312,6 +374,15 @@
     const of = row.id;
     sending = true;
     const what = await prompt();
+    const rewind = rewriting && copy.entries.some((e) => e.item.id === rewriting!.item) ? rewriting : null;
+    if (rewind) {
+      try {
+        await link.rewind(of, rewind.item, rewind.files);
+      } catch {
+        sending = false;
+        return;
+      }
+    }
     sending = false;
     let place: { place: number } | undefined;
     if (editing) {
@@ -327,6 +398,8 @@
       }
       change(null);
     }
+    if (cold && !whole && !rewriting && !what.text.startsWith("/")) link.to(of, COMPACT);
+    if (rewriting) remember(null);
     link.to(of, { submit: { prompt: what, when: place ?? when, terminal: null } });
     text = "";
     files.splice(0);
@@ -354,8 +427,8 @@
     send(event.ctrlKey || event.metaKey ? "now" : "next");
   }
 
-  function choose(agent: string) {
-    link.switchTo(row.id, { agent, model: null });
+  function choose(agent: string, model: string | null = null) {
+    link.switchTo(row.id, { agent, model });
   }
 
   function tune(id: string | null, tuning: Tuning) {
@@ -397,7 +470,10 @@
     </div>
   {/each}
   {#if meta?.queue_paused && !meta.held && meta.queue.length}
-    <button class="btn2 resume" onclick={() => link.to(row.id, "resume_queue")}>{t("Продолжить очередь")}</button>
+    <div class="row">
+      <span class="wa sm grow" role="status">{t("Очередь остановлена. {0}", many(meta.queue.length, "сообщение ждёт", "сообщения ждут", "сообщений ждут"))}</span>
+      <button class="btn2" onclick={() => link.to(row.id, "resume_queue")}>{t("Продолжить")}</button>
+    </div>
   {/if}
   {#if meta?.goal}
     <p class="row note sm">
@@ -414,7 +490,13 @@
   {#if plan}
     <p class="row note sm">
       <span class="grow el" title={plan[1]}>{t("Отправится {0}: {1}", when(plan[0]), plan[1])}</span>
-      <button onclick={() => later(row, [0, ""])}>{t("Отменить")}</button>
+      <button onclick={() => unplan(row)}>{t("Отменить")}</button>
+    </p>
+  {/if}
+  {#if rewriting}
+    <p class="row note sm" role="status">
+      <span class="grow">{rewriting.files ? t("Вы меняете сообщение. После отправки всё, что ниже, исчезнет, файлы вернутся к тому времени.") : t("Вы меняете сообщение. После отправки всё, что ниже, исчезнет.")}</span>
+      <button onclick={keepAsItWas}>{t("Отменить")}</button>
     </p>
   {/if}
   {#if planned.get(row.id)?.problem}<p class="er sm" role="alert">{planned.get(row.id)!.problem}</p>{/if}
@@ -441,6 +523,12 @@
       <button class="btn" onclick={() => heard(true)} {@attach (button) => button.focus()}>{t("Готово")}</button>
     </div>
     {#if warned}<p class="mu sm">{t("Речь распознаёт браузер, запись может уйти его разработчику.")}</p>{/if}
+  {/if}
+  {#if cold && (text.trim() || files.length)}
+    <label class="row sm cold">
+      <input type="checkbox" checked={!whole} onchange={(e) => (whole = !e.currentTarget.checked)} />
+      <span>{t("Сначала сжать разговор ({0} тыс. токенов)", Math.round(cold / 1000).toLocaleString(language))}<br /><span class="mu">{t("Дешевле, но подробности агент забудет")}</span></span>
+    </label>
   {/if}
   <textarea
     class={{ off: dictation.on }}
@@ -482,22 +570,14 @@
         </Menu>
       {/if}
       <Menu label={t("Агент и модель")} class="acc" up>
-        {#snippet button()}<span class="el">{model?.name ?? ((!meta.switch && meta.model) || name(next))}</span><Icon name="chevd" size={12} />{/snippet}
+        {#snippet button()}<span class="el">{model ? modelName(model) : ((!meta.switch && meta.model) || name(next))}</span><Icon name="chevd" size={12} />{/snippet}
         {#snippet children(close)}
           {#each agents as agent (agent.id)}
-            <button class={["mi", { on: agent.id === next }]} disabled={!agent.installed} onclick={() => { choose(agent.id); close(); }}>
+            <button class={["mi", { on: agent.id === next }]} disabled={!agent.installed} onclick={() => agent.id !== next && choose(agent.id)}>
               {agent.name}{#if !agent.installed}<span class="mu sm">{t("не установлен")}</span>{/if}
             </button>
           {/each}
-          {#if models.length}
-            <div class="line"></div>
-            {#each models as m (m.id)}
-              <button class={["mi two", { on: m.id === model?.id }]} onclick={() => { tune(m.id, meta.tuning); close(); }}>
-                <span>{m.name}</span><span class="mu sm">{m.description}</span>
-              </button>
-            {/each}
-          {/if}
-          {#if model?.efforts.length}
+          {#if !meta.switch && model?.efforts.length}
             <div class="line"></div>
             <label class="mi">{t("Рассуждения")} <span class="grow"></span>
               <select value={meta.tuning.effort ?? ""} onchange={(e) => tune(meta.model, { ...meta.tuning, effort: e.currentTarget.value || null })}>
@@ -506,12 +586,28 @@
               </select>
             </label>
           {/if}
-          {#if model?.fast}
-            <label class="mi">{model.fast} <span class="grow"></span>
+          {#if models.length}
+            <div class="line"></div>
+            {#each models as m (m.id)}
+              <button class={["mi two", { on: m.id === model?.id }]} onclick={() => { if (meta.switch) choose(next, m.id); else tune(m.id, meta.tuning); close(); }}>
+                <span>{modelName(m)}</span><span class="mu sm">{m.description}</span>
+              </button>
+            {/each}
+          {:else if meta.switch}
+            <div class="line"></div>
+            {#if offer?.problem}
+              <p class="er sm head" role="alert">{t("Список моделей не пришёл")}</p>
+              <button class="mi" onclick={() => askModels(row.worker, next)}>{t("Повторить")}</button>
+            {:else}
+              <p class="mu sm head">{t("Загружаю…")}</p>
+            {/if}
+          {/if}
+          {#if !meta.switch && model?.fast}
+            <label class="mi">{FAST[model.fast] ?? model.fast} <span class="grow"></span>
               <input type="checkbox" checked={meta.tuning.fast} onchange={(e) => tune(meta.model, { ...meta.tuning, fast: e.currentTarget.checked })} />
             </label>
           {/if}
-          {#each copy.head?.agent_options ?? [] as option (option.id)}
+          {#each options as option (option.id)}
             <label class="mi">{option.name} <span class="grow"></span>
               {#if option.values.map((v) => v.id).join() === "true,false"}
                 <input type="checkbox" checked={option.value === "true"} onchange={(e) => link.to(row.id, { agent_option: [option.id, `${e.currentTarget.checked}`] })} />
@@ -532,7 +628,7 @@
       {#if canDictate && !text.trim() && !files.length}
         <button class="ib" aria-label={t("Продиктовать")} title={t("Продиктовать")} onclick={dictate}><Icon name="mic" /></button>
       {:else}
-        <button class="btn" disabled={(!text.trim() && !files.length) || loading || sending} title={t("Enter. Ctrl+Enter отправляет сразу, не дожидаясь конца хода")} onclick={() => send()}>{meta?.in_turn || meta?.held ? t("В очередь") : t("Отправить")}</button>
+        <button class="btn" disabled={(!text.trim() && !files.length) || loading || sending} title={t("Enter. Ctrl+Enter отправляет сразу, не дожидаясь конца хода")} onclick={() => send()}>{!rewriting && (meta?.in_turn || meta?.held) ? t("В очередь") : t("Отправить")}</button>
         <Menu label={t("Отправить позже")} class="ib" up>
           {#snippet button()}<Icon name="chevd" size={14} />{/snippet}
           {#snippet children(close)}
@@ -566,7 +662,6 @@
   .end { display: flex; align-items: center; gap: 2px; margin-left: auto; }
   .queued { padding-bottom: 6px; border-bottom: 1px solid var(--ln); }
   @media (width < 720px) { .queued { flex-wrap: wrap; justify-content: flex-end; } .queued .grow { flex-basis: 100%; } }
-  .resume { justify-self: start; }
   .note { color: var(--ac); }
   .note button { text-decoration: underline; }
   .files { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -583,6 +678,7 @@
   @media (pointer: coarse) {
     .own input, textarea, select { min-height: 44px; }
     .note button { min-height: 44px; min-width: 44px; }
+    .cold { min-height: 44px; }
     .file { height: 44px; padding-right: 0; }
     .file button { width: 44px; height: 44px; text-align: center; }
   }

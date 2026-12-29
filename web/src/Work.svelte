@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import Browser from "./Browser.svelte";
+  import { panelOf } from "./PullData.svelte";
   import Device from "./Device.svelte";
   import Files from "./Files.svelte";
   import Icon from "./Icon.svelte";
@@ -19,8 +21,19 @@
 
   const TABS: [Tab, string][] = [["files", t("Файлы")], ["terminal", t("Терминал")], ["browser", t("Браузер")], ["device", t("Эмулятор")], ["pull", "PR"]];
 
-  const tab = $derived(view.tab === "side" && !link.beside ? "files" : view.tab);
-  const tabs = $derived<[Tab, string][]>(link.beside ? [...TABS, ["side", t("Боковой чат")]] : TABS);
+  const panel = $derived(panelOf(row.id, dir));
+  $effect(() => {
+    const [of, at] = [panel, row];
+    untrack(() => {
+      if (!of.info && !of.busy) void of.load(at);
+    });
+  });
+  const android = $derived(link.workers.get(row.worker)?.android?.includes(row.project));
+
+  const hidden = (id: Tab) => (id === "pull" && panel.info?.remote === false) || (id === "device" && !android && view.tab !== "device");
+  const tab = $derived((view.tab === "side" && !link.beside) || (view.tab === "pull" && hidden("pull")) ? "files" : view.tab);
+  const own = $derived(TABS.filter(([id]) => !hidden(id)));
+  const tabs = $derived<[Tab, string][]>(link.beside ? [...own, ["side", t("Боковой чат")]] : own);
 
   // A terminal that was opened stays, so that what it prints is heard of.
   let terminal = $state(false);

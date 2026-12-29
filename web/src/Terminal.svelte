@@ -160,7 +160,7 @@
     {/each}
   </div>
   <span class="grow"></span>
-  <button class="btn2" title={t("Выделенное или последние 100 строк")} disabled={!active} onclick={hand}>{t("Отправить агенту")}</button>
+  <button class="btn2" title={t("Выделенное или последние 100 строк")} disabled={!active} onclick={hand}>{t("Вставить в сообщение")}</button>
 </div>
 
 <div class="names" data-commands={t("Терминал")}>
@@ -182,7 +182,7 @@
     <div class="row">
       <span class="grow"></span>
       <button class="btn2" onclick={() => (asked = null)}>{t("Отмена")}</button>
-      <button class="btn" disabled={trusting} onclick={trust}>{t("Доверять проекту и запустить")}</button>
+      <button class="btn" disabled={trusting} onclick={trust}>{t("Доверять и запустить")}</button>
     </div>
   </div>
 {/if}

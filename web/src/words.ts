@@ -20,7 +20,10 @@ export const language: Language = (() => {
 /** A text of the server, which is English. */
 export const said = language === "ru" ? translator(server as [string, string][]) : (text: string) => text;
 
-export const titled = (title: string) => (title.endsWith(" (copy)") || title.startsWith("Side chat: ") ? said(title) : title);
+export const titled = (title: string) => {
+  if (title.endsWith(" (copy)")) return language === "ru" ? said(title) : `Copy: ${title.slice(0, -7)}`;
+  return title.startsWith("Side chat: ") ? said(title) : title;
+};
 
 export function speak(next: Language) {
   localStorage.setItem(KEY, next);

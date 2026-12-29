@@ -137,9 +137,9 @@
     if (of !== path) return;
     try {
       await navigator.clipboard.writeText(address);
-      said = { text: t("Ссылка скопирована, работает 24 часа") };
+      said = { text: t("Ссылка скопирована. 24 часа файл откроет любой, у кого она есть") };
     } catch {
-      said = { text: t("Скопируйте ссылку, она работает 24 часа"), address };
+      said = { text: t("Скопируйте ссылку. 24 часа файл откроет любой, у кого она есть"), address };
     }
   }
 

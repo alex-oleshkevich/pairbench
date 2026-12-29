@@ -12,8 +12,9 @@
   const drafts = new SvelteMap<string, string>();
 
   const EXAMPLE = `name: ${t("Разбор новых задач")}
-when:
-  schedule: workdays 09:00
+# ${t("Уберите знаки #, чтобы запускать по расписанию")}
+# when:
+#   schedule: workdays 09:00
 steps:
   - agent: |
       ${t("Прочитай новые задачи. Для каждой найди причину в коде и напиши, что менять.")}
@@ -56,7 +57,7 @@ steps:
 
   const online = $derived([...link.workers.values()].filter((w) => w.online).map((w) => w.name));
   const runs = $derived(online.flatMap((worker) => (told.get(worker)?.runs ?? []).map((run) => ({ worker, run }))));
-  const going = $derived(runs.filter(({ run }) => ["running", "waiting", "interrupted"].includes(run.state)));
+  const going = $derived(runs.filter(({ run }) => ["running", "waiting", "interrupted"].includes(run.state) || (run.state === "failed" && run.seen === false)));
   const files = $derived(told.get(at.worker)?.flows.filter((f) => f.project === at.dir));
   const run = $derived.by(() => {
     const s = selected;
@@ -111,6 +112,12 @@ steps:
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", seen);
     };
+  });
+
+  const unseen = $derived(selected?.kind === "run" && run?.state === "failed" && run.seen === false ? `${selected.worker}\n${run.id}` : "");
+  $effect(() => {
+    const [worker, id] = unseen.split("\n");
+    if (worker && id) untrack(() => askWorker(worker, "seen_flow", id).then(() => read(worker), () => {}));
   });
 
   // A worker that comes online is asked at once, not at the next tick.
@@ -233,7 +240,7 @@ steps:
 
   const title = (step: FlowStep) => step.name ?? step.ask ?? (step.agent ?? step.run ?? "").trim().split("\n")[0]!;
   const about = (step: FlowStep) =>
-    step.run !== null && step.run !== undefined ? t("Команда {0}", step.run.trim().split("\n")[0]!) : step.agent ? `${t("Агент")}${step.model ? `, ${step.model}` : ""}` : t("Вопрос вам");
+    step.run !== null && step.run !== undefined ? (step.name || step.ask ? t("Команда {0}", step.run.trim().split("\n")[0]!) : t("Команда")) : step.agent ? `${t("Агент")}${step.model ? `, ${step.model}` : ""}` : t("Вопрос вам");
 
   function stateOf(of: FlowRun, i: number): FlowRun["state"] | "pending" {
     if (i < of.done.length) return of.done[i]!.failed || (of.state === "failed" && i === of.done.length - 1) ? "failed" : "done";
@@ -262,7 +269,7 @@ steps:
       {#if online.includes(worker)}<p class="er sm note" role="alert">{worker}: {error}</p>{/if}
     {/each}
     {#if going.length}
-      <h3>{t("Идут")}</h3>
+      <h3>{t("Запуски")}</h3>
       {#each going as { worker, run: r } (`${worker} ${r.id}`)}
         <button class="item" aria-current={selected?.kind === "run" && selected.id === r.id} title={t("{0} на {1}", folderName(r.project), worker)} onclick={() => show({ kind: "run", worker, id: r.id })}>
           <i class={["dot", r.state]} role="img" aria-label={STATES[r.state]} title={STATES[r.state]}></i><span class="grow el">{r.flow.name || r.file}</span>
@@ -330,7 +337,7 @@ steps:
             <p>{run.state === "interrupted" ? t("Запуск прервался, и шаг мог выполниться наполовину. Проверьте, что он успел сделать.") : t("Шаг закончился ошибкой, она в его выводе.")}</p>
             <div class="row">
               <button class="btn" disabled={!!busy} onclick={() => resume(false)}>{t("Повторить шаг")}</button>
-              <button class="btn2" disabled={!!busy} onclick={() => resume(true)}>{t("Дальше")}</button>
+              <button class="btn2" disabled={!!busy} onclick={() => resume(true)}>{t("Пропустить шаг")}</button>
               {#if run.state === "interrupted"}<button class="btn2" disabled={!!busy} onclick={stop}>{t("Остановить")}</button>{/if}
             </div>
           </div>
@@ -415,6 +422,7 @@ steps:
   .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
   .dot.running { border: 2px solid var(--ac); border-right-color: transparent; animation: turn 1.2s linear infinite; }
   .dot.waiting, .dot.interrupted { background: var(--wa); }
+  .dot.failed { background: var(--er); }
   .dot.stopped { background: var(--mu); }
   @keyframes turn { to { transform: rotate(1turn); } }
   @media (prefers-reduced-motion: reduce) { .dot.running { animation: none; } }

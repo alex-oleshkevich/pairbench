@@ -47,6 +47,7 @@
   import Icon from "./Icon.svelte";
   import Menu from "./Menu.svelte";
   import { folderName } from "./text.svelte";
+  import { projectName } from "./rules";
 
   interface Props {
     title: string;
@@ -76,7 +77,7 @@
     </div>
     {#if place}
       <Menu label={t("Проект: {0} на {1}", folderName(place.dir), place.worker)} title={place.dir} class="acc project">
-        {#snippet button()}<Icon name="folder" size={13} /><span class="el">{folderName(place.dir)}</span><Icon name="chevd" size={12} />{/snippet}
+        {#snippet button()}<Icon name="folder" size={13} /><span class="el">{projectName(place.dir, place.worker, link.workers.values())}</span><Icon name="chevd" size={12} />{/snippet}
         {#snippet children(close)}
           {#each all as p (p.key)}
             <button class={["mi", { on: p.key === place.key }]} onclick={() => (choose(p.key), close())}>

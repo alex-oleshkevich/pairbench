@@ -1,18 +1,18 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
-  import { askWorker } from "./api";
+  import { askPulls, askWorker } from "./api";
+  import { MODES } from "./Composer.svelte";
   import AddProject from "./AddProject.svelte";
   import Icon from "./Icon.svelte";
   import ImportTalks from "./ImportTalks.svelte";
   import { link, NEW_DRAFT as DRAFT } from "./link.svelte";
   import Menu from "./Menu.svelte";
-  import { askModels, EFFORTS, offered } from "./models.svelte";
+  import { askModels, EFFORTS, modelName, offered } from "./models.svelte";
   import SettingsOffer from "./SettingsOffer.svelte";
   import { folderName } from "./text.svelte";
   import type { Mode } from "./wire";
   import { t } from "./words";
 
-  const MODES: [Mode, string][] = [["ask", t("Только отвечает")], ["plan", t("Планирует")], ["code", t("Правит сам")], ["smart", t("Работает сам")], ["bypass", t("Полный доступ")]];
   const last = localStorage.getItem("pairbench.dir") ?? "";
 
   let chosenWorker = $state("");
@@ -83,6 +83,14 @@
   });
   const offer = $derived(worker && agent ? offered(worker.name, agent.id) : undefined);
 
+  let from = $state<{ of: string; branch: string | null } | null>(null);
+  $effect(() => {
+    const key = folder;
+    const [of, at] = key.split("\n");
+    if (!of || !at) return;
+    untrack(() => askPulls(of, at, "pull", null).then((said) => (from = { of: key, branch: said.branch }), () => {}));
+  });
+
   const kept = (name: string) => tuned[name] ?? localStorage.getItem(`pairbench.${name}.${agent?.id}`) ?? "";
 
   function tune(name: "model" | "effort", value: string) {
@@ -92,6 +100,9 @@
 
   const model = $derived(offer?.list?.find((m) => m.id === kept("model")));
   const modelId = $derived((offer?.list ? model?.id : kept("model")) || null);
+  const usual = $derived(offer?.list?.find((m) => m.id === "default"));
+  const shownModel = $derived(model ?? (modelId ? undefined : usual));
+  const modelLabel = $derived(shownModel ? modelName(shownModel) : (modelId ?? t("Как у агента")));
   const effort = $derived((!offer?.list || model?.efforts.includes(kept("effort")) ? kept("effort") : "") || null);
 
   function keep() {
@@ -178,6 +189,7 @@
             {/snippet}
           </Menu>
         {/if}
+        {#if dir}
         <Menu label={t("Агент: {0}", agent?.name ?? t("нет"))} title={t("Агент")} class="acc">
           {#snippet button()}<span class="el">{agent?.name ?? t("Нет агента")}</span><Icon name="chevd" size={12} />{/snippet}
           {#snippet children(close)}
@@ -188,13 +200,13 @@
             {/each}
           {/snippet}
         </Menu>
-        <Menu label={t("Модель: {0}", model?.name ?? modelId ?? t("Как у агента"))} title={t("Модель")} class="acc">
-          {#snippet button()}<span class="el">{model?.name ?? modelId ?? t("Модель")}</span><Icon name="chevd" size={12} />{/snippet}
+        <Menu label={t("Модель: {0}", modelLabel)} title={t("Модель")} class="acc">
+          {#snippet button()}<span class="el">{modelLabel}</span><Icon name="chevd" size={12} />{/snippet}
           {#snippet children(close)}
-            <button type="button" class={["mi", { on: !modelId }]} onclick={() => { tune("model", ""); close(); }}>{t("Как у агента")}</button>
+            {#if !usual}<button type="button" class={["mi", { on: !modelId }]} onclick={() => { tune("model", ""); close(); }}>{t("Как у агента")}</button>{/if}
             {#each offer?.list ?? [] as m (m.id)}
-              <button type="button" class={["mi two", { on: m.id === modelId }]} onclick={() => { tune("model", m.id); close(); }}>
-                <span>{m.name}</span><span class="mu sm">{m.description}</span>
+              <button type="button" class={["mi two", { on: m === shownModel }]} onclick={() => { tune("model", m.id); close(); }}>
+                <span>{modelName(m)}</span><span class="mu sm">{m.description}</span>
               </button>
             {/each}
             {#if offer?.problem}<p class="er sm also">{offer.problem}</p>{:else if !offer && worker?.online}<p class="mu sm also">{t("Загружаю…")}</p>{/if}
@@ -211,18 +223,23 @@
           </Menu>
         {/if}
         {#if !agent?.own_modes}
-          <Menu label={t("Режим: {0}", MODES.find(([m]) => m === mode)![1])} title={t("Режим")} class={["acc", mode === "bypass" ? "danger" : ""].join(" ")}>
-            {#snippet button()}<span>{MODES.find(([m]) => m === mode)![1]}</span><Icon name="chevd" size={12} />{/snippet}
+          <Menu label={t("Режим: {0}", MODES[mode][0])} title={t("Режим")} class={["acc", mode === "bypass" ? "danger" : ""].join(" ")}>
+            {#snippet button()}<span>{MODES[mode][0]}</span><Icon name="chevd" size={12} />{/snippet}
             {#snippet children(close)}
-              {#each MODES as [value, name] (value)}
-                <button type="button" class={["mi", { on: value === mode, bad: value === "bypass" }]} onclick={() => { mode = value; close(); }}>{name}</button>
+              {#each Object.entries(MODES) as [value, [name, about]] (value)}
+                <button type="button" class={["mi two", { on: value === mode, bad: value === "bypass" }]} onclick={() => { mode = value as Mode; close(); }}><span>{name}</span><span class="mu sm">{about}</span></button>
               {/each}
             {/snippet}
           </Menu>
         {/if}
+        {/if}
         <div class="end">
-          <label class="acc" title={noGit ? t("Папка не git-репозиторий") : undefined}><input type="checkbox" disabled={noGit} bind:checked={() => worktree && !noGit, (on) => (worktree = on)} onchange={() => localStorage.setItem("pairbench.worktree", String(worktree))} />{t("Отдельный worktree")}</label>
-          <button class="btn" disabled={!ready} onclick={start}>{busy || sent ? t("Создаю") : t("Начать")}</button>
+          {#if dir}
+            <label class="acc" title={noGit ? t("Папка не git-репозиторий") : undefined}><input type="checkbox" disabled={noGit} bind:checked={() => worktree && !noGit, (on) => (worktree = on)} onchange={() => localStorage.setItem("pairbench.worktree", String(worktree))} /><span>{t("Отдельный worktree")}{#if !noGit && worktree && from?.of === folder && from.branch}<span class="mu sm">{" "}{t("от {0}", from.branch)}</span>{/if}</span></label>
+            <button class="btn" disabled={!ready} onclick={start}>{busy || sent ? t("Создаю") : t("Начать")}</button>
+          {:else}
+            <button class="btn" disabled={!worker?.online} onclick={() => (adding = true)}>{t("Добавить проект")}</button>
+          {/if}
         </div>
       </div>
     </div>
@@ -238,7 +255,7 @@
 {:else if link.state === "open"}
   <section>
     <h1>{t("Подключите первый воркер")}</h1>
-    <p class="mu">{t("Воркер запускает агентов на вашей машине. Выполните на ней эту команду:")}</p>
+    <p class="mu">{t("Воркер запускает агентов на вашей машине.")}</p>
     <SettingsOffer kind="worker" />
   </section>
 {/if}
@@ -252,8 +269,9 @@
   textarea { display: block; width: 100%; min-height: 84px; padding: 9px 10px; border: 0; outline: 0; background: none; resize: vertical; }
   .tools { padding: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
   .tools :global(.acc) { min-width: 0; max-width: 180px; }
-  .end { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+  .end { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; margin-left: auto; }
   .tools :global(.danger) { color: var(--er); }
+  .tools .end label { max-width: none; }
   label { gap: 5px; cursor: pointer; white-space: nowrap; }
   label:has(:disabled) { opacity: 0.5; cursor: default; }
   .two { padding-block: 4px; flex-direction: column; align-items: start; gap: 0; }

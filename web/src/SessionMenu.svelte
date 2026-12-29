@@ -2,6 +2,8 @@
   import { mount, unmount } from "svelte";
   import { link } from "./link.svelte";
   import MoveSession from "./MoveSession.svelte";
+  import { askSession, askWorker } from "./api";
+  import { doneLabel } from "./labels";
   import { folderName } from "./text.svelte";
   import { t } from "./words";
   import type { Row } from "./wire";
@@ -18,6 +20,20 @@
   const free = $derived(link.workers.get(row.worker)?.projects.filter((d) => d !== row.project && d !== meta?.cwd && !extra.includes(d)) ?? []);
   const working = $derived(row.state === "running" || row.state === "waiting");
   const movable = $derived([...link.workers.values()].some((w) => w.online && w.name !== row.worker) && !!link.workers.get(row.worker)?.online);
+
+  let dirty = $state<{ count: number; path: string } | null>(null);
+
+  async function ask() {
+    sure = true;
+    dirty = null;
+    try {
+      const count = (await askSession(row, "pull", null)).dirty;
+      if (!count) return;
+      const tree = meta || !row.branch ? undefined : (await askWorker(row.worker, "trees", null)).find((t) => t.sessions.includes(row.id));
+      dirty = { count, path: meta?.worktree?.path ?? meta?.cwd ?? tree?.path ?? row.project };
+    } catch {
+    }
+  }
 
   // The menu is gone as soon as it closes, so the dialog stands on its own.
   function move() {
@@ -59,6 +75,7 @@
 
 {#if sure}
   <p class="sure">{t("Удалить сессию и разговор? Коммиты останутся в ветке.")}</p>
+  {#if dirty}<p class="sure wa" role="status">{t("Не закоммичено файлов: {0}. Они останутся в папке сессии: {1}", dirty.count, dirty.path)}</p>{/if}
   <button class="mi bad" onclick={() => run(() => link.to(row.id, "delete"))}>{t("Удалить")}</button>
   <button class="mi" onclick={() => (sure = false)}>{t("Отмена")}</button>
 {:else if adding}
@@ -80,7 +97,7 @@
     <button class="mi" onclick={() => run(() => later(0))}>{t("Отложить до завтра")}</button>
   {/if}
   <button class="mi" onclick={() => run(unread)}>{t("Отметить непрочитанной")}</button>
-  <button class="mi" onclick={() => run(fork)}>{t("Сделать копию")}</button>
+  <button class="mi two" onclick={() => run(fork)}><span>{t("Копия разговора")}</span><span class="mu sm">{t("Файлы общие с этой сессией")}</span></button>
   {#if meta}
     <button class="mi" disabled={working} onclick={() => (adding = true)}>{t("Добавить папку…")}</button>
     {#each extra as dir (dir)}
@@ -89,11 +106,12 @@
     {#if working && extra.length}<p class="mu sm sure">{t("Папки меняются, когда агент не работает.")}</p>{/if}
   {/if}
   {#if movable}<button class="mi" onclick={() => run(move)}>{t("Перенести на другой воркер…")}</button>{/if}
-  <button class="mi" onclick={() => run(() => link.to(row.id, { done: !row.archived }))}>{row.archived ? t("Вернуть в работу") : t("Завершить")}</button>
+  <button class="mi" onclick={() => run(() => link.to(row.id, { done: !row.archived }))}>{doneLabel(row)}</button>
   <div class="line"></div>
-  <button class="mi bad" onclick={() => (sure = true)}>{t("Удалить")}</button>
+  <button class="mi bad" onclick={ask}>{t("Удалить")}</button>
 {/if}
 
 <style>
-  .sure { padding: 6px 9px; max-width: 240px; }
+  .sure { padding: 6px 9px; max-width: 240px; overflow-wrap: anywhere; }
+  .two { padding-block: 4px; flex-direction: column; align-items: start; gap: 0; }
 </style>

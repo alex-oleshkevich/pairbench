@@ -28,6 +28,8 @@ class View {
   listing = $state<"changed" | "all">("changed");
   settings = $state<string | null>(null);
   palette = $state(false);
+  composing = $state(false);
+  rewrite = $state.raw<{ session: string; item: string; files: boolean; text: string; attached: Attached[] } | null>(null);
   screen = $state<Screen | null>(null);
   project = $state(kept("project", ""));
   sources = new SvelteMap<string, Sources>();

@@ -69,6 +69,8 @@ class Link {
   /** Hears of a row that changes while connected. */
   heard: ((row: Row, old: Row | undefined) => void) | null = null;
   commands: Command[] = $state.raw([]);
+  version = $state("");
+  heardWorker: ((worker: Worker, old: Worker | undefined) => void) | null = null;
   problem: string | null = $state(null);
   /** From a link or a QR code that lets this device in. */
   code = given.get("pair") ?? "";
@@ -112,6 +114,7 @@ class Link {
 
   open(id: string | null) {
     view.screen = null;
+    view.composing = false;
     if (id !== this.current) {
       this.beside = null;
       view.news.clear();
@@ -179,9 +182,10 @@ class Link {
     return session;
   }
 
-  rewind(session: string, item: string, files: boolean) {
+  async rewind(session: string, item: string, files: boolean) {
     const worker = this.rows.get(session)?.worker;
-    if (worker) this.#command(worker, { own: { rewind: { session, item, files } } });
+    if (!worker) throw new Error(t("Сессии больше нет."));
+    await this.#answer(this.#command(worker, { own: { rewind: { session, item, files } } }));
   }
 
   /** Answers with the id of the session, or fails with why there is none. */
@@ -320,6 +324,7 @@ class Link {
       this.#pause = 250;
       const first = this.state !== "open";
       this.state = "open";
+      this.version = message.list.version ?? "";
       const rows = new Map(message.list.sessions.map((row) => [row.id, row]));
       for (const id of this.rows.keys()) if (!rows.has(id)) this.#forget(id);
       for (const row of rows.values()) this.#take(row);
@@ -341,6 +346,7 @@ class Link {
       this.heard?.(row, old);
       if (row.unread && (row.id === this.current || row.id === this.beside) && !document.hidden) this.to(row.id, { unread: false });
     } else if ("worker" in message) {
+      this.heardWorker?.(message.worker, this.workers.get(message.worker.name));
       this.workers.set(message.worker.name, message.worker);
     } else if ("no_worker" in message) {
       this.workers.delete(message.no_worker);

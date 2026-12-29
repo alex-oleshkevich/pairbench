@@ -21,10 +21,6 @@ export function ago(time: number): string {
   return (seconds < 604800 ? DAY : DATE).format(time * 1000);
 }
 
-export function folderName(path: string): string {
-  return path.replace(/(?!^)\/+$/, "").split("/").pop() || path;
-}
-
 export function bytes(count: number): string {
   const units = [t("Б"), t("КБ"), t("МБ"), t("ГБ")];
   let at = 0;
@@ -42,3 +38,9 @@ export function money(value: number): string {
 }
 
 export { many } from "./words";
+export { folderName } from "./rules";
+
+export function since(time: number): string {
+  const seconds = clock.now / 1000 - time;
+  return seconds >= 60 && seconds < 86400 ? t("{0} назад", ago(time)) : ago(time);
+}

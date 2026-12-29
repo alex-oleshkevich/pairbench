@@ -3,6 +3,7 @@
   import { askWorker } from "./api";
   import Icon from "./Icon.svelte";
   import { link } from "./link.svelte";
+  import { answered } from "./rules";
   import type { Query } from "./wire";
   import { t } from "./words";
 
@@ -23,12 +24,13 @@
 
   async function browse(to: string) {
     const mine = ++asked;
+    const sent = path;
     error = "";
     try {
       const found = await askWorker(worker, "folders", to);
       if (mine !== asked) return;
       here = found;
-      path = found.dir;
+      path = answered(path, sent, found.dir);
     } catch (e) {
       if (mine === asked) error = (e as Error).message;
     }
@@ -65,6 +67,7 @@
     browse(path.trim() || "~");
   }
 
+  const listed = $derived(error ? [] : (here?.folders ?? []));
   const child = (name: string) => `${here!.dir.replace(/\/$/, "")}/${name}`;
 
   onMount(() => void browse("~"));
@@ -82,23 +85,23 @@
   {#if tab === "folder"}
     <form class="row" onsubmit={typed}>
       <button type="button" class="ib" aria-label={t("Наверх")} title={t("Наверх")} disabled={!here || here.dir === "/"} onclick={() => browse(here!.dir.replace(/\/[^/]+\/?$/, "") || "/")}><Icon name="up" /></button>
-      <input class="field path" aria-label={t("Папка")} spellcheck="false" autocapitalize="off" bind:value={path} />
+      <input class="field path" aria-label={t("Папка")} spellcheck="false" autocapitalize="off" bind:value={path} oninput={() => (error = "")} />
     </form>
     <ul aria-label={t("Папки")}>
-      {#each here?.folders ?? [] as [name, git] (name)}
+      {#each listed as [name, git] (name)}
         <li>
           <button class="mi" onclick={() => browse(child(name))}>
             <Icon name="folder" size={14} /><span class="grow el">{name}</span>{#if git}<span class="git sm">git</span>{/if}
           </button>
         </li>
       {:else}
-        <li class="mu none">{here ? t("Вложенных папок нет.") : t("Загружаю")}</li>
+        <li class={["none", error ? "er" : "mu"]} role={error ? "alert" : undefined}>{error || (here ? t("Вложенных папок нет.") : t("Загружаю"))}</li>
       {/each}
     </ul>
-    {#if error}<p class="er" role="alert">{error}</p>{/if}
+    {#if !error && here && !here.git && here.dir === path}<p class="wa sm">{t("Это не репозиторий Git: изменений, веток и PR не будет.")}</p>{/if}
     <div class="row">
-      <span class="grow mu sm">{here?.git && here.dir === path ? t("Это репозиторий git") : ""}</span>
-      <button class="btn" disabled={busy || !here} onclick={choose}>{t("Добавить")}</button>
+      <span class="grow mu sm">{!error && here?.git && here.dir === path ? t("Это репозиторий git") : ""}</span>
+      <button class="btn" disabled={busy || !path.trim()} onclick={choose}>{t("Добавить")}</button>
     </div>
   {:else}
     <form class="clone" onsubmit={clone}>

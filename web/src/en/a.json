@@ -96,9 +96,9 @@
   "Файлы не меняет, команды не запускает": "Changes no files and runs no commands",
   "Планирует": "Plans",
   "Только читает и предлагает план": "Only reads and proposes a plan",
-  "Правит сам": "Edits itself",
+  "Правит сам": "Edits files",
   "Файлы меняет сам, о командах спрашивает": "Changes files itself, asks about commands",
-  "Работает сам": "Works itself",
+  "Работает сам": "Works on its own",
   "Спрашивает только о рискованном": "Asks only about risky things",
   "Полный доступ": "Full access",
   "Без вопросов": "No questions",
@@ -263,5 +263,15 @@
   "файл|файла|файлов": "file|files",
   "команда|команды|команд": "command|commands",
   "другое действие|других действия|других действий": "other action|other actions",
-  "запись|записи|записей": "entry|entries"
+  "запись|записи|записей": "entry|entries",
+  "Сжимать длинные разговоры Claude": "Compact long Claude conversations",
+  "Предлагать, когда вы вернётесь": "Offer it when you return",
+  "Самому, через час простоя": "By itself, after an hour of rest",
+  "Никогда": "Never",
+  "От 200 тысяч токенов. После часа простоя Claude читает такой разговор заново по полной цене.": "From 200 thousand tokens. After an hour of rest Claude reads such a conversation again at full price.",
+  "Claude давно не читал этот разговор и возьмёт за него полную цену. После сжатия он помнит пересказ, без подробностей.": "Claude has not read this conversation for a while and will take the full price for it. Once compacted, it remembers a summary without the details.",
+  "Сначала сжать разговор, {0} тыс. токенов": "Compact the conversation first, {0}k tokens",
+  "Сжать разговор": "Compact the conversation",
+  "Агент перескажет разговор себе и продолжит с пересказом": "The agent sums the conversation up and goes on from the summary",
+  "Сжатие разговора": "Compacting the conversation"
 }

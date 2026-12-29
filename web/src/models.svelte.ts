@@ -3,7 +3,10 @@ import { askWorker } from "./api";
 import type { Head, Model } from "./wire";
 import { t } from "./words";
 
-export const EFFORTS: Record<string, string> = { minimal: t("минимум"), low: t("мало"), medium: t("средне"), high: t("много"), xhigh: t("очень много"), max: t("максимум") };
+export const EFFORTS: Record<string, string> = { minimal: t("минимум"), low: t("мало"), medium: t("средне"), high: t("много"), xhigh: t("очень много"), max: t("максимум"), ultra: t("предельно"), persistent: t("пока не получится") };
+export const FAST: Record<string, string> = { fast: t("Быстрый режим, дороже"), priority: t("Вне очереди, дороже") };
+
+export const modelName = (m: Model) => (m.id === "default" && m.description.includes("·") ? t("{0} (по умолчанию)", m.description.split("·")[0]!.trim()) : m.name);
 
 const known = new SvelteMap<string, { list?: Model[]; problem?: string }>();
 const asking = new Set<string>();

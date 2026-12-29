@@ -3,7 +3,7 @@
   import { askHost } from "./api";
   import SettingsConnect from "./SettingsConnect.svelte";
   import SettingsRevoke from "./SettingsRevoke.svelte";
-  import { ago } from "./text.svelte";
+  import { ago, since } from "./text.svelte";
   import { language, t } from "./words";
   import type { Key } from "./wire";
 
@@ -33,13 +33,13 @@
   <ul class="card" aria-label={t("Устройства")}>
     {#each keys as key (key.id)}
       <li>
-        <div class="grow"><p class="el">{key.name}{#if key.own}{" "}<span class="mu">({t("это устройство")})</span>{/if}</p><p class="mu sm">{t("Подключено: {0}", new Date(key.created * 1000).toLocaleString(language, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }))}</p><p class="mu sm">{ago(key.seen) === t("сейчас") ? t("На связи сейчас") : t("Было на связи: {0}", ago(key.seen))}</p></div>
+        <div class="grow"><p class="el">{key.name}{#if key.own}{" "}<span class="mu">({t("это устройство")})</span>{/if}</p><p class="mu sm">{t("Подключено: {0}", new Date(key.created * 1000).toLocaleString(language, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }))}</p><p class="mu sm">{ago(key.seen) === t("сейчас") ? t("На связи сейчас") : t("Было на связи: {0}", since(key.seen))}</p></div>
         <SettingsRevoke id={key.id} name={key.name} done={load} />
       </li>
     {/each}
   </ul>
 {:else if keys}
-  <p class="mu">{t("Подключённых устройств нет.")}</p>
+  <p class="mu">{t("Других устройств нет")}</p>
 {:else if !error}
   <p class="mu">{t("Загружаю")}</p>
 {/if}

@@ -43,6 +43,17 @@ buttons:
     busy = false;
   }
 
+  async function drop() {
+    busy = true;
+    error = "";
+    try {
+      await askWorker(worker, "drop_project", dir);
+    } catch (e) {
+      error = (e as Error).message;
+    }
+    busy = false;
+  }
+
   onMount(() => void load());
 </script>
 
@@ -58,6 +69,10 @@ buttons:
   </div>
   {#if error}<div><p class="er" role="alert">{error}</p></div>{/if}
   <SettingsSources {worker} {dir} />
+  <div>
+    <p class="grow mu sm">{t("Папка на диске останется")}</p>
+    <button class="btn2" disabled={busy} onclick={drop}>{t("Убрать из списка")}</button>
+  </div>
   {#if project}
     <div>
       {#if empty}

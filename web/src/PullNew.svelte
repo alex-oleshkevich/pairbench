@@ -10,7 +10,7 @@
   let { row, panel, info }: Props = $props();
 
   const draft = $derived(panel.draft);
-  const title = $derived(draft.title ?? row.title);
+  const title = $derived(draft.title ?? "");
   const base = $derived(draft.base ?? info.base ?? "");
   const branch = $derived(draft.branch ?? (info.branch && info.branch !== info.base ? info.branch : slug(title)));
   const message = $derived(draft.message ?? title);
@@ -36,8 +36,8 @@
 </script>
 
 <form onsubmit={create}>
-  <label>{t("Название")} <input class="field" required pattern=".*\S.*" bind:value={() => title, (v) => (draft.title = v)} /></label>
-  <label>{t("Описание")} <textarea class="field" rows="6" bind:value={draft.body}></textarea></label>
+  <label>{t("Название")} <input class="field" required pattern=".*\S.*" placeholder={t("Название")} bind:value={() => title, (v) => (draft.title = v)} /></label>
+  <label>{t("Описание")} <textarea class="field" rows="6" placeholder={t("Что сделано и зачем")} bind:value={draft.body}></textarea></label>
   <div class="two">
     <label>{t("Ветка")} <input class="field mono" required spellcheck="false" autocapitalize="off" bind:value={() => branch, (v) => (draft.branch = v)} /></label>
     <label>{t("Куда")} <input class="field mono" required spellcheck="false" autocapitalize="off" bind:value={() => base, (v) => (draft.base = v)} /></label>
@@ -56,7 +56,7 @@
   {/if}
   <div class="do">
     <button class="btn" disabled={busy} aria-busy={panel.busy === "create"}>{panel.busy === "create" ? t("Создаю…") : t("Создать PR")}</button>
-    <button type="button" class="btn2" disabled={busy} onclick={agent}>{t("Пусть опишет агент")}</button>
+    <button type="button" class="btn2" disabled={busy} onclick={agent}>{t("Поручить PR агенту")}</button>
   </div>
   {#if panel.failed?.at === "create"}<p class="er said" role="alert">{panel.failed.text}</p>{/if}
 </form>

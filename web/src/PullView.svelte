@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
   import { askSession, askWorker } from "./api";
+  import { doneLabel } from "./labels";
   import Icon from "./Icon.svelte";
   import type { IconName } from "./icons";
   import { link } from "./link.svelte";
@@ -156,7 +157,7 @@
 <div class="about">
   <span class={["state", pull.state]}>{STATES[pull.state]}</span>
   <code>{pull.base} ← {pull.head}</code>
-  {#if pull.review}<span class="mu">{REVIEWS[pull.review] ?? pull.review}</span>{/if}
+  {#if pull.review && live}<span class="mu">{REVIEWS[pull.review] ?? pull.review}</span>{/if}
   {#if pull.conflicts && live}<span class="er"><Icon name="x" size={12} /> {t("Конфликты")}</span>{/if}
 </div>
 
@@ -175,8 +176,8 @@
 
 {#if live && !panel.dir}
   <div>
-    <label class="watch"><input type="checkbox" role="switch" checked={watched === true} disabled={watched === null} onchange={(e) => watch(e.currentTarget.checked)} />{t("Агент следит за PR")}</label>
-    <p class="mu sm">{t("Сообщу агенту об упавшей проверке или конфликте")}</p>
+    <label class="watch"><input type="checkbox" role="switch" checked={watched === true} disabled={watched === null} onchange={(e) => watch(e.currentTarget.checked)} />{t("Чинить упавшие проверки и конфликты")}</label>
+    <p class="mu sm">{t("Агент получит их сам")}</p>
     {#if unwatched}<p class="er said" role="alert">{unwatched}</p>{/if}
   </div>
 {/if}
@@ -232,7 +233,7 @@
         <div class="do">
           <button class="acc" aria-label={t("Ответить: {0}", r.author)} onclick={() => (answers[thread.id] = "")}>{t("Ответить")}</button>
           {#if thread.resolvable && !r.resolved}
-            <button class="acc" aria-label={t("Решено: {0}", r.author)} disabled={busy} onclick={() => reply(thread, "", true)}>{t("Решено")}</button>
+            <button class="acc" aria-label={t("Отметить решённым: {0}", r.author)} disabled={busy} onclick={() => reply(thread, "", true)}>{t("Отметить решённым")}</button>
           {/if}
         </div>
       {:else}
@@ -254,7 +255,7 @@
       <ul class="card">
         {#each unresolved as r, n (n)}{@render remark(r)}{/each}
       </ul>
-      <div class="do"><button class="btn2" onclick={() => tell(row.id, remarksText(pull, panel.dir))}>{t("Отправить агенту все нерешённые")}</button></div>
+      <div class="do"><button class="btn2" onclick={() => tell(row.id, remarksText(pull, panel.dir))}>{t("Отправить агенту нерешённые")}</button></div>
     {/if}
     {#if resolved.length}
       <details>
@@ -301,9 +302,9 @@
   <section class="merge" aria-label={t("Слияние")}>
     <p role="status"><span class="outcome Passed"><Icon name="check" size={13} /></span> {t("Слито в {0}", pull.base)}</p>
     {#if row.archived}
-      <p class="mu">{t("Сессия завершена.")}</p>
+      <p class="mu">{t("Сессия в завершённых.")}</p>
     {:else}
-      <div class="do"><button class="btn" onclick={() => link.to(row.id, { done: true })}>{t("Завершить сессию")}</button></div>
+      <div class="do"><button class="btn" onclick={() => link.to(row.id, { done: true })}>{doneLabel(row)}</button></div>
     {/if}
   </section>
 {/if}

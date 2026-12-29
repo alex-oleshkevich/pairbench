@@ -8,17 +8,19 @@
     readonly under: Map<string, Entry[]>;
     /** The notice that only repeats what the card below says. */
     readonly echo: string | null;
+    readonly side: string | null;
   }
 </script>
 
 <script lang="ts">
   import { setContext, tick, untrack } from "svelte";
-  import { later, planned, waiting, when } from "./Composer.svelte";
+  import { later, planned, unplan, waiting, when } from "./Composer.svelte";
   import Doing from "./Doing.svelte";
   import FeedPart from "./FeedPart.svelte";
   import { link } from "./link.svelte";
   import RequestCard from "./RequestCard.svelte";
   import { jump } from "./Search.svelte";
+  import { sideStart } from "./rules";
   import { clock, money } from "./text.svelte";
   import { said, t } from "./words";
 
@@ -64,6 +66,9 @@
     return failed !== null && last?.kind === "notice" && last.text === failed ? last.id : null;
   });
 
+  const sideAt = $derived(head && link.rows.get(session)?.beside ? sideStart(copy.entries, head.meta.created) : null);
+  const side = $derived(sideAt === null ? null : (copy.entries[sideAt]?.item.id ?? null));
+
   // svelte-ignore state_referenced_locally
   setContext<FeedContext>("feed", {
     get copy() {
@@ -75,6 +80,9 @@
     },
     get echo() {
       return echo;
+    },
+    get side() {
+      return side;
     },
   });
 
@@ -161,11 +169,12 @@
     {#each { length: parts }, n (n)}
       <FeedPart entries={copy.entries} first={n * PART} count={Math.min(PART, copy.entries.length - n * PART)} last={n === parts - 1} wanted={n === wanted} />
     {/each}
+    {#if sideAt !== null && sideAt === copy.entries.length}<p class="side mu sm">{t("Дальше боковой чат")}</p>{/if}
     {#each sending as command (command.id)}
       <div class="me sending">
         {command.message?.text}
         {#if command.message?.files?.length}<span class="mu sm">{command.message.files.join(", ")}</span>{/if}
-        <span class="mu sm">{command.accepted ? t("Доставлено хосту") : t("Отправляется")}</span>
+        <span class="mu sm">{link.state !== "open" ? t("Уйдёт, когда появится связь") : command.accepted ? t("Ждёт воркер {0}", command.worker) : t("Отправляется")}</span>
       </div>
     {/each}
     {#each head?.requests ?? [] as request (request.id)}
@@ -182,7 +191,7 @@
         {#if planned.get(session)?.problem}<p class="er" role="alert">{planned.get(session)!.problem}</p>{/if}
         <div class="row">
           {#if plan}
-            <button class="btn2" onclick={() => later(row!, [0, ""])}>{t("Отменить")}</button>
+            <button class="btn2" onclick={() => unplan(row!)}>{t("Отменить")}</button>
           {:else if reset && row}
             <button class="btn" onclick={() => later(row!, [reset!, "Continue."])}>{t("Продолжить в {0}", when(reset))}</button>
           {/if}
@@ -208,6 +217,8 @@
   .inner { max-width: 860px; margin: 0 auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
   .me { align-self: flex-end; max-width: 84%; padding: 7px 10px; border-radius: 7px; background: var(--bg); white-space: pre-wrap; overflow-wrap: anywhere; }
   .sending span { display: block; }
+  .side { display: flex; align-items: center; gap: 10px; }
+  .side::before, .side::after { content: ""; flex: 1; border-top: 1px solid var(--ln); }
   .why { white-space: pre-wrap; overflow-wrap: anywhere; }
   .end { align-self: center; margin-bottom: 6px; }
 </style>

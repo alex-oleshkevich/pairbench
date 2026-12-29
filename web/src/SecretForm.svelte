@@ -1,24 +1,20 @@
 <script lang="ts" module>
   import Icon from "./Icon.svelte";
-  import { link } from "./link.svelte";
   import Menu from "./Menu.svelte";
   import { folderName } from "./text.svelte";
   import { t } from "./words";
 
-  export { projectBoxes, rowActions };
+  export { rowActions };
 
   export function inProjects(projects: string[]) {
     return t("Проекты: {0}", projects.map(folderName).join(", ") || t("все"));
-  }
-
-  function choices(extra: string[]) {
-    return [...new Set([...[...link.workers.values()].flatMap((w) => w.projects), ...extra])];
   }
 </script>
 
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
   import { askHost } from "./api";
+  import ProjectBoxes from "./ProjectBoxes.svelte";
   import type { Vault } from "./wire";
 
   interface Props { name: string | null; vault: Vault; close: () => void }
@@ -54,18 +50,6 @@
     }
   }
 </script>
-
-{#snippet projectBoxes(chosen: string[], set: (next: string[]) => void)}
-  <fieldset class="projects">
-    <legend>{t("Проекты")} <span class="mu">{t("(ничего не отмечено — все)")}</span></legend>
-    {#each choices(chosen) as dir (dir)}
-      <label title={dir}>
-        <input type="checkbox" checked={chosen.includes(dir)} onchange={(e) => set(e.currentTarget.checked ? [...chosen, dir] : chosen.filter((p) => p !== dir))} />
-        {folderName(dir)}
-      </label>
-    {/each}
-  </fieldset>
-{/snippet}
 
 {#snippet rowActions(label: string, asked: boolean, edit: () => void, ask: (on: boolean) => void, remove: () => void)}
   {#if asked}
@@ -111,7 +95,7 @@
         </label>
       </div>
     {/if}
-    {@render projectBoxes(projects, (next) => (projects = next))}
+    <ProjectBoxes chosen={projects} set={(next) => (projects = next)} />
     {#if error}<p class="er" role="alert">{error}</p>{/if}
     <div><button class="btn" disabled={busy}>{t("Сохранить")}</button></div>
   </form>
@@ -130,11 +114,8 @@
   .radio { display: flex; align-items: flex-start; gap: 8px; padding: 3px 0; }
   .radio input { margin-top: 3px; }
   input { accent-color: var(--ac); }
-  .projects { display: flex; flex-wrap: wrap; gap: 4px 14px; }
-  .projects legend span { font-weight: 400; }
-  .projects label { display: flex; align-items: center; gap: 6px; min-height: 24px; }
   @media (pointer: coarse) {
-    .radio, .projects label { min-height: 44px; }
+    .radio { min-height: 44px; }
     .two input { font-size: 16px; }
   }
 </style>

@@ -1,17 +1,23 @@
 import { link } from "./link.svelte";
+import { asksOnly } from "./rules";
 import type { HostQuery, Of, ProjectAsk, Query, Row } from "./wire";
 import { said, t } from "./words";
 
-async function post<T>(path: string, body: unknown, key?: string): Promise<T> {
+async function post<T>(path: string, body: unknown, key?: string, again = false): Promise<T> {
   let answer: Response;
-  try {
-    answer = await fetch(path, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...(key && { authorization: `Bearer ${key}` }) },
-      body: JSON.stringify(body),
-    });
-  } catch {
-    throw new Error(t("Нет связи с хостом."));
+  for (;;) {
+    try {
+      answer = await fetch(path, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...(key && { authorization: `Bearer ${key}` }) },
+        body: JSON.stringify(body),
+      });
+      break;
+    } catch {
+      if (!again) throw new Error(t("Нет связи с хостом."));
+    }
+    do await new Promise((done) => setTimeout(done, 1000));
+    while (link.state !== "open");
   }
   if (answer.status === 403) throw new Error(t("Хост больше не пускает это устройство."));
   const result = (await answer.json()) as { Ok: T } | { Err: string };
@@ -25,16 +31,16 @@ function named(name: string, about: unknown) {
 }
 
 export function askHost<K extends keyof HostQuery>(name: K, about: HostQuery[K][0]): Promise<HostQuery[K][1]> {
-  return post("/api/host", named(name, about), link.key);
+  return post("/api/host", named(name, about), link.key, asksOnly(name, about));
 }
 
 export function askWorker<K extends keyof Query>(worker: string, name: K, about: Query[K][0]): Promise<Query[K][1]> {
-  return post(`/api/worker/${encodeURIComponent(worker)}`, named(name, about), link.key);
+  return post(`/api/worker/${encodeURIComponent(worker)}`, named(name, about), link.key, asksOnly(name, about));
 }
 
 export function askSession<K extends keyof Of>(row: Row, name: K, about: Of[K][0], dir?: string): Promise<Of[K][1]> {
   const of = { session: row.id, dir, what: named(name, about) };
-  return post(`/api/worker/${encodeURIComponent(row.worker)}`, { of }, link.key);
+  return post(`/api/worker/${encodeURIComponent(row.worker)}`, { of }, link.key, asksOnly(name, about));
 }
 
 export function askProject<T>(worker: string, project: string, what: ProjectAsk): Promise<T> {

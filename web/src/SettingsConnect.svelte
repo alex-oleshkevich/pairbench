@@ -14,7 +14,6 @@
     <h2 class="grow">{title}</h2>
     <button class="ib" aria-label={t("Закрыть")} onclick={(e) => e.currentTarget.closest("dialog")!.close()}><Icon name="x" /></button>
   </div>
-  {#if kind === "worker"}<p>{t("Выполните на машине, где будут работать агенты:")}</p>{/if}
   <SettingsOffer {kind} />
 </dialog>
 

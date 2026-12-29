@@ -41,24 +41,26 @@
   const named = (text: string) => text.replace(/@session:([\w-]+)/g, (all, id) => (link.rows.get(id)?.title ? `@${link.rows.get(id)!.title}` : all));
 
   function rewrite(files: boolean) {
-    const { session } = feed;
     if (item.kind !== "user") return;
-    link.rewind(session, item.id, files);
-    view.insert = { session, text: item.text, files: carried(item.images, item.context) };
+    view.rewrite = { session: feed.session, item: item.id, files, text: item.text, attached: carried(item.images, item.context) };
+    view.part = "agent";
   }
 </script>
 
-{#if item.kind === "user"}
+{#if item.kind === "user" && item.text === "/compact"}
+  <p class="item mu sm" data-item={item.id}>{t("Сжатие разговора")}</p>
+{:else if item.kind === "user" && item.text === "Keep working on the goal"}
+  <p class="item mu sm" data-item={item.id}>{t("Продолжает работу над целью")}</p>
+{:else if item.kind === "user"}
   <div class="item me" data-item={item.id}>
     <div class="text">{named(whole ? item.text : short)}</div>{#if short !== item.text}<button class="acc sm" aria-expanded={whole} onclick={() => (whole = !whole)}>{whole ? t("Свернуть") : t("Показать полностью")}</button>{/if}{#if attached.length}<span class="attached mu sm">{#each attached as name, n (n)}<span><Icon name="clip" size={12} />{name}</span>{/each}</span>{/if}
     <span class="again">
       <Menu label={t("Изменить сообщение")} class="ib">
-        {#snippet button()}<Icon name="back" />{/snippet}
+        {#snippet button()}<Icon name="edit" size={14} />{/snippet}
         {#snippet children(close)}
-          <button class="mi" onclick={() => (close(), rewrite(false))}>{t("Изменить, файлы оставить")}</button>
+          <button class="mi" onclick={() => (close(), rewrite(false))}>{t("Изменить сообщение")}</button>
           {#if known}<button class="mi" onclick={() => (close(), rewrite(true))}>{t("Изменить и вернуть файлы")}</button>{/if}
           <button class="mi" onclick={() => (close(), navigator.clipboard?.writeText(item.kind === "user" ? item.text : ""))}>{t("Копировать")}</button>
-          <p class="mu sm note">{t("Разговор после этого сообщения исчезнет.")}</p>
         {/snippet}
       </Menu>
     </span>
@@ -116,7 +118,6 @@
   .again { position: absolute; right: 100%; top: 2px; padding-right: 4px; opacity: 0; white-space: normal; }
   .me:hover .again, .again:focus-within { opacity: 1; }
   @media (hover: none) { .again { opacity: .6; } }
-  .note { padding: 4px 9px; max-width: 240px; }
   .attached { display: flex; flex-wrap: wrap; gap: 4px 10px; white-space: normal; }
   .attached span { display: inline-flex; align-items: center; gap: 4px; }
   .text { white-space: pre-wrap; overflow-wrap: anywhere; }

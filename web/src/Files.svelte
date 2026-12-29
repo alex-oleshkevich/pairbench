@@ -5,7 +5,7 @@
 
 <script lang="ts">
   import { untrack } from "svelte";
-  import { askSession } from "./api";
+  import { askPulls, askSession } from "./api";
   import type { Copy } from "./copy.svelte";
   import { parse, type DiffFile } from "./DiffParse";
   import DiffView, { place, type Draft, type Note } from "./DiffView.svelte";
@@ -16,6 +16,7 @@
   import Menu from "./Menu.svelte";
   import { many } from "./text.svelte";
   import { view } from "./view.svelte";
+  import { panelOf } from "./PullData.svelte";
   import type { Commit, Row, Span } from "./wire";
   import { t } from "./words";
 
@@ -99,6 +100,22 @@
       .join("\n\n");
     link.to(row.id, { submit: { prompt: { text }, when: "next", terminal: null } });
     keep([]);
+  }
+
+  const panel = $derived(panelOf(row.id, dir));
+  const alone = $derived(panel.info?.remote === false);
+  const origin = $derived(dir ? undefined : copy.head?.meta.worktree?.origin);
+  let checkedOut = $state<string | null>(null);
+  const main = $derived(panel.info?.base ?? checkedOut);
+  $effect(() => {
+    if (!alone || !origin || panel.info?.base) return;
+    const [worker, at] = [row.worker, row.project];
+    untrack(() => askPulls(worker, at, "pull", null).then((said) => (checkedOut = said.branch), () => {}));
+  });
+
+  function tell(text: string) {
+    view.insert = { session: row.id, text };
+    view.part = "agent";
   }
 
   function arrange(two: boolean) {
@@ -193,6 +210,19 @@
   <option value={f.path}>{shared.has(base(f.path)) ? f.path : base(f.path)} +{f.added} −{f.removed}{count(f.path) ? t(", замечаний: {0}", count(f.path)) : ""}</option>
 {/snippet}
 
+{#snippet hand(style: string)}
+  {#if alone}
+    <button class={origin ? "btn2" : style} onclick={() => tell(t("Закоммить изменения."))}>{t("Закоммитить")}</button>
+    {#if origin}
+      <button class={style} onclick={() => tell(t("Закоммить изменения и влей эту ветку в {0} в папке проекта {1}. Если есть конфликты, спроси меня.", main ?? t("основную ветку"), origin))}>{main ? t("Влить в {0}", main) : t("Влить в основную ветку")}</button>
+    {/if}
+  {:else if row.pull && !dir}
+    <button class={style} onclick={() => view.show("pull")}>{t("Открыть PR #{0}", row.pull.number)}</button>
+  {:else}
+    <button class={style} onclick={() => view.show("pull")}>{t("Создать PR")}</button>
+  {/if}
+{/snippet}
+
 {#snippet pick(value: Span | "last", name: string, close: () => void)}
   <button class={["mi", { on: spanIs(value) }]} aria-pressed={spanIs(value)} disabled={value === "last" && !turns.length} onclick={() => ((span = value), close())}><span class="el">{name}</span></button>
 {/snippet}
@@ -234,14 +264,13 @@
           {/if}
           <button class={["mi", { on: !spaces }]} aria-pressed={!spaces} onclick={() => ((spaces = !spaces), close())}>{t("Скрыть пробелы")}</button>
           <button class="mi" onclick={() => (link.to(row.id, "accept"), close())}>{t("Отметить просмотренным")}</button>
-          <button class="mi" onclick={() => (version++, close())}>{t("Обновить")}</button>
         {/snippet}
       </Menu>
       {#if notes.length}
-        {#if !narrow}<button class="btn2" onclick={() => view.show("pull")}>{t("Создать PR")}</button>{/if}
+        {#if !narrow}{@render hand("btn2")}{/if}
         <button class="btn" onclick={send}>{t("Отправить {0}", many(notes.length, "замечание", "замечания", "замечаний"))}</button>
       {:else}
-        <button class="btn" onclick={() => view.show("pull")}>{t("Создать PR")}</button>
+        {@render hand("btn")}
       {/if}
     {/if}
   </div>

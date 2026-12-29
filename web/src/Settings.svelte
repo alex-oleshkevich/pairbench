@@ -8,6 +8,7 @@
   import SettingsTools from "./SettingsTools.svelte";
   import SettingsWorkers from "./SettingsWorkers.svelte";
   import { view } from "./view.svelte";
+  import { link } from "./link.svelte";
 
   const SECTIONS = [
     ["general", t("Общие")],
@@ -59,6 +60,7 @@
       {:else if section[0] === "secrets"}
         <SettingsSecrets />
       {:else}
+        {#if link.version}<p>{t("Версия {0}", link.version)}</p>{/if}
         <p>{t("Телеметрии нет, все данные на вашем хосте.")}</p>
       {/if}
     </div>

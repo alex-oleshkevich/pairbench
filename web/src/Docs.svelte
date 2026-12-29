@@ -158,7 +158,7 @@
   {/snippet}
 
   {#if path === null}
-    <p class="empty">{t("Выберите документ слева.")}</p>
+    {#if paths?.length && !off}<p class="empty">{t("Выберите документ слева.")}</p>{/if}
   {:else}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="body" bind:this={body} onclickcapture={clicked}>

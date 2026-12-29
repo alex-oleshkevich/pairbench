@@ -3,7 +3,8 @@
   import { askHost } from "./api";
   import Icon from "./Icon.svelte";
   import { t } from "./words";
-  import { inProjects, projectBoxes, rowActions } from "./SecretForm.svelte";
+  import ProjectBoxes from "./ProjectBoxes.svelte";
+  import { inProjects, rowActions } from "./SecretForm.svelte";
   import type { Vault } from "./wire";
 
   type Kind = "tool" | "skill";
@@ -194,7 +195,7 @@
           <textarea class="field code" rows="9" bind:value={draft.text} oninput={pasted} required placeholder={t("Можно вставить SKILL.md целиком")} spellcheck="false"></textarea>
         </label>
       {/if}
-      {@render projectBoxes(draft.projects, (next) => (draft!.projects = next))}
+      <ProjectBoxes chosen={draft.projects} set={(next) => (draft!.projects = next)} />
       {#if wrong}<p class="er" role="alert">{wrong}</p>{/if}
       <div><button class="btn" disabled={busy}>{draft.old === null ? t("Добавить") : t("Сохранить")}</button></div>
     </form>
