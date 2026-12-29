@@ -27,8 +27,8 @@ fn asks_only(body: &Value) -> bool {
     };
     match name {
         "folders" | "models" | "terminals" | "trees" | "project" | "talks" | "flows" | "keys"
-        | "vault" | "search" | "changes" | "commits" | "files" | "size" | "read" | "dirty"
-        | "pull" | "pull_log" | "pull_diff" | "pull_of" => true,
+        | "vault" | "search" | "artifacts" | "changes" | "commits" | "files" | "size" | "read"
+        | "dirty" | "pull" | "pull_log" | "pull_diff" | "pull_of" => true,
         "of" | "pulls" => asks_only(&about["what"]),
         "rules" => about.is_null(),
         "later" => about["what"].is_null(),
