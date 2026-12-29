@@ -370,7 +370,12 @@ impl Server {
         let mut models = None;
         // Whoever stops an agent need not be told that it stopped.
         let by_hand = session.is_stopping();
+        let hide = self.runtime.hide.clone();
         for event in events {
+            let event = match &hide {
+                Some(hide) => hide(event),
+                None => event,
+            };
             quiet &= matches!(
                 event,
                 Event::Delta { .. } | Event::Item(_) | Event::Usage(_) | Event::Status { .. }

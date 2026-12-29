@@ -561,9 +561,9 @@ impl Session {
                 cost: self.meta.usage.cost,
                 estimated: self.meta.usage.estimated,
                 unpriced: self.meta.usage.unpriced,
-                ..Usage::default()
+                ..self.used_before()
             },
-            Backend::Acp => Usage::default(),
+            Backend::Acp => self.used_before(),
         };
         let Handle { commands, events } = runtime.start(spec);
         let _ = commands.send(Command::Prompt(full));
