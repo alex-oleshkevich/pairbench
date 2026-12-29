@@ -1,0 +1,2593 @@
+lockfile_version: '4'
+apm_version: 0.40.2
+manifest_targets:
+- agent-skills
+- claude
+dependencies:
+- repo_url: alex-oleshkevich/skills
+  name: adversarial-review
+  host: github.com
+  resolved_commit: c39c467babfd8a6555f38a8d538396c759506dd5
+  resolved_ref: c39c467babfd8a6555f38a8d538396c759506dd5
+  version: unknown
+  virtual_path: adversarial-review
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/adversarial-review
+  - .agents/skills/adversarial-review/SKILL.md
+  - .claude/skills/adversarial-review
+  - .claude/skills/adversarial-review/SKILL.md
+  deployed_file_hashes:
+    .agents/skills/adversarial-review/SKILL.md: sha256:b8ce5e9dfeae719d148dfc8d1cb254ca1f991f8f3d9ff319a0e24a19ac37ce27
+    .claude/skills/adversarial-review/SKILL.md: sha256:b8ce5e9dfeae719d148dfc8d1cb254ca1f991f8f3d9ff319a0e24a19ac37ce27
+  content_hash: sha256:09c2e5ac27a57d5512a046cb5dc450343797d52a7fff94b58cded666e8091507
+- repo_url: alex-oleshkevich/skills
+  name: minimal-required-changes
+  host: github.com
+  resolved_commit: c39c467babfd8a6555f38a8d538396c759506dd5
+  resolved_ref: c39c467babfd8a6555f38a8d538396c759506dd5
+  version: unknown
+  virtual_path: minimal-required-changes
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/minimal-required-changes
+  - .agents/skills/minimal-required-changes/SKILL.md
+  - .claude/skills/minimal-required-changes
+  - .claude/skills/minimal-required-changes/SKILL.md
+  deployed_file_hashes:
+    .agents/skills/minimal-required-changes/SKILL.md: sha256:2064bdde9380f7dbf8a662a481bee0977b825c68b37d49f517ee674137334af3
+    .claude/skills/minimal-required-changes/SKILL.md: sha256:2064bdde9380f7dbf8a662a481bee0977b825c68b37d49f517ee674137334af3
+  content_hash: sha256:f8e3156db9d998e75298c17c2e4e2fdf0770c08e63033b3f3963f9c0c7ea6b77
+- repo_url: android/skills
+  name: adaptive
+  host: github.com
+  resolved_commit: c3391a1fd07434c7d4e4b34838cbca26e5f569d0
+  resolved_ref: c3391a1fd07434c7d4e4b34838cbca26e5f569d0
+  version: unknown
+  virtual_path: jetpack-compose/adaptive
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/adaptive
+  - .agents/skills/adaptive/LICENSE.txt
+  - .agents/skills/adaptive/SKILL.md
+  - .agents/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/flexbox/container-behavior.md
+  - .agents/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/flexbox/get-started.md
+  - .agents/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/flexbox/index.md
+  - .agents/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/flexbox/item-behavior.md
+  - .agents/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/grid/container-properties.md
+  - .agents/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/grid/get-started.md
+  - .agents/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/grid/index.md
+  - .agents/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/grid/item-properties.md
+  - .agents/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/mediaquery/index.md
+  - .agents/skills/adaptive/references/android/guide/navigation/navigation-3/recipes/material-listdetail.md
+  - .agents/skills/adaptive/references/android/guide/navigation/navigation-3/save-state.md
+  - .agents/skills/adaptive/references/android/studio/preview/compose-screenshot-testing-with-testsuites.md
+  - .agents/skills/adaptive/references/custom_cursors.md
+  - .agents/skills/adaptive/references/foldable-tabletop.md
+  - .agents/skills/adaptive/references/keyboard_shortcuts.md
+  - .agents/skills/adaptive/references/letterboxing.md
+  - .agents/skills/adaptive/references/tooltips.md
+  - .claude/skills/adaptive
+  - .claude/skills/adaptive/LICENSE.txt
+  - .claude/skills/adaptive/SKILL.md
+  - .claude/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/flexbox/container-behavior.md
+  - .claude/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/flexbox/get-started.md
+  - .claude/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/flexbox/index.md
+  - .claude/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/flexbox/item-behavior.md
+  - .claude/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/grid/container-properties.md
+  - .claude/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/grid/get-started.md
+  - .claude/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/grid/index.md
+  - .claude/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/grid/item-properties.md
+  - .claude/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/mediaquery/index.md
+  - .claude/skills/adaptive/references/android/guide/navigation/navigation-3/recipes/material-listdetail.md
+  - .claude/skills/adaptive/references/android/guide/navigation/navigation-3/save-state.md
+  - .claude/skills/adaptive/references/android/studio/preview/compose-screenshot-testing-with-testsuites.md
+  - .claude/skills/adaptive/references/custom_cursors.md
+  - .claude/skills/adaptive/references/foldable-tabletop.md
+  - .claude/skills/adaptive/references/keyboard_shortcuts.md
+  - .claude/skills/adaptive/references/letterboxing.md
+  - .claude/skills/adaptive/references/tooltips.md
+  deployed_file_hashes:
+    .agents/skills/adaptive/LICENSE.txt: sha256:58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd
+    .agents/skills/adaptive/SKILL.md: sha256:87aab02ac38871acb70a24af7556d1abde7b4c369cad964ca4de56582114b464
+    .agents/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/flexbox/container-behavior.md: sha256:7a33b15b827dbf21557a2ac808d3e0c2653cf33cc4c58277f2eb94ebfa41aa5f
+    .agents/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/flexbox/get-started.md: sha256:ed05e40580f88f6a9b9ce90434326a7bca26f76a008c878817f739b20938cf18
+    .agents/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/flexbox/index.md: sha256:4a5372b76e1c4c68fd79f1783e85261f6f04eca08c79867afd26f8a88c76744d
+    .agents/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/flexbox/item-behavior.md: sha256:94e894a59857662ed784913774a4d0c5bcec7d16468c4c910962a7d806a0e562
+    .agents/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/grid/container-properties.md: sha256:fb12005053f5f040c26c5b74a93c11825d5a27f1802ec7748859b24ee2c030c7
+    .agents/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/grid/get-started.md: sha256:15e5fad351c7710aba0937cbe24d9876773fdf725f407feec70b14a589e4df68
+    .agents/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/grid/index.md: sha256:f6fb9a8d962dc7053fa5a1a20234d96fd0eeb9d4252fc98c40826353816815ab
+    .agents/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/grid/item-properties.md: sha256:ef0a67039918022d01ac26983b3cc06c798050736d42ffe692c98e3c4517b45a
+    .agents/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/mediaquery/index.md: sha256:5509e475a54433dfe105b3c8ed7a3bc9e25b3fbd5082fc5eb27019ae3475be79
+    .agents/skills/adaptive/references/android/guide/navigation/navigation-3/recipes/material-listdetail.md: sha256:e4781cf0fc691f92c202400a07ebc80424666681f9547e757f660388252cdb29
+    .agents/skills/adaptive/references/android/guide/navigation/navigation-3/save-state.md: sha256:88f4e8e8831368f58fba9dc28f2cb40a0dcf0a627df5c09eb5b2a837486f9d6f
+    .agents/skills/adaptive/references/android/studio/preview/compose-screenshot-testing-with-testsuites.md: sha256:a06a0a5a67f90d02d7cd5cd84e4bfc5509995c97afe8c940e46fb96953d3128d
+    .agents/skills/adaptive/references/custom_cursors.md: sha256:a6673e5540ea54e73c871a1e28e47c73b5f8e7cbc5a28bde18acd8ff3d6fd2fe
+    .agents/skills/adaptive/references/foldable-tabletop.md: sha256:5133e364ce466df05a3c012565f237b6fa27f853dbc92d2d65982045c20f2a79
+    .agents/skills/adaptive/references/keyboard_shortcuts.md: sha256:72c2876b4c805f00b00c948f00f0e41d9a3d2c9207a38262f45cd2ab03327513
+    .agents/skills/adaptive/references/letterboxing.md: sha256:a9026faacc1556510c33f397446eb8721ae308db70c8d5c9862ae2718bb6b190
+    .agents/skills/adaptive/references/tooltips.md: sha256:c87d96b2da4488cbbfd097a25a6b4557c48de055df96c7602bd7cb2966d2e4e9
+    .claude/skills/adaptive/LICENSE.txt: sha256:58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd
+    .claude/skills/adaptive/SKILL.md: sha256:87aab02ac38871acb70a24af7556d1abde7b4c369cad964ca4de56582114b464
+    .claude/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/flexbox/container-behavior.md: sha256:7a33b15b827dbf21557a2ac808d3e0c2653cf33cc4c58277f2eb94ebfa41aa5f
+    .claude/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/flexbox/get-started.md: sha256:ed05e40580f88f6a9b9ce90434326a7bca26f76a008c878817f739b20938cf18
+    .claude/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/flexbox/index.md: sha256:4a5372b76e1c4c68fd79f1783e85261f6f04eca08c79867afd26f8a88c76744d
+    .claude/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/flexbox/item-behavior.md: sha256:94e894a59857662ed784913774a4d0c5bcec7d16468c4c910962a7d806a0e562
+    .claude/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/grid/container-properties.md: sha256:fb12005053f5f040c26c5b74a93c11825d5a27f1802ec7748859b24ee2c030c7
+    .claude/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/grid/get-started.md: sha256:15e5fad351c7710aba0937cbe24d9876773fdf725f407feec70b14a589e4df68
+    .claude/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/grid/index.md: sha256:f6fb9a8d962dc7053fa5a1a20234d96fd0eeb9d4252fc98c40826353816815ab
+    .claude/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/grid/item-properties.md: sha256:ef0a67039918022d01ac26983b3cc06c798050736d42ffe692c98e3c4517b45a
+    .claude/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/mediaquery/index.md: sha256:5509e475a54433dfe105b3c8ed7a3bc9e25b3fbd5082fc5eb27019ae3475be79
+    .claude/skills/adaptive/references/android/guide/navigation/navigation-3/recipes/material-listdetail.md: sha256:e4781cf0fc691f92c202400a07ebc80424666681f9547e757f660388252cdb29
+    .claude/skills/adaptive/references/android/guide/navigation/navigation-3/save-state.md: sha256:88f4e8e8831368f58fba9dc28f2cb40a0dcf0a627df5c09eb5b2a837486f9d6f
+    .claude/skills/adaptive/references/android/studio/preview/compose-screenshot-testing-with-testsuites.md: sha256:a06a0a5a67f90d02d7cd5cd84e4bfc5509995c97afe8c940e46fb96953d3128d
+    .claude/skills/adaptive/references/custom_cursors.md: sha256:a6673e5540ea54e73c871a1e28e47c73b5f8e7cbc5a28bde18acd8ff3d6fd2fe
+    .claude/skills/adaptive/references/foldable-tabletop.md: sha256:5133e364ce466df05a3c012565f237b6fa27f853dbc92d2d65982045c20f2a79
+    .claude/skills/adaptive/references/keyboard_shortcuts.md: sha256:72c2876b4c805f00b00c948f00f0e41d9a3d2c9207a38262f45cd2ab03327513
+    .claude/skills/adaptive/references/letterboxing.md: sha256:a9026faacc1556510c33f397446eb8721ae308db70c8d5c9862ae2718bb6b190
+    .claude/skills/adaptive/references/tooltips.md: sha256:c87d96b2da4488cbbfd097a25a6b4557c48de055df96c7602bd7cb2966d2e4e9
+  content_hash: sha256:213f386c35a763182a850a4d4dce8651d73c6e61606817e0d24a17aead6405b6
+  carried_licenses:
+  - path: LICENSE.txt
+    source: LICENSE.txt
+    hash: sha256:58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd
+- repo_url: android/skills
+  name: jetpack-compose-performance
+  host: github.com
+  resolved_commit: c3391a1fd07434c7d4e4b34838cbca26e5f569d0
+  resolved_ref: c3391a1fd07434c7d4e4b34838cbca26e5f569d0
+  version: unknown
+  virtual_path: jetpack-compose/jetpack-compose-performance
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/jetpack-compose-performance
+  - .agents/skills/jetpack-compose-performance/LICENSE.txt
+  - .agents/skills/jetpack-compose-performance/SKILL.md
+  - .agents/skills/jetpack-compose-performance/references/android/develop/ui/compose/custom-modifiers.md
+  - .agents/skills/jetpack-compose-performance/references/android/develop/ui/compose/performance/backwards-write.md
+  - .agents/skills/jetpack-compose-performance/references/android/develop/ui/compose/performance/stability/strongskipping.md
+  - .agents/skills/jetpack-compose-performance/references/animation.md
+  - .agents/skills/jetpack-compose-performance/references/effects-and-threading.md
+  - .agents/skills/jetpack-compose-performance/references/graphics-performance.md
+  - .agents/skills/jetpack-compose-performance/references/layouts.md
+  - .agents/skills/jetpack-compose-performance/references/lazy-layouts.md
+  - .agents/skills/jetpack-compose-performance/references/state-and-stability.md
+  - .claude/skills/jetpack-compose-performance
+  - .claude/skills/jetpack-compose-performance/LICENSE.txt
+  - .claude/skills/jetpack-compose-performance/SKILL.md
+  - .claude/skills/jetpack-compose-performance/references/android/develop/ui/compose/custom-modifiers.md
+  - .claude/skills/jetpack-compose-performance/references/android/develop/ui/compose/performance/backwards-write.md
+  - .claude/skills/jetpack-compose-performance/references/android/develop/ui/compose/performance/stability/strongskipping.md
+  - .claude/skills/jetpack-compose-performance/references/animation.md
+  - .claude/skills/jetpack-compose-performance/references/effects-and-threading.md
+  - .claude/skills/jetpack-compose-performance/references/graphics-performance.md
+  - .claude/skills/jetpack-compose-performance/references/layouts.md
+  - .claude/skills/jetpack-compose-performance/references/lazy-layouts.md
+  - .claude/skills/jetpack-compose-performance/references/state-and-stability.md
+  deployed_file_hashes:
+    .agents/skills/jetpack-compose-performance/LICENSE.txt: sha256:58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd
+    .agents/skills/jetpack-compose-performance/SKILL.md: sha256:ee512f95f861c9c9672b06fcc8231486cef77f020738177c7368ad86e1fed78c
+    .agents/skills/jetpack-compose-performance/references/android/develop/ui/compose/custom-modifiers.md: sha256:b4ede8f37dc56c54f3621a5ad21f91a649450a9854bc1bacc1a24eb65fe31b38
+    .agents/skills/jetpack-compose-performance/references/android/develop/ui/compose/performance/backwards-write.md: sha256:e9b5b1afa36dca37f9548a8d706cc8474b3f03e61bc77037dfa6ab7b1a2169b7
+    .agents/skills/jetpack-compose-performance/references/android/develop/ui/compose/performance/stability/strongskipping.md: sha256:d27b901373f1970b024f2ead35778f93d7f1759ccd76b6e100edf746c50d889a
+    .agents/skills/jetpack-compose-performance/references/animation.md: sha256:fe21a3bc55b85b807e3655f427f00e3898a7a0da0590a9fe2825a20d43e440fe
+    .agents/skills/jetpack-compose-performance/references/effects-and-threading.md: sha256:4a612526c8e9d28d26fb51b1d942d1b34a1fa2316dfe43d2869206dda49bbfa3
+    .agents/skills/jetpack-compose-performance/references/graphics-performance.md: sha256:3dc5881c2fb8eb4bcbf59b410008d995321a5fd2583e98194ee42407bdb7d266
+    .agents/skills/jetpack-compose-performance/references/layouts.md: sha256:619da0bd169a2a2c1b7e99868ab358a3be8c06f25f2bef0dd15353670ce12c06
+    .agents/skills/jetpack-compose-performance/references/lazy-layouts.md: sha256:68a0a4f43d311e4d57238ce745d0de775b1948748ab462608d5cbfe8f07b9bfe
+    .agents/skills/jetpack-compose-performance/references/state-and-stability.md: sha256:12acd82b5c1d31672e829ee30652f013b15715fbf1a46ffb29234d0d2b5e56d9
+    .claude/skills/jetpack-compose-performance/LICENSE.txt: sha256:58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd
+    .claude/skills/jetpack-compose-performance/SKILL.md: sha256:ee512f95f861c9c9672b06fcc8231486cef77f020738177c7368ad86e1fed78c
+    .claude/skills/jetpack-compose-performance/references/android/develop/ui/compose/custom-modifiers.md: sha256:b4ede8f37dc56c54f3621a5ad21f91a649450a9854bc1bacc1a24eb65fe31b38
+    .claude/skills/jetpack-compose-performance/references/android/develop/ui/compose/performance/backwards-write.md: sha256:e9b5b1afa36dca37f9548a8d706cc8474b3f03e61bc77037dfa6ab7b1a2169b7
+    .claude/skills/jetpack-compose-performance/references/android/develop/ui/compose/performance/stability/strongskipping.md: sha256:d27b901373f1970b024f2ead35778f93d7f1759ccd76b6e100edf746c50d889a
+    .claude/skills/jetpack-compose-performance/references/animation.md: sha256:fe21a3bc55b85b807e3655f427f00e3898a7a0da0590a9fe2825a20d43e440fe
+    .claude/skills/jetpack-compose-performance/references/effects-and-threading.md: sha256:4a612526c8e9d28d26fb51b1d942d1b34a1fa2316dfe43d2869206dda49bbfa3
+    .claude/skills/jetpack-compose-performance/references/graphics-performance.md: sha256:3dc5881c2fb8eb4bcbf59b410008d995321a5fd2583e98194ee42407bdb7d266
+    .claude/skills/jetpack-compose-performance/references/layouts.md: sha256:619da0bd169a2a2c1b7e99868ab358a3be8c06f25f2bef0dd15353670ce12c06
+    .claude/skills/jetpack-compose-performance/references/lazy-layouts.md: sha256:68a0a4f43d311e4d57238ce745d0de775b1948748ab462608d5cbfe8f07b9bfe
+    .claude/skills/jetpack-compose-performance/references/state-and-stability.md: sha256:12acd82b5c1d31672e829ee30652f013b15715fbf1a46ffb29234d0d2b5e56d9
+  content_hash: sha256:0f2f8fb3166f6a41c487751c8a55dfa16a50975d2e87d5181053e75d06ebfc30
+  carried_licenses:
+  - path: LICENSE.txt
+    source: LICENSE.txt
+    hash: sha256:58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd
+- repo_url: apollographql/skills
+  name: rust-best-practices
+  host: github.com
+  resolved_commit: 7bb6475737811c4e20d6cee177d582b091ad44e0
+  resolved_ref: 7bb6475737811c4e20d6cee177d582b091ad44e0
+  version: unknown
+  virtual_path: skills/rust-best-practices
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/rust-best-practices
+  - .agents/skills/rust-best-practices/LICENSE
+  - .agents/skills/rust-best-practices/SKILL.md
+  - .agents/skills/rust-best-practices/references/chapter_01.md
+  - .agents/skills/rust-best-practices/references/chapter_02.md
+  - .agents/skills/rust-best-practices/references/chapter_03.md
+  - .agents/skills/rust-best-practices/references/chapter_04.md
+  - .agents/skills/rust-best-practices/references/chapter_05.md
+  - .agents/skills/rust-best-practices/references/chapter_06.md
+  - .agents/skills/rust-best-practices/references/chapter_07.md
+  - .agents/skills/rust-best-practices/references/chapter_08.md
+  - .agents/skills/rust-best-practices/references/chapter_09.md
+  - .claude/skills/rust-best-practices
+  - .claude/skills/rust-best-practices/LICENSE
+  - .claude/skills/rust-best-practices/SKILL.md
+  - .claude/skills/rust-best-practices/references/chapter_01.md
+  - .claude/skills/rust-best-practices/references/chapter_02.md
+  - .claude/skills/rust-best-practices/references/chapter_03.md
+  - .claude/skills/rust-best-practices/references/chapter_04.md
+  - .claude/skills/rust-best-practices/references/chapter_05.md
+  - .claude/skills/rust-best-practices/references/chapter_06.md
+  - .claude/skills/rust-best-practices/references/chapter_07.md
+  - .claude/skills/rust-best-practices/references/chapter_08.md
+  - .claude/skills/rust-best-practices/references/chapter_09.md
+  deployed_file_hashes:
+    .agents/skills/rust-best-practices/LICENSE: sha256:37fe5c19dc6b3904a11dc50b4ac4a2463625ace4d2aa3b8c417c58bd58cfb361
+    .agents/skills/rust-best-practices/SKILL.md: sha256:b1651a95a2c36a8350c033449f52d07eebfdbf08e3bd1d5b22c4b7f55f7aa17c
+    .agents/skills/rust-best-practices/references/chapter_01.md: sha256:def0d5dc6ad2c8e143aed03c888c3f55b7f2b8f245c563e970f8fa951f7d7b52
+    .agents/skills/rust-best-practices/references/chapter_02.md: sha256:3b5d4ad26ce444770a05d91f737cc48417cb5bac94b2ab1587fc8de536bdcbb9
+    .agents/skills/rust-best-practices/references/chapter_03.md: sha256:fd673405cc1b5094d44d59eac4634e35525d7103d34b43178ee37277f392e15f
+    .agents/skills/rust-best-practices/references/chapter_04.md: sha256:5189a1118c41c25426357a14ad4e651e931443f1aefc241ea79689cb694175bf
+    .agents/skills/rust-best-practices/references/chapter_05.md: sha256:fb753a7515e11c1bc84d853d8b6d3442dd810d607f2b153595248d57232b8d38
+    .agents/skills/rust-best-practices/references/chapter_06.md: sha256:cff0a6826a23a9c4337700757cc67f4741aa4be81cd56925601b110752d38534
+    .agents/skills/rust-best-practices/references/chapter_07.md: sha256:be71105ee9123fe2dff6673d85fc854eafd281fbfa6e8778216d3f3a8d0ffaad
+    .agents/skills/rust-best-practices/references/chapter_08.md: sha256:54c1548a28586ebb373fe508ce0d885d78bc83e579aabd89836d2a53f7129a8b
+    .agents/skills/rust-best-practices/references/chapter_09.md: sha256:bdd59af111d402e4385c77e26fa6d53fc113e40ef678a9cf7aaff221e5c21917
+    .claude/skills/rust-best-practices/LICENSE: sha256:37fe5c19dc6b3904a11dc50b4ac4a2463625ace4d2aa3b8c417c58bd58cfb361
+    .claude/skills/rust-best-practices/SKILL.md: sha256:b1651a95a2c36a8350c033449f52d07eebfdbf08e3bd1d5b22c4b7f55f7aa17c
+    .claude/skills/rust-best-practices/references/chapter_01.md: sha256:def0d5dc6ad2c8e143aed03c888c3f55b7f2b8f245c563e970f8fa951f7d7b52
+    .claude/skills/rust-best-practices/references/chapter_02.md: sha256:3b5d4ad26ce444770a05d91f737cc48417cb5bac94b2ab1587fc8de536bdcbb9
+    .claude/skills/rust-best-practices/references/chapter_03.md: sha256:fd673405cc1b5094d44d59eac4634e35525d7103d34b43178ee37277f392e15f
+    .claude/skills/rust-best-practices/references/chapter_04.md: sha256:5189a1118c41c25426357a14ad4e651e931443f1aefc241ea79689cb694175bf
+    .claude/skills/rust-best-practices/references/chapter_05.md: sha256:fb753a7515e11c1bc84d853d8b6d3442dd810d607f2b153595248d57232b8d38
+    .claude/skills/rust-best-practices/references/chapter_06.md: sha256:cff0a6826a23a9c4337700757cc67f4741aa4be81cd56925601b110752d38534
+    .claude/skills/rust-best-practices/references/chapter_07.md: sha256:be71105ee9123fe2dff6673d85fc854eafd281fbfa6e8778216d3f3a8d0ffaad
+    .claude/skills/rust-best-practices/references/chapter_08.md: sha256:54c1548a28586ebb373fe508ce0d885d78bc83e579aabd89836d2a53f7129a8b
+    .claude/skills/rust-best-practices/references/chapter_09.md: sha256:bdd59af111d402e4385c77e26fa6d53fc113e40ef678a9cf7aaff221e5c21917
+  content_hash: sha256:87bdf11326d693ba7866fe83b7b530137b7617ace61d2d913e8e5344d6c98c71
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:37fe5c19dc6b3904a11dc50b4ac4a2463625ace4d2aa3b8c417c58bd58cfb361
+- repo_url: geoffjay/claude-plugins
+  name: tokio-patterns
+  host: github.com
+  resolved_commit: 0ab5ae1b22bf5b9f9c1a1c458304cb7b1bb1034a
+  resolved_ref: 0ab5ae1b22bf5b9f9c1a1c458304cb7b1bb1034a
+  version: unknown
+  virtual_path: plugins/rust-tokio-expert/skills/tokio-patterns
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/tokio-patterns
+  - .agents/skills/tokio-patterns/LICENSE
+  - .agents/skills/tokio-patterns/SKILL.md
+  - .claude/skills/tokio-patterns
+  - .claude/skills/tokio-patterns/LICENSE
+  - .claude/skills/tokio-patterns/SKILL.md
+  deployed_file_hashes:
+    .agents/skills/tokio-patterns/LICENSE: sha256:0c89a30af0416072e2a8a88d80207e7fa1b4b6171d7b47c6ae4cd3147e89e2e8
+    .agents/skills/tokio-patterns/SKILL.md: sha256:13045f18ad616259f1912c0b0ec76854f5a8952286c899dade2b09e8c21d7866
+    .claude/skills/tokio-patterns/LICENSE: sha256:0c89a30af0416072e2a8a88d80207e7fa1b4b6171d7b47c6ae4cd3147e89e2e8
+    .claude/skills/tokio-patterns/SKILL.md: sha256:13045f18ad616259f1912c0b0ec76854f5a8952286c899dade2b09e8c21d7866
+  content_hash: sha256:0efcaf8edf5ebce79f52796853bed4cb1b68bf59a044b08ec7f57ad7e7e653d6
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:0c89a30af0416072e2a8a88d80207e7fa1b4b6171d7b47c6ae4cd3147e89e2e8
+- repo_url: longbridge/gpui-kit
+  name: gpui-kit
+  host: github.com
+  resolved_commit: 95a36beae69358f7a6dd1d8faf10b40129105ab5
+  resolved_ref: 95a36beae69358f7a6dd1d8faf10b40129105ab5
+  version: unknown
+  virtual_path: skills/gpui-kit
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/gpui-kit
+  - .agents/skills/gpui-kit/SKILL.md
+  - .agents/skills/gpui-kit/references/coding-guides.md
+  - .agents/skills/gpui-kit/references/conventions.md
+  - .agents/skills/gpui-kit/references/gpui/action.md
+  - .agents/skills/gpui-kit/references/gpui/async.md
+  - .agents/skills/gpui-kit/references/gpui/context.md
+  - .agents/skills/gpui-kit/references/gpui/element-advanced.md
+  - .agents/skills/gpui-kit/references/gpui/element-api.md
+  - .agents/skills/gpui-kit/references/gpui/element-best-practices.md
+  - .agents/skills/gpui-kit/references/gpui/element-examples.md
+  - .agents/skills/gpui-kit/references/gpui/element-id.md
+  - .agents/skills/gpui-kit/references/gpui/element-patterns.md
+  - .agents/skills/gpui-kit/references/gpui/element.md
+  - .agents/skills/gpui-kit/references/gpui/entity-advanced.md
+  - .agents/skills/gpui-kit/references/gpui/entity-api.md
+  - .agents/skills/gpui-kit/references/gpui/entity-best-practices.md
+  - .agents/skills/gpui-kit/references/gpui/entity-patterns.md
+  - .agents/skills/gpui-kit/references/gpui/entity.md
+  - .agents/skills/gpui-kit/references/gpui/event.md
+  - .agents/skills/gpui-kit/references/gpui/focus-handle.md
+  - .agents/skills/gpui-kit/references/gpui/global.md
+  - .agents/skills/gpui-kit/references/gpui/layout-style.md
+  - .agents/skills/gpui-kit/references/gpui/test-examples.md
+  - .agents/skills/gpui-kit/references/gpui/test-reference.md
+  - .agents/skills/gpui-kit/references/gpui/test.md
+  - .agents/skills/gpui-kit/references/recipes.md
+  - .agents/skills/gpui-kit/references/usage.md
+  - .claude/skills/gpui-kit
+  - .claude/skills/gpui-kit/SKILL.md
+  - .claude/skills/gpui-kit/references/coding-guides.md
+  - .claude/skills/gpui-kit/references/conventions.md
+  - .claude/skills/gpui-kit/references/gpui/action.md
+  - .claude/skills/gpui-kit/references/gpui/async.md
+  - .claude/skills/gpui-kit/references/gpui/context.md
+  - .claude/skills/gpui-kit/references/gpui/element-advanced.md
+  - .claude/skills/gpui-kit/references/gpui/element-api.md
+  - .claude/skills/gpui-kit/references/gpui/element-best-practices.md
+  - .claude/skills/gpui-kit/references/gpui/element-examples.md
+  - .claude/skills/gpui-kit/references/gpui/element-id.md
+  - .claude/skills/gpui-kit/references/gpui/element-patterns.md
+  - .claude/skills/gpui-kit/references/gpui/element.md
+  - .claude/skills/gpui-kit/references/gpui/entity-advanced.md
+  - .claude/skills/gpui-kit/references/gpui/entity-api.md
+  - .claude/skills/gpui-kit/references/gpui/entity-best-practices.md
+  - .claude/skills/gpui-kit/references/gpui/entity-patterns.md
+  - .claude/skills/gpui-kit/references/gpui/entity.md
+  - .claude/skills/gpui-kit/references/gpui/event.md
+  - .claude/skills/gpui-kit/references/gpui/focus-handle.md
+  - .claude/skills/gpui-kit/references/gpui/global.md
+  - .claude/skills/gpui-kit/references/gpui/layout-style.md
+  - .claude/skills/gpui-kit/references/gpui/test-examples.md
+  - .claude/skills/gpui-kit/references/gpui/test-reference.md
+  - .claude/skills/gpui-kit/references/gpui/test.md
+  - .claude/skills/gpui-kit/references/recipes.md
+  - .claude/skills/gpui-kit/references/usage.md
+  deployed_file_hashes:
+    .agents/skills/gpui-kit/SKILL.md: sha256:5781a94ef2cef1decc7d4700d25a63e6b518237ed374f7dd8421ce77e77eff31
+    .agents/skills/gpui-kit/references/coding-guides.md: sha256:43cedd922a807d5e82afa5d1d781cbdf416be6a36cda14b338c52a8614068852
+    .agents/skills/gpui-kit/references/conventions.md: sha256:790f5590d644c986a3634104f2b10373236d6d3580177d243741dcc2b24a9aec
+    .agents/skills/gpui-kit/references/gpui/action.md: sha256:9b128fd82d40a93ed645d24b39d46c984bd203b3a0f4c20cc028fe80bf98c47f
+    .agents/skills/gpui-kit/references/gpui/async.md: sha256:d82d133b2b1e230565b18a2eeb4ff4b668aaef9c58ecd0b856636ffa900bd6bc
+    .agents/skills/gpui-kit/references/gpui/context.md: sha256:3ddb20ff51ac4a69046484b6ede6309cade4a3b4b8dd7eb6b2698fd77a98dffc
+    .agents/skills/gpui-kit/references/gpui/element-advanced.md: sha256:008b71c775bbf174af091314ed6f9af2dd5edd20ab8042b731e7b979074e3ba6
+    .agents/skills/gpui-kit/references/gpui/element-api.md: sha256:769cc2e10160c6c28666e3ffda394eec226354c5f126407b0dd600319895be8f
+    .agents/skills/gpui-kit/references/gpui/element-best-practices.md: sha256:b58c70a1178f520afeb5368ba64bde705cc714ec3e2a61fa4dbe9bacd867589e
+    .agents/skills/gpui-kit/references/gpui/element-examples.md: sha256:1763b92912a180fe7fc2af36dc62cadc555d46655c28b6ad69884e4ad06db580
+    .agents/skills/gpui-kit/references/gpui/element-id.md: sha256:3a976f0055fdaf39d05894a867b7df6cab291709c30a840d0fc87d2243598e2d
+    .agents/skills/gpui-kit/references/gpui/element-patterns.md: sha256:4f7f23af5a402b462e24055631ff31ea76c4fa4d98c0e01aab72d75ed106cc62
+    .agents/skills/gpui-kit/references/gpui/element.md: sha256:95b8bbea3ee0348ec1aef07e032e6ff16e40acad7f1e86b87ec8e1e7691e56b9
+    .agents/skills/gpui-kit/references/gpui/entity-advanced.md: sha256:9c566a9f494e52a93653dcccb706b59e3853d02ba5ff9a6ece1d804ec8e4d9f2
+    .agents/skills/gpui-kit/references/gpui/entity-api.md: sha256:70fdce9314e06643012afa42df742489fd50e5abaa3aaa659f9a5d4e67712867
+    .agents/skills/gpui-kit/references/gpui/entity-best-practices.md: sha256:e3d5c728d6826cb9d26be1bf0eb9e775b51960affc00ef521a828b8b90c90b1a
+    .agents/skills/gpui-kit/references/gpui/entity-patterns.md: sha256:72cf52be722027ebfb629e5c8b2b1fe3680ae2feccb2e54b9c84e629082ce995
+    .agents/skills/gpui-kit/references/gpui/entity.md: sha256:ed95e14711447b1d34c579ee9752ad1de7d50fa305092478e109b7e22bd4ab5f
+    .agents/skills/gpui-kit/references/gpui/event.md: sha256:e057203adad925e1fcd853c9590092e8bebf3e16b0efd148f7f49f8655fe7f47
+    .agents/skills/gpui-kit/references/gpui/focus-handle.md: sha256:773615bb376f1b1998b8b689def019a08957835304882a9fe196063b148cd4d4
+    .agents/skills/gpui-kit/references/gpui/global.md: sha256:9790f579b06b9e924dec987016736b2a4cb6f34de533e83f64358a40d9306062
+    .agents/skills/gpui-kit/references/gpui/layout-style.md: sha256:9d794d7134243b9d3c0991147057b2a92f91089b1690188b6621e0bc0934359d
+    .agents/skills/gpui-kit/references/gpui/test-examples.md: sha256:2c8ce1a3cb5d27845d2aeed055ca9910bfb5730f2a3e947f5e4974428be46889
+    .agents/skills/gpui-kit/references/gpui/test-reference.md: sha256:669c6d8dd3f597aafc9097dfb3bf5cee87355cbae337ff3ad3b93779a8a3b5f7
+    .agents/skills/gpui-kit/references/gpui/test.md: sha256:7db823ed225bb30d7a78820ebfd1cccab34091d3440b4edd29a1231260b4bf07
+    .agents/skills/gpui-kit/references/recipes.md: sha256:7d5762fe5a57f2e6ee80c37c1067ad70c713b7db9ee53f022f5217fb4cd4c36e
+    .agents/skills/gpui-kit/references/usage.md: sha256:04dce463eb55f332d86cc9744112abcbed9b1826a38cfcd3e2d844b551bc5a13
+    .claude/skills/gpui-kit/SKILL.md: sha256:5781a94ef2cef1decc7d4700d25a63e6b518237ed374f7dd8421ce77e77eff31
+    .claude/skills/gpui-kit/references/coding-guides.md: sha256:43cedd922a807d5e82afa5d1d781cbdf416be6a36cda14b338c52a8614068852
+    .claude/skills/gpui-kit/references/conventions.md: sha256:790f5590d644c986a3634104f2b10373236d6d3580177d243741dcc2b24a9aec
+    .claude/skills/gpui-kit/references/gpui/action.md: sha256:9b128fd82d40a93ed645d24b39d46c984bd203b3a0f4c20cc028fe80bf98c47f
+    .claude/skills/gpui-kit/references/gpui/async.md: sha256:d82d133b2b1e230565b18a2eeb4ff4b668aaef9c58ecd0b856636ffa900bd6bc
+    .claude/skills/gpui-kit/references/gpui/context.md: sha256:3ddb20ff51ac4a69046484b6ede6309cade4a3b4b8dd7eb6b2698fd77a98dffc
+    .claude/skills/gpui-kit/references/gpui/element-advanced.md: sha256:008b71c775bbf174af091314ed6f9af2dd5edd20ab8042b731e7b979074e3ba6
+    .claude/skills/gpui-kit/references/gpui/element-api.md: sha256:769cc2e10160c6c28666e3ffda394eec226354c5f126407b0dd600319895be8f
+    .claude/skills/gpui-kit/references/gpui/element-best-practices.md: sha256:b58c70a1178f520afeb5368ba64bde705cc714ec3e2a61fa4dbe9bacd867589e
+    .claude/skills/gpui-kit/references/gpui/element-examples.md: sha256:1763b92912a180fe7fc2af36dc62cadc555d46655c28b6ad69884e4ad06db580
+    .claude/skills/gpui-kit/references/gpui/element-id.md: sha256:3a976f0055fdaf39d05894a867b7df6cab291709c30a840d0fc87d2243598e2d
+    .claude/skills/gpui-kit/references/gpui/element-patterns.md: sha256:4f7f23af5a402b462e24055631ff31ea76c4fa4d98c0e01aab72d75ed106cc62
+    .claude/skills/gpui-kit/references/gpui/element.md: sha256:95b8bbea3ee0348ec1aef07e032e6ff16e40acad7f1e86b87ec8e1e7691e56b9
+    .claude/skills/gpui-kit/references/gpui/entity-advanced.md: sha256:9c566a9f494e52a93653dcccb706b59e3853d02ba5ff9a6ece1d804ec8e4d9f2
+    .claude/skills/gpui-kit/references/gpui/entity-api.md: sha256:70fdce9314e06643012afa42df742489fd50e5abaa3aaa659f9a5d4e67712867
+    .claude/skills/gpui-kit/references/gpui/entity-best-practices.md: sha256:e3d5c728d6826cb9d26be1bf0eb9e775b51960affc00ef521a828b8b90c90b1a
+    .claude/skills/gpui-kit/references/gpui/entity-patterns.md: sha256:72cf52be722027ebfb629e5c8b2b1fe3680ae2feccb2e54b9c84e629082ce995
+    .claude/skills/gpui-kit/references/gpui/entity.md: sha256:ed95e14711447b1d34c579ee9752ad1de7d50fa305092478e109b7e22bd4ab5f
+    .claude/skills/gpui-kit/references/gpui/event.md: sha256:e057203adad925e1fcd853c9590092e8bebf3e16b0efd148f7f49f8655fe7f47
+    .claude/skills/gpui-kit/references/gpui/focus-handle.md: sha256:773615bb376f1b1998b8b689def019a08957835304882a9fe196063b148cd4d4
+    .claude/skills/gpui-kit/references/gpui/global.md: sha256:9790f579b06b9e924dec987016736b2a4cb6f34de533e83f64358a40d9306062
+    .claude/skills/gpui-kit/references/gpui/layout-style.md: sha256:9d794d7134243b9d3c0991147057b2a92f91089b1690188b6621e0bc0934359d
+    .claude/skills/gpui-kit/references/gpui/test-examples.md: sha256:2c8ce1a3cb5d27845d2aeed055ca9910bfb5730f2a3e947f5e4974428be46889
+    .claude/skills/gpui-kit/references/gpui/test-reference.md: sha256:669c6d8dd3f597aafc9097dfb3bf5cee87355cbae337ff3ad3b93779a8a3b5f7
+    .claude/skills/gpui-kit/references/gpui/test.md: sha256:7db823ed225bb30d7a78820ebfd1cccab34091d3440b4edd29a1231260b4bf07
+    .claude/skills/gpui-kit/references/recipes.md: sha256:7d5762fe5a57f2e6ee80c37c1067ad70c713b7db9ee53f022f5217fb4cd4c36e
+    .claude/skills/gpui-kit/references/usage.md: sha256:04dce463eb55f332d86cc9744112abcbed9b1826a38cfcd3e2d844b551bc5a13
+  content_hash: sha256:b92bb28675cc784da7880c6a7cc2acf98963f33ca64661d33fa54e5736eb97b1
+- repo_url: longbridge/gpui-kit
+  name: gpui-kit-design-guides
+  host: github.com
+  resolved_commit: 95a36beae69358f7a6dd1d8faf10b40129105ab5
+  resolved_ref: 95a36beae69358f7a6dd1d8faf10b40129105ab5
+  version: unknown
+  virtual_path: skills/gpui-kit-design-guides
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/gpui-kit-design-guides
+  - .agents/skills/gpui-kit-design-guides/SKILL.md
+  - .agents/skills/gpui-kit-design-guides/references/design-guides.md
+  - .claude/skills/gpui-kit-design-guides
+  - .claude/skills/gpui-kit-design-guides/SKILL.md
+  - .claude/skills/gpui-kit-design-guides/references/design-guides.md
+  deployed_file_hashes:
+    .agents/skills/gpui-kit-design-guides/SKILL.md: sha256:de874a5a8db458fc82c3300d5484afe1e0f5352bdae54db923e1f6dde64ea06a
+    .agents/skills/gpui-kit-design-guides/references/design-guides.md: sha256:084544786659098fc21223f2ec2726ee3d1ab0c66699bb01e18502ac3c244df9
+    .claude/skills/gpui-kit-design-guides/SKILL.md: sha256:de874a5a8db458fc82c3300d5484afe1e0f5352bdae54db923e1f6dde64ea06a
+    .claude/skills/gpui-kit-design-guides/references/design-guides.md: sha256:084544786659098fc21223f2ec2726ee3d1ab0c66699bb01e18502ac3c244df9
+  content_hash: sha256:98d7db21eed29d06fc8a7d2afea62b4e99d153ee5ee9785f62bbb69bb84d9ccb
+- repo_url: multica-ai/andrej-karpathy-skills
+  name: karpathy-guidelines
+  host: github.com
+  resolved_commit: 2c606141936f1eeef17fa3043a72095b4765b9c2
+  resolved_ref: 2c606141936f1eeef17fa3043a72095b4765b9c2
+  version: unknown
+  virtual_path: skills/karpathy-guidelines
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/karpathy-guidelines
+  - .agents/skills/karpathy-guidelines/SKILL.md
+  - .claude/skills/karpathy-guidelines
+  - .claude/skills/karpathy-guidelines/SKILL.md
+  deployed_file_hashes:
+    .agents/skills/karpathy-guidelines/SKILL.md: sha256:6e22cc54cb02a5e98ae42d06d9d7292db0c1b43894831b32879beb0166b2aea7
+    .claude/skills/karpathy-guidelines/SKILL.md: sha256:6e22cc54cb02a5e98ae42d06d9d7292db0c1b43894831b32879beb0166b2aea7
+  content_hash: sha256:65fb6c185e89f32205bedc895698d24c7dad2974f1859360b3736cce6afcee0f
+- repo_url: sveltejs/ai-tools
+  name: svelte-code-writer
+  host: github.com
+  resolved_commit: 0b1b4fca5d3000b15ca0c05ae6528b419f3f108b
+  resolved_ref: 0b1b4fca5d3000b15ca0c05ae6528b419f3f108b
+  version: unknown
+  virtual_path: tools/skills/svelte-code-writer
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/svelte-code-writer
+  - .agents/skills/svelte-code-writer/LICENSE
+  - .agents/skills/svelte-code-writer/SKILL.md
+  - .claude/skills/svelte-code-writer
+  - .claude/skills/svelte-code-writer/LICENSE
+  - .claude/skills/svelte-code-writer/SKILL.md
+  deployed_file_hashes:
+    .agents/skills/svelte-code-writer/LICENSE: sha256:b94e2313723c4920d2919417a85261d02123a9ee3a0deb79a43c2cd960d5dd1d
+    .agents/skills/svelte-code-writer/SKILL.md: sha256:aaa5ef9293b156133fedaf1287a914817eda488e9e4b15e5bb20a56b1d348cb4
+    .claude/skills/svelte-code-writer/LICENSE: sha256:b94e2313723c4920d2919417a85261d02123a9ee3a0deb79a43c2cd960d5dd1d
+    .claude/skills/svelte-code-writer/SKILL.md: sha256:aaa5ef9293b156133fedaf1287a914817eda488e9e4b15e5bb20a56b1d348cb4
+  content_hash: sha256:0c81f43f3be45fc769c197b07c26373c73fda0f7539c10b1ca37e827e2ef3945
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:b94e2313723c4920d2919417a85261d02123a9ee3a0deb79a43c2cd960d5dd1d
+- repo_url: sveltejs/ai-tools
+  name: svelte-core-bestpractices
+  host: github.com
+  resolved_commit: 0b1b4fca5d3000b15ca0c05ae6528b419f3f108b
+  resolved_ref: 0b1b4fca5d3000b15ca0c05ae6528b419f3f108b
+  version: unknown
+  virtual_path: tools/skills/svelte-core-bestpractices
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/svelte-core-bestpractices
+  - .agents/skills/svelte-core-bestpractices/LICENSE
+  - .agents/skills/svelte-core-bestpractices/SKILL.md
+  - .agents/skills/svelte-core-bestpractices/references/attach.md
+  - .agents/skills/svelte-core-bestpractices/references/await-expressions.md
+  - .agents/skills/svelte-core-bestpractices/references/bind.md
+  - .agents/skills/svelte-core-bestpractices/references/each.md
+  - .agents/skills/svelte-core-bestpractices/references/hydratable.md
+  - .agents/skills/svelte-core-bestpractices/references/inspect.md
+  - .agents/skills/svelte-core-bestpractices/references/render.md
+  - .agents/skills/svelte-core-bestpractices/references/snippet.md
+  - .agents/skills/svelte-core-bestpractices/references/svelte-reactivity.md
+  - .claude/skills/svelte-core-bestpractices
+  - .claude/skills/svelte-core-bestpractices/LICENSE
+  - .claude/skills/svelte-core-bestpractices/SKILL.md
+  - .claude/skills/svelte-core-bestpractices/references/attach.md
+  - .claude/skills/svelte-core-bestpractices/references/await-expressions.md
+  - .claude/skills/svelte-core-bestpractices/references/bind.md
+  - .claude/skills/svelte-core-bestpractices/references/each.md
+  - .claude/skills/svelte-core-bestpractices/references/hydratable.md
+  - .claude/skills/svelte-core-bestpractices/references/inspect.md
+  - .claude/skills/svelte-core-bestpractices/references/render.md
+  - .claude/skills/svelte-core-bestpractices/references/snippet.md
+  - .claude/skills/svelte-core-bestpractices/references/svelte-reactivity.md
+  deployed_file_hashes:
+    .agents/skills/svelte-core-bestpractices/LICENSE: sha256:b94e2313723c4920d2919417a85261d02123a9ee3a0deb79a43c2cd960d5dd1d
+    .agents/skills/svelte-core-bestpractices/SKILL.md: sha256:96e025333e54533a31d37f70c7094da8df8b89c3c622a70d7edbf6332b84da47
+    .agents/skills/svelte-core-bestpractices/references/attach.md: sha256:3c38d00f0274bda6e869fd53c111ab9929a603c58e6dc86641bdc3762a7abc01
+    .agents/skills/svelte-core-bestpractices/references/await-expressions.md: sha256:ec1790bdf4519c1b7216d8a47938bb63b65bdb5dbe18f537941711f4bf7581fc
+    .agents/skills/svelte-core-bestpractices/references/bind.md: sha256:5ced04c7951c6b11bbc4beedd4887e58569f460147aaa348aa83da1ea574c8af
+    .agents/skills/svelte-core-bestpractices/references/each.md: sha256:5ba456d6a1655e361cb37de1575a56e2f04af7be61023e309747ec8a2e1b2c3e
+    .agents/skills/svelte-core-bestpractices/references/hydratable.md: sha256:23b7c39345461671ef5ef2568b37f7bd56c354cb96e5ca20f34480edcd4ff2e6
+    .agents/skills/svelte-core-bestpractices/references/inspect.md: sha256:935945566e3a7d12ca1db345ff8bfc478ae984f5995dd0d34bb9289f12d8e475
+    .agents/skills/svelte-core-bestpractices/references/render.md: sha256:372f1ca7ee3205d7d9e4aaa687b1d4a5e71bcc5937e1cce7f3c98a51d8b1f746
+    .agents/skills/svelte-core-bestpractices/references/snippet.md: sha256:b7924dc1babe16e5f938ce257041636e21a0eb585015bde3561aabd1bec3d52b
+    .agents/skills/svelte-core-bestpractices/references/svelte-reactivity.md: sha256:962d86eca94fc2377b8ffddbe35c556e23a5b3e941ec04d6320e85828c727487
+    .claude/skills/svelte-core-bestpractices/LICENSE: sha256:b94e2313723c4920d2919417a85261d02123a9ee3a0deb79a43c2cd960d5dd1d
+    .claude/skills/svelte-core-bestpractices/SKILL.md: sha256:96e025333e54533a31d37f70c7094da8df8b89c3c622a70d7edbf6332b84da47
+    .claude/skills/svelte-core-bestpractices/references/attach.md: sha256:3c38d00f0274bda6e869fd53c111ab9929a603c58e6dc86641bdc3762a7abc01
+    .claude/skills/svelte-core-bestpractices/references/await-expressions.md: sha256:ec1790bdf4519c1b7216d8a47938bb63b65bdb5dbe18f537941711f4bf7581fc
+    .claude/skills/svelte-core-bestpractices/references/bind.md: sha256:5ced04c7951c6b11bbc4beedd4887e58569f460147aaa348aa83da1ea574c8af
+    .claude/skills/svelte-core-bestpractices/references/each.md: sha256:5ba456d6a1655e361cb37de1575a56e2f04af7be61023e309747ec8a2e1b2c3e
+    .claude/skills/svelte-core-bestpractices/references/hydratable.md: sha256:23b7c39345461671ef5ef2568b37f7bd56c354cb96e5ca20f34480edcd4ff2e6
+    .claude/skills/svelte-core-bestpractices/references/inspect.md: sha256:935945566e3a7d12ca1db345ff8bfc478ae984f5995dd0d34bb9289f12d8e475
+    .claude/skills/svelte-core-bestpractices/references/render.md: sha256:372f1ca7ee3205d7d9e4aaa687b1d4a5e71bcc5937e1cce7f3c98a51d8b1f746
+    .claude/skills/svelte-core-bestpractices/references/snippet.md: sha256:b7924dc1babe16e5f938ce257041636e21a0eb585015bde3561aabd1bec3d52b
+    .claude/skills/svelte-core-bestpractices/references/svelte-reactivity.md: sha256:962d86eca94fc2377b8ffddbe35c556e23a5b3e941ec04d6320e85828c727487
+  content_hash: sha256:f90908c02245833f16d604eb0a8a8c6bb245e5a513a0d74df7ab05031dfc2eef
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:b94e2313723c4920d2919417a85261d02123a9ee3a0deb79a43c2cd960d5dd1d
+- repo_url: vercel-labs/agent-browser
+  name: dogfood
+  host: github.com
+  resolved_commit: e461e8e92fc8b90d1952259f52b0351045ee6594
+  resolved_ref: e461e8e92fc8b90d1952259f52b0351045ee6594
+  version: unknown
+  virtual_path: skill-data/dogfood
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/dogfood
+  - .agents/skills/dogfood/LICENSE
+  - .agents/skills/dogfood/SKILL.md
+  - .agents/skills/dogfood/references/issue-taxonomy.md
+  - .agents/skills/dogfood/templates/dogfood-report-template.md
+  - .claude/skills/dogfood
+  - .claude/skills/dogfood/LICENSE
+  - .claude/skills/dogfood/SKILL.md
+  - .claude/skills/dogfood/references/issue-taxonomy.md
+  - .claude/skills/dogfood/templates/dogfood-report-template.md
+  deployed_file_hashes:
+    .agents/skills/dogfood/LICENSE: sha256:014bb31e83d5c2e76aea1cc6e82217346ab41362f32cb355ad0f5c10aa0aeaff
+    .agents/skills/dogfood/SKILL.md: sha256:83afc0f6ce5598ae56ab06c7e18090d6769ec0a9a2abb3a12df240a81c77ed02
+    .agents/skills/dogfood/references/issue-taxonomy.md: sha256:dee7e925f7fe001903de6cc14f9656bcda90d069bbf65a2273f22202efebba09
+    .agents/skills/dogfood/templates/dogfood-report-template.md: sha256:55eef9286e32e595dcfca30db76352e9f1d149a78b60b54644eb701072364f35
+    .claude/skills/dogfood/LICENSE: sha256:014bb31e83d5c2e76aea1cc6e82217346ab41362f32cb355ad0f5c10aa0aeaff
+    .claude/skills/dogfood/SKILL.md: sha256:83afc0f6ce5598ae56ab06c7e18090d6769ec0a9a2abb3a12df240a81c77ed02
+    .claude/skills/dogfood/references/issue-taxonomy.md: sha256:dee7e925f7fe001903de6cc14f9656bcda90d069bbf65a2273f22202efebba09
+    .claude/skills/dogfood/templates/dogfood-report-template.md: sha256:55eef9286e32e595dcfca30db76352e9f1d149a78b60b54644eb701072364f35
+  content_hash: sha256:54f85c3761e50ac8c15f182f829793d0b4f813240a11f9d7dedd7bd9a28b1f1b
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:014bb31e83d5c2e76aea1cc6e82217346ab41362f32cb355ad0f5c10aa0aeaff
+deployments:
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/adaptive
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: null
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/adaptive/LICENSE.txt
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/adaptive/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:87aab02ac38871acb70a24af7556d1abde7b4c369cad964ca4de56582114b464
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/flexbox/container-behavior.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:7a33b15b827dbf21557a2ac808d3e0c2653cf33cc4c58277f2eb94ebfa41aa5f
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/flexbox/get-started.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:ed05e40580f88f6a9b9ce90434326a7bca26f76a008c878817f739b20938cf18
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/flexbox/index.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:4a5372b76e1c4c68fd79f1783e85261f6f04eca08c79867afd26f8a88c76744d
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/flexbox/item-behavior.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:94e894a59857662ed784913774a4d0c5bcec7d16468c4c910962a7d806a0e562
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/grid/container-properties.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:fb12005053f5f040c26c5b74a93c11825d5a27f1802ec7748859b24ee2c030c7
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/grid/get-started.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:15e5fad351c7710aba0937cbe24d9876773fdf725f407feec70b14a589e4df68
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/grid/index.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:f6fb9a8d962dc7053fa5a1a20234d96fd0eeb9d4252fc98c40826353816815ab
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/grid/item-properties.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:ef0a67039918022d01ac26983b3cc06c798050736d42ffe692c98e3c4517b45a
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/mediaquery/index.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:5509e475a54433dfe105b3c8ed7a3bc9e25b3fbd5082fc5eb27019ae3475be79
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/adaptive/references/android/guide/navigation/navigation-3/recipes/material-listdetail.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:e4781cf0fc691f92c202400a07ebc80424666681f9547e757f660388252cdb29
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/adaptive/references/android/guide/navigation/navigation-3/save-state.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:88f4e8e8831368f58fba9dc28f2cb40a0dcf0a627df5c09eb5b2a837486f9d6f
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/adaptive/references/android/studio/preview/compose-screenshot-testing-with-testsuites.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:a06a0a5a67f90d02d7cd5cd84e4bfc5509995c97afe8c940e46fb96953d3128d
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/adaptive/references/custom_cursors.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:a6673e5540ea54e73c871a1e28e47c73b5f8e7cbc5a28bde18acd8ff3d6fd2fe
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/adaptive/references/foldable-tabletop.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:5133e364ce466df05a3c012565f237b6fa27f853dbc92d2d65982045c20f2a79
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/adaptive/references/keyboard_shortcuts.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:72c2876b4c805f00b00c948f00f0e41d9a3d2c9207a38262f45cd2ab03327513
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/adaptive/references/letterboxing.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:a9026faacc1556510c33f397446eb8721ae308db70c8d5c9862ae2718bb6b190
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/adaptive/references/tooltips.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:c87d96b2da4488cbbfd097a25a6b4557c48de055df96c7602bd7cb2966d2e4e9
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/adversarial-review
+  runtime: null
+  scope: project
+  owners:
+  - alex-oleshkevich/skills/adversarial-review
+  active_owner: alex-oleshkevich/skills/adversarial-review
+  content_hash: null
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/adversarial-review/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - alex-oleshkevich/skills/adversarial-review
+  active_owner: alex-oleshkevich/skills/adversarial-review
+  content_hash: sha256:b8ce5e9dfeae719d148dfc8d1cb254ca1f991f8f3d9ff319a0e24a19ac37ce27
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/dogfood
+  runtime: null
+  scope: project
+  owners:
+  - vercel-labs/agent-browser/skill-data/dogfood
+  active_owner: vercel-labs/agent-browser/skill-data/dogfood
+  content_hash: null
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/dogfood/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - vercel-labs/agent-browser/skill-data/dogfood
+  active_owner: vercel-labs/agent-browser/skill-data/dogfood
+  content_hash: sha256:014bb31e83d5c2e76aea1cc6e82217346ab41362f32cb355ad0f5c10aa0aeaff
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/dogfood/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - vercel-labs/agent-browser/skill-data/dogfood
+  active_owner: vercel-labs/agent-browser/skill-data/dogfood
+  content_hash: sha256:83afc0f6ce5598ae56ab06c7e18090d6769ec0a9a2abb3a12df240a81c77ed02
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/dogfood/references/issue-taxonomy.md
+  runtime: null
+  scope: project
+  owners:
+  - vercel-labs/agent-browser/skill-data/dogfood
+  active_owner: vercel-labs/agent-browser/skill-data/dogfood
+  content_hash: sha256:dee7e925f7fe001903de6cc14f9656bcda90d069bbf65a2273f22202efebba09
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/dogfood/templates/dogfood-report-template.md
+  runtime: null
+  scope: project
+  owners:
+  - vercel-labs/agent-browser/skill-data/dogfood
+  active_owner: vercel-labs/agent-browser/skill-data/dogfood
+  content_hash: sha256:55eef9286e32e595dcfca30db76352e9f1d149a78b60b54644eb701072364f35
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/gpui-kit
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: null
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/gpui-kit-design-guides
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit-design-guides
+  active_owner: longbridge/gpui-kit/skills/gpui-kit-design-guides
+  content_hash: null
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/gpui-kit-design-guides/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit-design-guides
+  active_owner: longbridge/gpui-kit/skills/gpui-kit-design-guides
+  content_hash: sha256:de874a5a8db458fc82c3300d5484afe1e0f5352bdae54db923e1f6dde64ea06a
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/gpui-kit-design-guides/references/design-guides.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit-design-guides
+  active_owner: longbridge/gpui-kit/skills/gpui-kit-design-guides
+  content_hash: sha256:084544786659098fc21223f2ec2726ee3d1ab0c66699bb01e18502ac3c244df9
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/gpui-kit/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:5781a94ef2cef1decc7d4700d25a63e6b518237ed374f7dd8421ce77e77eff31
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/gpui-kit/references/coding-guides.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:43cedd922a807d5e82afa5d1d781cbdf416be6a36cda14b338c52a8614068852
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/gpui-kit/references/conventions.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:790f5590d644c986a3634104f2b10373236d6d3580177d243741dcc2b24a9aec
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/gpui-kit/references/gpui/action.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:9b128fd82d40a93ed645d24b39d46c984bd203b3a0f4c20cc028fe80bf98c47f
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/gpui-kit/references/gpui/async.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:d82d133b2b1e230565b18a2eeb4ff4b668aaef9c58ecd0b856636ffa900bd6bc
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/gpui-kit/references/gpui/context.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:3ddb20ff51ac4a69046484b6ede6309cade4a3b4b8dd7eb6b2698fd77a98dffc
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/gpui-kit/references/gpui/element-advanced.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:008b71c775bbf174af091314ed6f9af2dd5edd20ab8042b731e7b979074e3ba6
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/gpui-kit/references/gpui/element-api.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:769cc2e10160c6c28666e3ffda394eec226354c5f126407b0dd600319895be8f
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/gpui-kit/references/gpui/element-best-practices.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:b58c70a1178f520afeb5368ba64bde705cc714ec3e2a61fa4dbe9bacd867589e
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/gpui-kit/references/gpui/element-examples.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:1763b92912a180fe7fc2af36dc62cadc555d46655c28b6ad69884e4ad06db580
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/gpui-kit/references/gpui/element-id.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:3a976f0055fdaf39d05894a867b7df6cab291709c30a840d0fc87d2243598e2d
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/gpui-kit/references/gpui/element-patterns.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:4f7f23af5a402b462e24055631ff31ea76c4fa4d98c0e01aab72d75ed106cc62
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/gpui-kit/references/gpui/element.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:95b8bbea3ee0348ec1aef07e032e6ff16e40acad7f1e86b87ec8e1e7691e56b9
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/gpui-kit/references/gpui/entity-advanced.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:9c566a9f494e52a93653dcccb706b59e3853d02ba5ff9a6ece1d804ec8e4d9f2
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/gpui-kit/references/gpui/entity-api.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:70fdce9314e06643012afa42df742489fd50e5abaa3aaa659f9a5d4e67712867
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/gpui-kit/references/gpui/entity-best-practices.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:e3d5c728d6826cb9d26be1bf0eb9e775b51960affc00ef521a828b8b90c90b1a
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/gpui-kit/references/gpui/entity-patterns.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:72cf52be722027ebfb629e5c8b2b1fe3680ae2feccb2e54b9c84e629082ce995
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/gpui-kit/references/gpui/entity.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:ed95e14711447b1d34c579ee9752ad1de7d50fa305092478e109b7e22bd4ab5f
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/gpui-kit/references/gpui/event.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:e057203adad925e1fcd853c9590092e8bebf3e16b0efd148f7f49f8655fe7f47
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/gpui-kit/references/gpui/focus-handle.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:773615bb376f1b1998b8b689def019a08957835304882a9fe196063b148cd4d4
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/gpui-kit/references/gpui/global.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:9790f579b06b9e924dec987016736b2a4cb6f34de533e83f64358a40d9306062
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/gpui-kit/references/gpui/layout-style.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:9d794d7134243b9d3c0991147057b2a92f91089b1690188b6621e0bc0934359d
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/gpui-kit/references/gpui/test-examples.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:2c8ce1a3cb5d27845d2aeed055ca9910bfb5730f2a3e947f5e4974428be46889
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/gpui-kit/references/gpui/test-reference.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:669c6d8dd3f597aafc9097dfb3bf5cee87355cbae337ff3ad3b93779a8a3b5f7
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/gpui-kit/references/gpui/test.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:7db823ed225bb30d7a78820ebfd1cccab34091d3440b4edd29a1231260b4bf07
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/gpui-kit/references/recipes.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:7d5762fe5a57f2e6ee80c37c1067ad70c713b7db9ee53f022f5217fb4cd4c36e
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/gpui-kit/references/usage.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:04dce463eb55f332d86cc9744112abcbed9b1826a38cfcd3e2d844b551bc5a13
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/interface
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: null
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/interface/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:a7190c9a7fae2b45ea9cce17b672f4f683b5b7565ac595f79eb940596727dc39
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/jetpack-compose-performance
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/jetpack-compose-performance
+  active_owner: android/skills/jetpack-compose/jetpack-compose-performance
+  content_hash: null
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/jetpack-compose-performance/LICENSE.txt
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/jetpack-compose-performance
+  active_owner: android/skills/jetpack-compose/jetpack-compose-performance
+  content_hash: sha256:58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/jetpack-compose-performance/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/jetpack-compose-performance
+  active_owner: android/skills/jetpack-compose/jetpack-compose-performance
+  content_hash: sha256:ee512f95f861c9c9672b06fcc8231486cef77f020738177c7368ad86e1fed78c
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/jetpack-compose-performance/references/android/develop/ui/compose/custom-modifiers.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/jetpack-compose-performance
+  active_owner: android/skills/jetpack-compose/jetpack-compose-performance
+  content_hash: sha256:b4ede8f37dc56c54f3621a5ad21f91a649450a9854bc1bacc1a24eb65fe31b38
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/jetpack-compose-performance/references/android/develop/ui/compose/performance/backwards-write.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/jetpack-compose-performance
+  active_owner: android/skills/jetpack-compose/jetpack-compose-performance
+  content_hash: sha256:e9b5b1afa36dca37f9548a8d706cc8474b3f03e61bc77037dfa6ab7b1a2169b7
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/jetpack-compose-performance/references/android/develop/ui/compose/performance/stability/strongskipping.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/jetpack-compose-performance
+  active_owner: android/skills/jetpack-compose/jetpack-compose-performance
+  content_hash: sha256:d27b901373f1970b024f2ead35778f93d7f1759ccd76b6e100edf746c50d889a
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/jetpack-compose-performance/references/animation.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/jetpack-compose-performance
+  active_owner: android/skills/jetpack-compose/jetpack-compose-performance
+  content_hash: sha256:fe21a3bc55b85b807e3655f427f00e3898a7a0da0590a9fe2825a20d43e440fe
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/jetpack-compose-performance/references/effects-and-threading.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/jetpack-compose-performance
+  active_owner: android/skills/jetpack-compose/jetpack-compose-performance
+  content_hash: sha256:4a612526c8e9d28d26fb51b1d942d1b34a1fa2316dfe43d2869206dda49bbfa3
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/jetpack-compose-performance/references/graphics-performance.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/jetpack-compose-performance
+  active_owner: android/skills/jetpack-compose/jetpack-compose-performance
+  content_hash: sha256:3dc5881c2fb8eb4bcbf59b410008d995321a5fd2583e98194ee42407bdb7d266
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/jetpack-compose-performance/references/layouts.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/jetpack-compose-performance
+  active_owner: android/skills/jetpack-compose/jetpack-compose-performance
+  content_hash: sha256:619da0bd169a2a2c1b7e99868ab358a3be8c06f25f2bef0dd15353670ce12c06
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/jetpack-compose-performance/references/lazy-layouts.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/jetpack-compose-performance
+  active_owner: android/skills/jetpack-compose/jetpack-compose-performance
+  content_hash: sha256:68a0a4f43d311e4d57238ce745d0de775b1948748ab462608d5cbfe8f07b9bfe
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/jetpack-compose-performance/references/state-and-stability.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/jetpack-compose-performance
+  active_owner: android/skills/jetpack-compose/jetpack-compose-performance
+  content_hash: sha256:12acd82b5c1d31672e829ee30652f013b15715fbf1a46ffb29234d0d2b5e56d9
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/karpathy-guidelines
+  runtime: null
+  scope: project
+  owners:
+  - multica-ai/andrej-karpathy-skills/skills/karpathy-guidelines
+  active_owner: multica-ai/andrej-karpathy-skills/skills/karpathy-guidelines
+  content_hash: null
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/karpathy-guidelines/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - multica-ai/andrej-karpathy-skills/skills/karpathy-guidelines
+  active_owner: multica-ai/andrej-karpathy-skills/skills/karpathy-guidelines
+  content_hash: sha256:6e22cc54cb02a5e98ae42d06d9d7292db0c1b43894831b32879beb0166b2aea7
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/live-testing
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: null
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/live-testing/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:1aa8822e356b1d69cb131b3739a5c0e223ed7ed67376dd069852643b1c0a3181
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/live-testing/scripts/desk.py
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:d45511b1713032fb02681f9814a64051fc86dee676bc01273d175b8b05ac2674
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/minimal-required-changes
+  runtime: null
+  scope: project
+  owners:
+  - alex-oleshkevich/skills/minimal-required-changes
+  active_owner: alex-oleshkevich/skills/minimal-required-changes
+  content_hash: null
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/minimal-required-changes/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - alex-oleshkevich/skills/minimal-required-changes
+  active_owner: alex-oleshkevich/skills/minimal-required-changes
+  content_hash: sha256:2064bdde9380f7dbf8a662a481bee0977b825c68b37d49f517ee674137334af3
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/rust-best-practices
+  runtime: null
+  scope: project
+  owners:
+  - apollographql/skills/skills/rust-best-practices
+  active_owner: apollographql/skills/skills/rust-best-practices
+  content_hash: null
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/rust-best-practices/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - apollographql/skills/skills/rust-best-practices
+  active_owner: apollographql/skills/skills/rust-best-practices
+  content_hash: sha256:37fe5c19dc6b3904a11dc50b4ac4a2463625ace4d2aa3b8c417c58bd58cfb361
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/rust-best-practices/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - apollographql/skills/skills/rust-best-practices
+  active_owner: apollographql/skills/skills/rust-best-practices
+  content_hash: sha256:b1651a95a2c36a8350c033449f52d07eebfdbf08e3bd1d5b22c4b7f55f7aa17c
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/rust-best-practices/references/chapter_01.md
+  runtime: null
+  scope: project
+  owners:
+  - apollographql/skills/skills/rust-best-practices
+  active_owner: apollographql/skills/skills/rust-best-practices
+  content_hash: sha256:def0d5dc6ad2c8e143aed03c888c3f55b7f2b8f245c563e970f8fa951f7d7b52
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/rust-best-practices/references/chapter_02.md
+  runtime: null
+  scope: project
+  owners:
+  - apollographql/skills/skills/rust-best-practices
+  active_owner: apollographql/skills/skills/rust-best-practices
+  content_hash: sha256:3b5d4ad26ce444770a05d91f737cc48417cb5bac94b2ab1587fc8de536bdcbb9
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/rust-best-practices/references/chapter_03.md
+  runtime: null
+  scope: project
+  owners:
+  - apollographql/skills/skills/rust-best-practices
+  active_owner: apollographql/skills/skills/rust-best-practices
+  content_hash: sha256:fd673405cc1b5094d44d59eac4634e35525d7103d34b43178ee37277f392e15f
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/rust-best-practices/references/chapter_04.md
+  runtime: null
+  scope: project
+  owners:
+  - apollographql/skills/skills/rust-best-practices
+  active_owner: apollographql/skills/skills/rust-best-practices
+  content_hash: sha256:5189a1118c41c25426357a14ad4e651e931443f1aefc241ea79689cb694175bf
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/rust-best-practices/references/chapter_05.md
+  runtime: null
+  scope: project
+  owners:
+  - apollographql/skills/skills/rust-best-practices
+  active_owner: apollographql/skills/skills/rust-best-practices
+  content_hash: sha256:fb753a7515e11c1bc84d853d8b6d3442dd810d607f2b153595248d57232b8d38
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/rust-best-practices/references/chapter_06.md
+  runtime: null
+  scope: project
+  owners:
+  - apollographql/skills/skills/rust-best-practices
+  active_owner: apollographql/skills/skills/rust-best-practices
+  content_hash: sha256:cff0a6826a23a9c4337700757cc67f4741aa4be81cd56925601b110752d38534
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/rust-best-practices/references/chapter_07.md
+  runtime: null
+  scope: project
+  owners:
+  - apollographql/skills/skills/rust-best-practices
+  active_owner: apollographql/skills/skills/rust-best-practices
+  content_hash: sha256:be71105ee9123fe2dff6673d85fc854eafd281fbfa6e8778216d3f3a8d0ffaad
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/rust-best-practices/references/chapter_08.md
+  runtime: null
+  scope: project
+  owners:
+  - apollographql/skills/skills/rust-best-practices
+  active_owner: apollographql/skills/skills/rust-best-practices
+  content_hash: sha256:54c1548a28586ebb373fe508ce0d885d78bc83e579aabd89836d2a53f7129a8b
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/rust-best-practices/references/chapter_09.md
+  runtime: null
+  scope: project
+  owners:
+  - apollographql/skills/skills/rust-best-practices
+  active_owner: apollographql/skills/skills/rust-best-practices
+  content_hash: sha256:bdd59af111d402e4385c77e26fa6d53fc113e40ef678a9cf7aaff221e5c21917
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/svelte-code-writer
+  runtime: null
+  scope: project
+  owners:
+  - sveltejs/ai-tools/tools/skills/svelte-code-writer
+  active_owner: sveltejs/ai-tools/tools/skills/svelte-code-writer
+  content_hash: null
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/svelte-code-writer/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - sveltejs/ai-tools/tools/skills/svelte-code-writer
+  active_owner: sveltejs/ai-tools/tools/skills/svelte-code-writer
+  content_hash: sha256:b94e2313723c4920d2919417a85261d02123a9ee3a0deb79a43c2cd960d5dd1d
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/svelte-code-writer/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - sveltejs/ai-tools/tools/skills/svelte-code-writer
+  active_owner: sveltejs/ai-tools/tools/skills/svelte-code-writer
+  content_hash: sha256:aaa5ef9293b156133fedaf1287a914817eda488e9e4b15e5bb20a56b1d348cb4
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/svelte-core-bestpractices
+  runtime: null
+  scope: project
+  owners:
+  - sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  active_owner: sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  content_hash: null
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/svelte-core-bestpractices/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  active_owner: sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  content_hash: sha256:b94e2313723c4920d2919417a85261d02123a9ee3a0deb79a43c2cd960d5dd1d
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/svelte-core-bestpractices/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  active_owner: sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  content_hash: sha256:96e025333e54533a31d37f70c7094da8df8b89c3c622a70d7edbf6332b84da47
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/svelte-core-bestpractices/references/attach.md
+  runtime: null
+  scope: project
+  owners:
+  - sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  active_owner: sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  content_hash: sha256:3c38d00f0274bda6e869fd53c111ab9929a603c58e6dc86641bdc3762a7abc01
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/svelte-core-bestpractices/references/await-expressions.md
+  runtime: null
+  scope: project
+  owners:
+  - sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  active_owner: sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  content_hash: sha256:ec1790bdf4519c1b7216d8a47938bb63b65bdb5dbe18f537941711f4bf7581fc
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/svelte-core-bestpractices/references/bind.md
+  runtime: null
+  scope: project
+  owners:
+  - sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  active_owner: sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  content_hash: sha256:5ced04c7951c6b11bbc4beedd4887e58569f460147aaa348aa83da1ea574c8af
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/svelte-core-bestpractices/references/each.md
+  runtime: null
+  scope: project
+  owners:
+  - sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  active_owner: sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  content_hash: sha256:5ba456d6a1655e361cb37de1575a56e2f04af7be61023e309747ec8a2e1b2c3e
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/svelte-core-bestpractices/references/hydratable.md
+  runtime: null
+  scope: project
+  owners:
+  - sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  active_owner: sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  content_hash: sha256:23b7c39345461671ef5ef2568b37f7bd56c354cb96e5ca20f34480edcd4ff2e6
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/svelte-core-bestpractices/references/inspect.md
+  runtime: null
+  scope: project
+  owners:
+  - sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  active_owner: sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  content_hash: sha256:935945566e3a7d12ca1db345ff8bfc478ae984f5995dd0d34bb9289f12d8e475
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/svelte-core-bestpractices/references/render.md
+  runtime: null
+  scope: project
+  owners:
+  - sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  active_owner: sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  content_hash: sha256:372f1ca7ee3205d7d9e4aaa687b1d4a5e71bcc5937e1cce7f3c98a51d8b1f746
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/svelte-core-bestpractices/references/snippet.md
+  runtime: null
+  scope: project
+  owners:
+  - sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  active_owner: sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  content_hash: sha256:b7924dc1babe16e5f938ce257041636e21a0eb585015bde3561aabd1bec3d52b
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/svelte-core-bestpractices/references/svelte-reactivity.md
+  runtime: null
+  scope: project
+  owners:
+  - sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  active_owner: sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  content_hash: sha256:962d86eca94fc2377b8ffddbe35c556e23a5b3e941ec04d6320e85828c727487
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/tokio-patterns
+  runtime: null
+  scope: project
+  owners:
+  - geoffjay/claude-plugins/plugins/rust-tokio-expert/skills/tokio-patterns
+  active_owner: geoffjay/claude-plugins/plugins/rust-tokio-expert/skills/tokio-patterns
+  content_hash: null
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/tokio-patterns/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - geoffjay/claude-plugins/plugins/rust-tokio-expert/skills/tokio-patterns
+  active_owner: geoffjay/claude-plugins/plugins/rust-tokio-expert/skills/tokio-patterns
+  content_hash: sha256:0c89a30af0416072e2a8a88d80207e7fa1b4b6171d7b47c6ae4cd3147e89e2e8
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/tokio-patterns/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - geoffjay/claude-plugins/plugins/rust-tokio-expert/skills/tokio-patterns
+  active_owner: geoffjay/claude-plugins/plugins/rust-tokio-expert/skills/tokio-patterns
+  content_hash: sha256:13045f18ad616259f1912c0b0ec76854f5a8952286c899dade2b09e8c21d7866
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/wire-change
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: null
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/wire-change/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:ac8f69127d4fe007218c4c70568d32752039f347a1c398cd2751f5f5b2291bcb
+- kind: project-relative
+  target: claude
+  value: .claude/skills/adaptive
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/adaptive/LICENSE.txt
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd
+- kind: project-relative
+  target: claude
+  value: .claude/skills/adaptive/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:87aab02ac38871acb70a24af7556d1abde7b4c369cad964ca4de56582114b464
+- kind: project-relative
+  target: claude
+  value: .claude/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/flexbox/container-behavior.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:7a33b15b827dbf21557a2ac808d3e0c2653cf33cc4c58277f2eb94ebfa41aa5f
+- kind: project-relative
+  target: claude
+  value: .claude/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/flexbox/get-started.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:ed05e40580f88f6a9b9ce90434326a7bca26f76a008c878817f739b20938cf18
+- kind: project-relative
+  target: claude
+  value: .claude/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/flexbox/index.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:4a5372b76e1c4c68fd79f1783e85261f6f04eca08c79867afd26f8a88c76744d
+- kind: project-relative
+  target: claude
+  value: .claude/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/flexbox/item-behavior.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:94e894a59857662ed784913774a4d0c5bcec7d16468c4c910962a7d806a0e562
+- kind: project-relative
+  target: claude
+  value: .claude/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/grid/container-properties.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:fb12005053f5f040c26c5b74a93c11825d5a27f1802ec7748859b24ee2c030c7
+- kind: project-relative
+  target: claude
+  value: .claude/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/grid/get-started.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:15e5fad351c7710aba0937cbe24d9876773fdf725f407feec70b14a589e4df68
+- kind: project-relative
+  target: claude
+  value: .claude/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/grid/index.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:f6fb9a8d962dc7053fa5a1a20234d96fd0eeb9d4252fc98c40826353816815ab
+- kind: project-relative
+  target: claude
+  value: .claude/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/grid/item-properties.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:ef0a67039918022d01ac26983b3cc06c798050736d42ffe692c98e3c4517b45a
+- kind: project-relative
+  target: claude
+  value: .claude/skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/mediaquery/index.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:5509e475a54433dfe105b3c8ed7a3bc9e25b3fbd5082fc5eb27019ae3475be79
+- kind: project-relative
+  target: claude
+  value: .claude/skills/adaptive/references/android/guide/navigation/navigation-3/recipes/material-listdetail.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:e4781cf0fc691f92c202400a07ebc80424666681f9547e757f660388252cdb29
+- kind: project-relative
+  target: claude
+  value: .claude/skills/adaptive/references/android/guide/navigation/navigation-3/save-state.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:88f4e8e8831368f58fba9dc28f2cb40a0dcf0a627df5c09eb5b2a837486f9d6f
+- kind: project-relative
+  target: claude
+  value: .claude/skills/adaptive/references/android/studio/preview/compose-screenshot-testing-with-testsuites.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:a06a0a5a67f90d02d7cd5cd84e4bfc5509995c97afe8c940e46fb96953d3128d
+- kind: project-relative
+  target: claude
+  value: .claude/skills/adaptive/references/custom_cursors.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:a6673e5540ea54e73c871a1e28e47c73b5f8e7cbc5a28bde18acd8ff3d6fd2fe
+- kind: project-relative
+  target: claude
+  value: .claude/skills/adaptive/references/foldable-tabletop.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:5133e364ce466df05a3c012565f237b6fa27f853dbc92d2d65982045c20f2a79
+- kind: project-relative
+  target: claude
+  value: .claude/skills/adaptive/references/keyboard_shortcuts.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:72c2876b4c805f00b00c948f00f0e41d9a3d2c9207a38262f45cd2ab03327513
+- kind: project-relative
+  target: claude
+  value: .claude/skills/adaptive/references/letterboxing.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:a9026faacc1556510c33f397446eb8721ae308db70c8d5c9862ae2718bb6b190
+- kind: project-relative
+  target: claude
+  value: .claude/skills/adaptive/references/tooltips.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/adaptive
+  active_owner: android/skills/jetpack-compose/adaptive
+  content_hash: sha256:c87d96b2da4488cbbfd097a25a6b4557c48de055df96c7602bd7cb2966d2e4e9
+- kind: project-relative
+  target: claude
+  value: .claude/skills/adversarial-review
+  runtime: null
+  scope: project
+  owners:
+  - alex-oleshkevich/skills/adversarial-review
+  active_owner: alex-oleshkevich/skills/adversarial-review
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/adversarial-review/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - alex-oleshkevich/skills/adversarial-review
+  active_owner: alex-oleshkevich/skills/adversarial-review
+  content_hash: sha256:b8ce5e9dfeae719d148dfc8d1cb254ca1f991f8f3d9ff319a0e24a19ac37ce27
+- kind: project-relative
+  target: claude
+  value: .claude/skills/dogfood
+  runtime: null
+  scope: project
+  owners:
+  - vercel-labs/agent-browser/skill-data/dogfood
+  active_owner: vercel-labs/agent-browser/skill-data/dogfood
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/dogfood/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - vercel-labs/agent-browser/skill-data/dogfood
+  active_owner: vercel-labs/agent-browser/skill-data/dogfood
+  content_hash: sha256:014bb31e83d5c2e76aea1cc6e82217346ab41362f32cb355ad0f5c10aa0aeaff
+- kind: project-relative
+  target: claude
+  value: .claude/skills/dogfood/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - vercel-labs/agent-browser/skill-data/dogfood
+  active_owner: vercel-labs/agent-browser/skill-data/dogfood
+  content_hash: sha256:83afc0f6ce5598ae56ab06c7e18090d6769ec0a9a2abb3a12df240a81c77ed02
+- kind: project-relative
+  target: claude
+  value: .claude/skills/dogfood/references/issue-taxonomy.md
+  runtime: null
+  scope: project
+  owners:
+  - vercel-labs/agent-browser/skill-data/dogfood
+  active_owner: vercel-labs/agent-browser/skill-data/dogfood
+  content_hash: sha256:dee7e925f7fe001903de6cc14f9656bcda90d069bbf65a2273f22202efebba09
+- kind: project-relative
+  target: claude
+  value: .claude/skills/dogfood/templates/dogfood-report-template.md
+  runtime: null
+  scope: project
+  owners:
+  - vercel-labs/agent-browser/skill-data/dogfood
+  active_owner: vercel-labs/agent-browser/skill-data/dogfood
+  content_hash: sha256:55eef9286e32e595dcfca30db76352e9f1d149a78b60b54644eb701072364f35
+- kind: project-relative
+  target: claude
+  value: .claude/skills/gpui-kit
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/gpui-kit-design-guides
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit-design-guides
+  active_owner: longbridge/gpui-kit/skills/gpui-kit-design-guides
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/gpui-kit-design-guides/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit-design-guides
+  active_owner: longbridge/gpui-kit/skills/gpui-kit-design-guides
+  content_hash: sha256:de874a5a8db458fc82c3300d5484afe1e0f5352bdae54db923e1f6dde64ea06a
+- kind: project-relative
+  target: claude
+  value: .claude/skills/gpui-kit-design-guides/references/design-guides.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit-design-guides
+  active_owner: longbridge/gpui-kit/skills/gpui-kit-design-guides
+  content_hash: sha256:084544786659098fc21223f2ec2726ee3d1ab0c66699bb01e18502ac3c244df9
+- kind: project-relative
+  target: claude
+  value: .claude/skills/gpui-kit/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:5781a94ef2cef1decc7d4700d25a63e6b518237ed374f7dd8421ce77e77eff31
+- kind: project-relative
+  target: claude
+  value: .claude/skills/gpui-kit/references/coding-guides.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:43cedd922a807d5e82afa5d1d781cbdf416be6a36cda14b338c52a8614068852
+- kind: project-relative
+  target: claude
+  value: .claude/skills/gpui-kit/references/conventions.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:790f5590d644c986a3634104f2b10373236d6d3580177d243741dcc2b24a9aec
+- kind: project-relative
+  target: claude
+  value: .claude/skills/gpui-kit/references/gpui/action.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:9b128fd82d40a93ed645d24b39d46c984bd203b3a0f4c20cc028fe80bf98c47f
+- kind: project-relative
+  target: claude
+  value: .claude/skills/gpui-kit/references/gpui/async.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:d82d133b2b1e230565b18a2eeb4ff4b668aaef9c58ecd0b856636ffa900bd6bc
+- kind: project-relative
+  target: claude
+  value: .claude/skills/gpui-kit/references/gpui/context.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:3ddb20ff51ac4a69046484b6ede6309cade4a3b4b8dd7eb6b2698fd77a98dffc
+- kind: project-relative
+  target: claude
+  value: .claude/skills/gpui-kit/references/gpui/element-advanced.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:008b71c775bbf174af091314ed6f9af2dd5edd20ab8042b731e7b979074e3ba6
+- kind: project-relative
+  target: claude
+  value: .claude/skills/gpui-kit/references/gpui/element-api.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:769cc2e10160c6c28666e3ffda394eec226354c5f126407b0dd600319895be8f
+- kind: project-relative
+  target: claude
+  value: .claude/skills/gpui-kit/references/gpui/element-best-practices.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:b58c70a1178f520afeb5368ba64bde705cc714ec3e2a61fa4dbe9bacd867589e
+- kind: project-relative
+  target: claude
+  value: .claude/skills/gpui-kit/references/gpui/element-examples.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:1763b92912a180fe7fc2af36dc62cadc555d46655c28b6ad69884e4ad06db580
+- kind: project-relative
+  target: claude
+  value: .claude/skills/gpui-kit/references/gpui/element-id.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:3a976f0055fdaf39d05894a867b7df6cab291709c30a840d0fc87d2243598e2d
+- kind: project-relative
+  target: claude
+  value: .claude/skills/gpui-kit/references/gpui/element-patterns.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:4f7f23af5a402b462e24055631ff31ea76c4fa4d98c0e01aab72d75ed106cc62
+- kind: project-relative
+  target: claude
+  value: .claude/skills/gpui-kit/references/gpui/element.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:95b8bbea3ee0348ec1aef07e032e6ff16e40acad7f1e86b87ec8e1e7691e56b9
+- kind: project-relative
+  target: claude
+  value: .claude/skills/gpui-kit/references/gpui/entity-advanced.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:9c566a9f494e52a93653dcccb706b59e3853d02ba5ff9a6ece1d804ec8e4d9f2
+- kind: project-relative
+  target: claude
+  value: .claude/skills/gpui-kit/references/gpui/entity-api.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:70fdce9314e06643012afa42df742489fd50e5abaa3aaa659f9a5d4e67712867
+- kind: project-relative
+  target: claude
+  value: .claude/skills/gpui-kit/references/gpui/entity-best-practices.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:e3d5c728d6826cb9d26be1bf0eb9e775b51960affc00ef521a828b8b90c90b1a
+- kind: project-relative
+  target: claude
+  value: .claude/skills/gpui-kit/references/gpui/entity-patterns.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:72cf52be722027ebfb629e5c8b2b1fe3680ae2feccb2e54b9c84e629082ce995
+- kind: project-relative
+  target: claude
+  value: .claude/skills/gpui-kit/references/gpui/entity.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:ed95e14711447b1d34c579ee9752ad1de7d50fa305092478e109b7e22bd4ab5f
+- kind: project-relative
+  target: claude
+  value: .claude/skills/gpui-kit/references/gpui/event.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:e057203adad925e1fcd853c9590092e8bebf3e16b0efd148f7f49f8655fe7f47
+- kind: project-relative
+  target: claude
+  value: .claude/skills/gpui-kit/references/gpui/focus-handle.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:773615bb376f1b1998b8b689def019a08957835304882a9fe196063b148cd4d4
+- kind: project-relative
+  target: claude
+  value: .claude/skills/gpui-kit/references/gpui/global.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:9790f579b06b9e924dec987016736b2a4cb6f34de533e83f64358a40d9306062
+- kind: project-relative
+  target: claude
+  value: .claude/skills/gpui-kit/references/gpui/layout-style.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:9d794d7134243b9d3c0991147057b2a92f91089b1690188b6621e0bc0934359d
+- kind: project-relative
+  target: claude
+  value: .claude/skills/gpui-kit/references/gpui/test-examples.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:2c8ce1a3cb5d27845d2aeed055ca9910bfb5730f2a3e947f5e4974428be46889
+- kind: project-relative
+  target: claude
+  value: .claude/skills/gpui-kit/references/gpui/test-reference.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:669c6d8dd3f597aafc9097dfb3bf5cee87355cbae337ff3ad3b93779a8a3b5f7
+- kind: project-relative
+  target: claude
+  value: .claude/skills/gpui-kit/references/gpui/test.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:7db823ed225bb30d7a78820ebfd1cccab34091d3440b4edd29a1231260b4bf07
+- kind: project-relative
+  target: claude
+  value: .claude/skills/gpui-kit/references/recipes.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:7d5762fe5a57f2e6ee80c37c1067ad70c713b7db9ee53f022f5217fb4cd4c36e
+- kind: project-relative
+  target: claude
+  value: .claude/skills/gpui-kit/references/usage.md
+  runtime: null
+  scope: project
+  owners:
+  - longbridge/gpui-kit/skills/gpui-kit
+  active_owner: longbridge/gpui-kit/skills/gpui-kit
+  content_hash: sha256:04dce463eb55f332d86cc9744112abcbed9b1826a38cfcd3e2d844b551bc5a13
+- kind: project-relative
+  target: claude
+  value: .claude/skills/interface
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/interface/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:a7190c9a7fae2b45ea9cce17b672f4f683b5b7565ac595f79eb940596727dc39
+- kind: project-relative
+  target: claude
+  value: .claude/skills/jetpack-compose-performance
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/jetpack-compose-performance
+  active_owner: android/skills/jetpack-compose/jetpack-compose-performance
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/jetpack-compose-performance/LICENSE.txt
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/jetpack-compose-performance
+  active_owner: android/skills/jetpack-compose/jetpack-compose-performance
+  content_hash: sha256:58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd
+- kind: project-relative
+  target: claude
+  value: .claude/skills/jetpack-compose-performance/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/jetpack-compose-performance
+  active_owner: android/skills/jetpack-compose/jetpack-compose-performance
+  content_hash: sha256:ee512f95f861c9c9672b06fcc8231486cef77f020738177c7368ad86e1fed78c
+- kind: project-relative
+  target: claude
+  value: .claude/skills/jetpack-compose-performance/references/android/develop/ui/compose/custom-modifiers.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/jetpack-compose-performance
+  active_owner: android/skills/jetpack-compose/jetpack-compose-performance
+  content_hash: sha256:b4ede8f37dc56c54f3621a5ad21f91a649450a9854bc1bacc1a24eb65fe31b38
+- kind: project-relative
+  target: claude
+  value: .claude/skills/jetpack-compose-performance/references/android/develop/ui/compose/performance/backwards-write.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/jetpack-compose-performance
+  active_owner: android/skills/jetpack-compose/jetpack-compose-performance
+  content_hash: sha256:e9b5b1afa36dca37f9548a8d706cc8474b3f03e61bc77037dfa6ab7b1a2169b7
+- kind: project-relative
+  target: claude
+  value: .claude/skills/jetpack-compose-performance/references/android/develop/ui/compose/performance/stability/strongskipping.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/jetpack-compose-performance
+  active_owner: android/skills/jetpack-compose/jetpack-compose-performance
+  content_hash: sha256:d27b901373f1970b024f2ead35778f93d7f1759ccd76b6e100edf746c50d889a
+- kind: project-relative
+  target: claude
+  value: .claude/skills/jetpack-compose-performance/references/animation.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/jetpack-compose-performance
+  active_owner: android/skills/jetpack-compose/jetpack-compose-performance
+  content_hash: sha256:fe21a3bc55b85b807e3655f427f00e3898a7a0da0590a9fe2825a20d43e440fe
+- kind: project-relative
+  target: claude
+  value: .claude/skills/jetpack-compose-performance/references/effects-and-threading.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/jetpack-compose-performance
+  active_owner: android/skills/jetpack-compose/jetpack-compose-performance
+  content_hash: sha256:4a612526c8e9d28d26fb51b1d942d1b34a1fa2316dfe43d2869206dda49bbfa3
+- kind: project-relative
+  target: claude
+  value: .claude/skills/jetpack-compose-performance/references/graphics-performance.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/jetpack-compose-performance
+  active_owner: android/skills/jetpack-compose/jetpack-compose-performance
+  content_hash: sha256:3dc5881c2fb8eb4bcbf59b410008d995321a5fd2583e98194ee42407bdb7d266
+- kind: project-relative
+  target: claude
+  value: .claude/skills/jetpack-compose-performance/references/layouts.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/jetpack-compose-performance
+  active_owner: android/skills/jetpack-compose/jetpack-compose-performance
+  content_hash: sha256:619da0bd169a2a2c1b7e99868ab358a3be8c06f25f2bef0dd15353670ce12c06
+- kind: project-relative
+  target: claude
+  value: .claude/skills/jetpack-compose-performance/references/lazy-layouts.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/jetpack-compose-performance
+  active_owner: android/skills/jetpack-compose/jetpack-compose-performance
+  content_hash: sha256:68a0a4f43d311e4d57238ce745d0de775b1948748ab462608d5cbfe8f07b9bfe
+- kind: project-relative
+  target: claude
+  value: .claude/skills/jetpack-compose-performance/references/state-and-stability.md
+  runtime: null
+  scope: project
+  owners:
+  - android/skills/jetpack-compose/jetpack-compose-performance
+  active_owner: android/skills/jetpack-compose/jetpack-compose-performance
+  content_hash: sha256:12acd82b5c1d31672e829ee30652f013b15715fbf1a46ffb29234d0d2b5e56d9
+- kind: project-relative
+  target: claude
+  value: .claude/skills/karpathy-guidelines
+  runtime: null
+  scope: project
+  owners:
+  - multica-ai/andrej-karpathy-skills/skills/karpathy-guidelines
+  active_owner: multica-ai/andrej-karpathy-skills/skills/karpathy-guidelines
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/karpathy-guidelines/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - multica-ai/andrej-karpathy-skills/skills/karpathy-guidelines
+  active_owner: multica-ai/andrej-karpathy-skills/skills/karpathy-guidelines
+  content_hash: sha256:6e22cc54cb02a5e98ae42d06d9d7292db0c1b43894831b32879beb0166b2aea7
+- kind: project-relative
+  target: claude
+  value: .claude/skills/live-testing
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/live-testing/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:1aa8822e356b1d69cb131b3739a5c0e223ed7ed67376dd069852643b1c0a3181
+- kind: project-relative
+  target: claude
+  value: .claude/skills/live-testing/scripts/desk.py
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:d45511b1713032fb02681f9814a64051fc86dee676bc01273d175b8b05ac2674
+- kind: project-relative
+  target: claude
+  value: .claude/skills/minimal-required-changes
+  runtime: null
+  scope: project
+  owners:
+  - alex-oleshkevich/skills/minimal-required-changes
+  active_owner: alex-oleshkevich/skills/minimal-required-changes
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/minimal-required-changes/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - alex-oleshkevich/skills/minimal-required-changes
+  active_owner: alex-oleshkevich/skills/minimal-required-changes
+  content_hash: sha256:2064bdde9380f7dbf8a662a481bee0977b825c68b37d49f517ee674137334af3
+- kind: project-relative
+  target: claude
+  value: .claude/skills/rust-best-practices
+  runtime: null
+  scope: project
+  owners:
+  - apollographql/skills/skills/rust-best-practices
+  active_owner: apollographql/skills/skills/rust-best-practices
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/rust-best-practices/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - apollographql/skills/skills/rust-best-practices
+  active_owner: apollographql/skills/skills/rust-best-practices
+  content_hash: sha256:37fe5c19dc6b3904a11dc50b4ac4a2463625ace4d2aa3b8c417c58bd58cfb361
+- kind: project-relative
+  target: claude
+  value: .claude/skills/rust-best-practices/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - apollographql/skills/skills/rust-best-practices
+  active_owner: apollographql/skills/skills/rust-best-practices
+  content_hash: sha256:b1651a95a2c36a8350c033449f52d07eebfdbf08e3bd1d5b22c4b7f55f7aa17c
+- kind: project-relative
+  target: claude
+  value: .claude/skills/rust-best-practices/references/chapter_01.md
+  runtime: null
+  scope: project
+  owners:
+  - apollographql/skills/skills/rust-best-practices
+  active_owner: apollographql/skills/skills/rust-best-practices
+  content_hash: sha256:def0d5dc6ad2c8e143aed03c888c3f55b7f2b8f245c563e970f8fa951f7d7b52
+- kind: project-relative
+  target: claude
+  value: .claude/skills/rust-best-practices/references/chapter_02.md
+  runtime: null
+  scope: project
+  owners:
+  - apollographql/skills/skills/rust-best-practices
+  active_owner: apollographql/skills/skills/rust-best-practices
+  content_hash: sha256:3b5d4ad26ce444770a05d91f737cc48417cb5bac94b2ab1587fc8de536bdcbb9
+- kind: project-relative
+  target: claude
+  value: .claude/skills/rust-best-practices/references/chapter_03.md
+  runtime: null
+  scope: project
+  owners:
+  - apollographql/skills/skills/rust-best-practices
+  active_owner: apollographql/skills/skills/rust-best-practices
+  content_hash: sha256:fd673405cc1b5094d44d59eac4634e35525d7103d34b43178ee37277f392e15f
+- kind: project-relative
+  target: claude
+  value: .claude/skills/rust-best-practices/references/chapter_04.md
+  runtime: null
+  scope: project
+  owners:
+  - apollographql/skills/skills/rust-best-practices
+  active_owner: apollographql/skills/skills/rust-best-practices
+  content_hash: sha256:5189a1118c41c25426357a14ad4e651e931443f1aefc241ea79689cb694175bf
+- kind: project-relative
+  target: claude
+  value: .claude/skills/rust-best-practices/references/chapter_05.md
+  runtime: null
+  scope: project
+  owners:
+  - apollographql/skills/skills/rust-best-practices
+  active_owner: apollographql/skills/skills/rust-best-practices
+  content_hash: sha256:fb753a7515e11c1bc84d853d8b6d3442dd810d607f2b153595248d57232b8d38
+- kind: project-relative
+  target: claude
+  value: .claude/skills/rust-best-practices/references/chapter_06.md
+  runtime: null
+  scope: project
+  owners:
+  - apollographql/skills/skills/rust-best-practices
+  active_owner: apollographql/skills/skills/rust-best-practices
+  content_hash: sha256:cff0a6826a23a9c4337700757cc67f4741aa4be81cd56925601b110752d38534
+- kind: project-relative
+  target: claude
+  value: .claude/skills/rust-best-practices/references/chapter_07.md
+  runtime: null
+  scope: project
+  owners:
+  - apollographql/skills/skills/rust-best-practices
+  active_owner: apollographql/skills/skills/rust-best-practices
+  content_hash: sha256:be71105ee9123fe2dff6673d85fc854eafd281fbfa6e8778216d3f3a8d0ffaad
+- kind: project-relative
+  target: claude
+  value: .claude/skills/rust-best-practices/references/chapter_08.md
+  runtime: null
+  scope: project
+  owners:
+  - apollographql/skills/skills/rust-best-practices
+  active_owner: apollographql/skills/skills/rust-best-practices
+  content_hash: sha256:54c1548a28586ebb373fe508ce0d885d78bc83e579aabd89836d2a53f7129a8b
+- kind: project-relative
+  target: claude
+  value: .claude/skills/rust-best-practices/references/chapter_09.md
+  runtime: null
+  scope: project
+  owners:
+  - apollographql/skills/skills/rust-best-practices
+  active_owner: apollographql/skills/skills/rust-best-practices
+  content_hash: sha256:bdd59af111d402e4385c77e26fa6d53fc113e40ef678a9cf7aaff221e5c21917
+- kind: project-relative
+  target: claude
+  value: .claude/skills/svelte-code-writer
+  runtime: null
+  scope: project
+  owners:
+  - sveltejs/ai-tools/tools/skills/svelte-code-writer
+  active_owner: sveltejs/ai-tools/tools/skills/svelte-code-writer
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/svelte-code-writer/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - sveltejs/ai-tools/tools/skills/svelte-code-writer
+  active_owner: sveltejs/ai-tools/tools/skills/svelte-code-writer
+  content_hash: sha256:b94e2313723c4920d2919417a85261d02123a9ee3a0deb79a43c2cd960d5dd1d
+- kind: project-relative
+  target: claude
+  value: .claude/skills/svelte-code-writer/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - sveltejs/ai-tools/tools/skills/svelte-code-writer
+  active_owner: sveltejs/ai-tools/tools/skills/svelte-code-writer
+  content_hash: sha256:aaa5ef9293b156133fedaf1287a914817eda488e9e4b15e5bb20a56b1d348cb4
+- kind: project-relative
+  target: claude
+  value: .claude/skills/svelte-core-bestpractices
+  runtime: null
+  scope: project
+  owners:
+  - sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  active_owner: sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/svelte-core-bestpractices/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  active_owner: sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  content_hash: sha256:b94e2313723c4920d2919417a85261d02123a9ee3a0deb79a43c2cd960d5dd1d
+- kind: project-relative
+  target: claude
+  value: .claude/skills/svelte-core-bestpractices/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  active_owner: sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  content_hash: sha256:96e025333e54533a31d37f70c7094da8df8b89c3c622a70d7edbf6332b84da47
+- kind: project-relative
+  target: claude
+  value: .claude/skills/svelte-core-bestpractices/references/attach.md
+  runtime: null
+  scope: project
+  owners:
+  - sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  active_owner: sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  content_hash: sha256:3c38d00f0274bda6e869fd53c111ab9929a603c58e6dc86641bdc3762a7abc01
+- kind: project-relative
+  target: claude
+  value: .claude/skills/svelte-core-bestpractices/references/await-expressions.md
+  runtime: null
+  scope: project
+  owners:
+  - sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  active_owner: sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  content_hash: sha256:ec1790bdf4519c1b7216d8a47938bb63b65bdb5dbe18f537941711f4bf7581fc
+- kind: project-relative
+  target: claude
+  value: .claude/skills/svelte-core-bestpractices/references/bind.md
+  runtime: null
+  scope: project
+  owners:
+  - sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  active_owner: sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  content_hash: sha256:5ced04c7951c6b11bbc4beedd4887e58569f460147aaa348aa83da1ea574c8af
+- kind: project-relative
+  target: claude
+  value: .claude/skills/svelte-core-bestpractices/references/each.md
+  runtime: null
+  scope: project
+  owners:
+  - sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  active_owner: sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  content_hash: sha256:5ba456d6a1655e361cb37de1575a56e2f04af7be61023e309747ec8a2e1b2c3e
+- kind: project-relative
+  target: claude
+  value: .claude/skills/svelte-core-bestpractices/references/hydratable.md
+  runtime: null
+  scope: project
+  owners:
+  - sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  active_owner: sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  content_hash: sha256:23b7c39345461671ef5ef2568b37f7bd56c354cb96e5ca20f34480edcd4ff2e6
+- kind: project-relative
+  target: claude
+  value: .claude/skills/svelte-core-bestpractices/references/inspect.md
+  runtime: null
+  scope: project
+  owners:
+  - sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  active_owner: sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  content_hash: sha256:935945566e3a7d12ca1db345ff8bfc478ae984f5995dd0d34bb9289f12d8e475
+- kind: project-relative
+  target: claude
+  value: .claude/skills/svelte-core-bestpractices/references/render.md
+  runtime: null
+  scope: project
+  owners:
+  - sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  active_owner: sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  content_hash: sha256:372f1ca7ee3205d7d9e4aaa687b1d4a5e71bcc5937e1cce7f3c98a51d8b1f746
+- kind: project-relative
+  target: claude
+  value: .claude/skills/svelte-core-bestpractices/references/snippet.md
+  runtime: null
+  scope: project
+  owners:
+  - sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  active_owner: sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  content_hash: sha256:b7924dc1babe16e5f938ce257041636e21a0eb585015bde3561aabd1bec3d52b
+- kind: project-relative
+  target: claude
+  value: .claude/skills/svelte-core-bestpractices/references/svelte-reactivity.md
+  runtime: null
+  scope: project
+  owners:
+  - sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  active_owner: sveltejs/ai-tools/tools/skills/svelte-core-bestpractices
+  content_hash: sha256:962d86eca94fc2377b8ffddbe35c556e23a5b3e941ec04d6320e85828c727487
+- kind: project-relative
+  target: claude
+  value: .claude/skills/tokio-patterns
+  runtime: null
+  scope: project
+  owners:
+  - geoffjay/claude-plugins/plugins/rust-tokio-expert/skills/tokio-patterns
+  active_owner: geoffjay/claude-plugins/plugins/rust-tokio-expert/skills/tokio-patterns
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/tokio-patterns/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - geoffjay/claude-plugins/plugins/rust-tokio-expert/skills/tokio-patterns
+  active_owner: geoffjay/claude-plugins/plugins/rust-tokio-expert/skills/tokio-patterns
+  content_hash: sha256:0c89a30af0416072e2a8a88d80207e7fa1b4b6171d7b47c6ae4cd3147e89e2e8
+- kind: project-relative
+  target: claude
+  value: .claude/skills/tokio-patterns/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - geoffjay/claude-plugins/plugins/rust-tokio-expert/skills/tokio-patterns
+  active_owner: geoffjay/claude-plugins/plugins/rust-tokio-expert/skills/tokio-patterns
+  content_hash: sha256:13045f18ad616259f1912c0b0ec76854f5a8952286c899dade2b09e8c21d7866
+- kind: project-relative
+  target: claude
+  value: .claude/skills/wire-change
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/wire-change/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:ac8f69127d4fe007218c4c70568d32752039f347a1c398cd2751f5f5b2291bcb
+local_deployed_files:
+- .agents/skills/interface
+- .agents/skills/interface/SKILL.md
+- .agents/skills/live-testing
+- .agents/skills/live-testing/SKILL.md
+- .agents/skills/live-testing/scripts/desk.py
+- .agents/skills/wire-change
+- .agents/skills/wire-change/SKILL.md
+- .claude/skills/interface
+- .claude/skills/interface/SKILL.md
+- .claude/skills/live-testing
+- .claude/skills/live-testing/SKILL.md
+- .claude/skills/live-testing/scripts/desk.py
+- .claude/skills/wire-change
+- .claude/skills/wire-change/SKILL.md
+local_deployed_file_hashes:
+  .agents/skills/interface/SKILL.md: sha256:a7190c9a7fae2b45ea9cce17b672f4f683b5b7565ac595f79eb940596727dc39
+  .agents/skills/live-testing/SKILL.md: sha256:1aa8822e356b1d69cb131b3739a5c0e223ed7ed67376dd069852643b1c0a3181
+  .agents/skills/live-testing/scripts/desk.py: sha256:d45511b1713032fb02681f9814a64051fc86dee676bc01273d175b8b05ac2674
+  .agents/skills/wire-change/SKILL.md: sha256:ac8f69127d4fe007218c4c70568d32752039f347a1c398cd2751f5f5b2291bcb
+  .claude/skills/interface/SKILL.md: sha256:a7190c9a7fae2b45ea9cce17b672f4f683b5b7565ac595f79eb940596727dc39
+  .claude/skills/live-testing/SKILL.md: sha256:1aa8822e356b1d69cb131b3739a5c0e223ed7ed67376dd069852643b1c0a3181
+  .claude/skills/live-testing/scripts/desk.py: sha256:d45511b1713032fb02681f9814a64051fc86dee676bc01273d175b8b05ac2674
+  .claude/skills/wire-change/SKILL.md: sha256:ac8f69127d4fe007218c4c70568d32752039f347a1c398cd2751f5f5b2291bcb

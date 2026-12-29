@@ -2,3 +2,6 @@
 node_modules
 /web/dist
 /.pi
+/.agents/skills/
+/.claude/skills/
+/apm_modules/

@@ -16,6 +16,9 @@ pair *args:
 pair-worker *args:
     cargo run -p pairbench -- pair-worker {{args}}
 
+install-skills *args:
+    uvx --from apm-cli==0.40.2 apm install {{args}}
+
 desktop *args:
     cargo run -p pairbench-desktop -- {{args}}
 

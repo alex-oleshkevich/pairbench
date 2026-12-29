@@ -1,0 +1,30 @@
+name: pairbench
+version: 0.1.0
+targets:
+  - claude
+  - agent-skills
+# `just install-skills` puts these and .apm/skills into .claude/skills and .agents/skills.
+dependencies:
+  apm:
+    - multica-ai/andrej-karpathy-skills/skills/karpathy-guidelines#2c606141936f1eeef17fa3043a72095b4765b9c2
+    - alex-oleshkevich/skills/minimal-required-changes#c39c467babfd8a6555f38a8d538396c759506dd5
+    - alex-oleshkevich/skills/adversarial-review#c39c467babfd8a6555f38a8d538396c759506dd5
+
+    # Host, worker
+    - apollographql/skills/skills/rust-best-practices#7bb6475737811c4e20d6cee177d582b091ad44e0
+    - geoffjay/claude-plugins/plugins/rust-tokio-expert/skills/tokio-patterns#0ab5ae1b22bf5b9f9c1a1c458304cb7b1bb1034a
+
+    # Desktop
+    - longbridge/gpui-kit/skills/gpui-kit#95a36beae69358f7a6dd1d8faf10b40129105ab5
+    - longbridge/gpui-kit/skills/gpui-kit-design-guides#95a36beae69358f7a6dd1d8faf10b40129105ab5
+
+    # Web
+    - sveltejs/ai-tools/tools/skills/svelte-core-bestpractices#0b1b4fca5d3000b15ca0c05ae6528b419f3f108b
+    - sveltejs/ai-tools/tools/skills/svelte-code-writer#0b1b4fca5d3000b15ca0c05ae6528b419f3f108b
+
+    # Android
+    - android/skills/jetpack-compose/jetpack-compose-performance#c3391a1fd07434c7d4e4b34838cbca26e5f569d0
+    - android/skills/jetpack-compose/adaptive#c3391a1fd07434c7d4e4b34838cbca26e5f569d0
+
+    # Checks
+    - vercel-labs/agent-browser/skill-data/dogfood#e461e8e92fc8b90d1952259f52b0351045ee6594
