@@ -357,7 +357,7 @@ private fun Review(state: State, row: Row, found: Reviewed) {
                 if (one.fix.isNotEmpty()) Muted(plain(one.fix), style = MaterialTheme.typography.bodyMedium)
             }
         }
-        if (found.complete) Secondary(stringResource(R.string.fix)) {
+        if (found.complete && found.list.isNotEmpty()) Secondary(stringResource(R.string.fix)) {
             val lines = found.list.map { "- ${it.place}: ${it.title}" + if (it.fix.isEmpty()) "" else "\n  ${it.fix}" }
             state.tell(row.id, plain((listOf(ask) + lines).joinToString("\n")))
         }

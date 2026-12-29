@@ -42,10 +42,10 @@ export function projectName(dir: string, worker: string, workers: Iterable<Worke
 export const stopped = (tool: Extract<Item, { kind: "tool" }>) => tool.status === "stopped" || (tool.status === "failed" && /interrupted by user|\[Request interrupted|The user doesn't want to proceed with this tool use/i.test(tool.output ?? ""));
 
 /** What the person answered when they declined a call. */
-export const reply = (tool: Extract<Item, { kind: "tool" }>) => (tool.status === "declined" ? /the user declined this and said: ([\s\S]*)/i.exec(tool.output ?? "")?.[1]?.trim() || null : null);
+export const reply = (tool: Extract<Item, { kind: "tool" }>) => (tool.status === "declined" ? /the user (?:declined this and said|wants changes to the plan): ([\s\S]*)/i.exec(tool.output ?? "")?.[1]?.trim() || null : null);
 
 /** The output is only what the agent's CLI says about a call that the person did not let run. */
-export const refusal = (output: string) => /^(error: )?the user (declined this|doesn't want to proceed)/i.test(output);
+export const refusal = (output: string) => /^(error: )?the user (declined this|wants changes to the plan|doesn't want to proceed)/i.test(output);
 
 // Pairbench writes these in the name of the person, see turns.rs and watch.rs.
 export function written(text: string): { line: string; more: boolean } | null {
@@ -69,7 +69,7 @@ export function findings(block: string, complete: boolean): Finding[] | null {
       if (complete || n + 1 < lines.length) return null;
     }
   }
-  return list.length ? list : null;
+  return list;
 }
 
 export function review(text: string): { before: string; list: Finding[]; after: string; complete: boolean } | null {
@@ -77,7 +77,7 @@ export function review(text: string): { before: string; list: Finding[]; after: 
   if (!open) return null;
   const rest = text.slice(open.index + open[0].length);
   const close = /^```[ \t]*$/m.exec(rest);
-  const list = findings(close ? rest.slice(0, close.index) : rest, !!close);
+  const list = findings(close ? rest.slice(0, close.index) : rest, !!close) ?? (close ? null : []);
   return list && { before: text.slice(0, open.index), list, after: close ? rest.slice(close.index + close[0].length) : "", complete: !!close };
 }
 

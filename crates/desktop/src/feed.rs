@@ -188,7 +188,12 @@ fn stopped(tool: &Tool) -> bool {
 }
 
 fn reply(tool: &Tool) -> Option<&str> {
-    let (_, said) = tool.output.split_once("he user declined this and said: ")?;
+    let heads = [
+        "he user declined this and said: ",
+        "he user wants changes to the plan: ",
+    ];
+    let mut found = heads.iter().filter_map(|head| tool.output.split_once(*head));
+    let (_, said) = found.next()?;
     Some(said.trim()).filter(|said| tool.status == ToolStatus::Declined && !said.is_empty())
 }
 
@@ -197,6 +202,7 @@ fn refusal(output: &str) -> bool {
     let output = output.to_lowercase();
     let output = output.strip_prefix("error: ").unwrap_or(&output);
     output.starts_with("the user declined this")
+        || output.starts_with("the user wants changes to the plan")
         || output.starts_with("the user doesn't want to proceed")
 }
 
@@ -237,7 +243,10 @@ fn review(text: &str) -> Option<Review<'_>> {
             Some((start, from)) if line.trim_end() == "```" => {
                 return Some(Review {
                     before: &text[..start],
-                    list: findings(&text[from..at], true)?,
+                    list: match text[from..at].trim() {
+                        "" => vec![],
+                        block => findings(block, true)?,
+                    },
                     after: &text[end..],
                     complete: true,
                 });
@@ -249,7 +258,7 @@ fn review(text: &str) -> Option<Review<'_>> {
     let (start, from) = open?;
     Some(Review {
         before: &text[..start],
-        list: findings(&text[from..], false)?,
+        list: findings(&text[from..], false).unwrap_or_default(),
         after: "",
         complete: false,
     })
@@ -812,7 +821,7 @@ impl Feed {
             }
         }
         let words = visible(&words);
-        let fix = found.complete.then(|| {
+        let fix = (found.complete && !found.list.is_empty()).then(|| {
             ui::plain(SharedString::from(format!("fix-{id}")), t("Починить")).on_click(cx.listener(
                 move |this, _, _, cx| {
                     let want = Want::Insert(words.clone());
@@ -1132,7 +1141,7 @@ impl Feed {
                     .and_then(|sum| sum.parse::<f64>().ok());
                 let words = match spent {
                     Some(sum) => fill(
-                        "Остановлено: сессия достигла предела {0}",
+                        "Остановлено: сессия дошла до предела {0}",
                         &[&usage::money(sum)],
                     ),
                     None => ui::said(text),
@@ -1407,6 +1416,9 @@ mod tests {
         let why = "The user declined this and said: add a step";
         let declined = tool(ToolKind::Execute, ToolStatus::Declined, "", why);
         assert_eq!(reply(&declined), Some("add a step"));
+        let why = "The user wants changes to the plan: shorter";
+        let declined = tool(ToolKind::Other, ToolStatus::Declined, "", why);
+        assert_eq!(reply(&declined), Some("shorter"));
         let edit = |title| tool(ToolKind::Edit, ToolStatus::Done, title, "");
         let (own, plan) = (edit("a.rs"), edit("/home/x/.claude/plans/p.md"));
         assert_eq!(summary(&[&own, &plan, &cut]), "Изменён 1 файл");
@@ -1428,6 +1440,9 @@ mod tests {
         assert_eq!((found.before, found.complete), ("Bugs.\n", true));
         assert_eq!(file_and_line(&found.list[0].place), ("a.py", Some(3)));
         assert!(review("```findings\nno\n```").is_none());
+        for started in ["```findings\n{\"pla", "```findings\n```"] {
+            assert!(review(started).unwrap().list.is_empty());
+        }
     }
 
     #[::core::prelude::v1::test]

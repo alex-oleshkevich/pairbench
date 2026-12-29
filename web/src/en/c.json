@@ -496,7 +496,7 @@
   "Файла здесь нет": "The file is not here",
   "Агент удалил этот файл.": "The agent deleted this file.",
   "Агент пока ничего не отдал.": "The agent has not handed over anything yet.",
-  "Остановлено: сессия достигла предела {0}": "Stopped: the session reached the limit of {0}",
+  "Остановлено: сессия дошла до предела {0}": "Stopped: the session reached the limit of {0}",
   "Введите сумму не меньше {0}": "Enter an amount of at least {0}",
   "Проверить изменения": "Check the changes",
   "Агент получил пересказ основной сессии": "The agent got a summary of the main session",

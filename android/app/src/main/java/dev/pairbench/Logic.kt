@@ -247,14 +247,14 @@ private fun folder(path: String) = path.trimEnd('/').substringAfterLast('/').ifE
 fun stopped(item: Item) = item.status == "stopped" ||
     item.status == "failed" && Regex("interrupted by user|\\[Request interrupted|The user doesn't want to proceed with this tool use", RegexOption.IGNORE_CASE).containsMatchIn(item.output.orEmpty())
 
-private val SAID_NO = Regex("""the user declined this and said: ([\s\S]*)""", RegexOption.IGNORE_CASE)
+private val SAID_NO = Regex("""the user (?:declined this and said|wants changes to the plan): ([\s\S]*)""", RegexOption.IGNORE_CASE)
 
 /** What the person answered when they declined a call. */
 fun reply(item: Item): String? =
     if (item.status != "declined") null else SAID_NO.find(item.output.orEmpty())?.groupValues?.get(1)?.trim()?.ifEmpty { null }
 
 /** The output is only what the agent's CLI says about a call that the person did not let run. */
-fun refusal(output: String) = Regex("""^(error: )?the user (declined this|doesn't want to proceed)""", RegexOption.IGNORE_CASE).containsMatchIn(output)
+fun refusal(output: String) = Regex("""^(error: )?the user (declined this|wants changes to the plan|doesn't want to proceed)""", RegexOption.IGNORE_CASE).containsMatchIn(output)
 
 // Pairbench writes these in the name of the person, see turns.rs and watch.rs. The line, and whether there is more.
 fun written(text: String): Pair<String, Boolean>? {
@@ -278,14 +278,14 @@ private fun findings(block: String, complete: Boolean): List<Finding>? {
         }.getOrNull()
         if (found != null) list += found else if (complete || n + 1 < lines.size) return null
     }
-    return list.ifEmpty { null }
+    return list
 }
 
 fun reviewed(text: String): Reviewed? {
     val open = Regex("^```findings[ \t]*$", RegexOption.MULTILINE).find(text) ?: return null
     val rest = text.substring(open.range.last + 1)
     val close = Regex("^```[ \t]*$", RegexOption.MULTILINE).find(rest)
-    val list = findings(close?.let { rest.substring(0, it.range.first) } ?: rest, close != null) ?: return null
+    val list = findings(close?.let { rest.substring(0, it.range.first) } ?: rest, close != null) ?: if (close == null) emptyList() else return null
     return Reviewed(text.substring(0, open.range.first), list, close?.let { rest.substring(it.range.last + 1) }.orEmpty(), close != null)
 }
 

@@ -191,7 +191,7 @@ fun UsageSheet(state: State, row: Row, close: () -> Unit) {
         Text(said)
     }
     Sheet(stringResource(R.string.usage), close, stringResource(R.string.set_limit), limit.isBlank() || value != null && value >= 0.01, {
-        state.link.to(row.id, Do.limit(value))
+        state.link.to(row.id, Do.limit(value?.let { Math.round(it * 100) / 100.0 }))
         close()
     }) {
         if (usage.window > 0) {

@@ -25,7 +25,7 @@
   function limit(event: SubmitEvent, close: () => void) {
     event.preventDefault();
     const text = String(new FormData(event.currentTarget as HTMLFormElement).get("limit")).trim().replace(",", ".");
-    const value = text ? Number(text) : null;
+    const value = text ? Math.round(Number(text) * 100) / 100 : null;
     wrong = value !== null && !(value >= 0.01);
     if (wrong) return;
     link.to(session, { limit: value });
