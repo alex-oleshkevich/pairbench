@@ -148,7 +148,11 @@ async fn nobody_types_into_a_shell_or_over_the_person() {
     assert!(!dir.path().join("x").exists());
 
     // The leader of the group is our own shell, and the prompt is another member of it.
-    for (line, sign) in [("cd .; python3 -q", ">>>"), ("true; env PS1=in: script -qc 'bash --norc' /dev/null", "in:")] {
+    let script = match cfg!(target_os = "macos") {
+        true => "true; env PS1=in: script -q /dev/null bash --norc",
+        false => "true; env PS1=in: script -qc 'bash --norc' /dev/null",
+    };
+    for (line, sign) in [("cd .; python3 -q", ">>>"), (script, "in:")] {
         let number = begin(&hub, dir.path(), line, true).await.unwrap();
         let seen = hub.act("s", number, &json!({ "action": "wait", "text": sign })).await.unwrap();
         assert!(seen.contains(sign), "{seen}");

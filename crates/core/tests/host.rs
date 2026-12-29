@@ -1,4 +1,6 @@
 //! A folder on another computer, with a stand-in for `ssh` that runs the server right here.
+//! There is a server only for Linux.
+#![cfg(target_os = "linux")]
 
 use debil_core::config::{Agent, Backend};
 use debil_core::event::{Command, Event};
