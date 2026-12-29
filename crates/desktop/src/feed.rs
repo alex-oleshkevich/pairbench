@@ -1276,8 +1276,8 @@ mod tests {
         let refused = "The user doesn't want to proceed with this tool use.";
         let halted = tool(ToolKind::Execute, ToolStatus::Failed, "", refused);
         assert!(stopped(&halted) && refusal(refused));
-        let said = "The user declined this and said: add a step";
-        let declined = tool(ToolKind::Execute, ToolStatus::Declined, "", said);
+        let why = "The user declined this and said: add a step";
+        let declined = tool(ToolKind::Execute, ToolStatus::Declined, "", why);
         assert_eq!(reply(&declined), Some("add a step"));
         let edit = |title| tool(ToolKind::Edit, ToolStatus::Done, title, "");
         let (own, plan) = (edit("a.rs"), edit("/home/x/.claude/plans/p.md"));
