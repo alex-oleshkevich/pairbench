@@ -3,14 +3,15 @@
 use super::{Input, Live, wire};
 use anyhow::{Context as _, Result};
 
-/// Our name of a key, the number Android has for it, and the name on the web.
+/// Our name of a key, the number Android has for it, and the name on the web. The emulator says yes
+/// to the first six and drops them if the device has no such buttons, so adb presses those.
 const KEYS: [(&str, u16, &str); 20] = [
-    ("back", 4, "GoBack"),
-    ("home", 3, "GoHome"),
-    ("recents", 187, "AppSwitch"),
-    ("power", 26, "Power"),
-    ("volume_up", 24, "AudioVolumeUp"),
-    ("volume_down", 25, "AudioVolumeDown"),
+    ("back", 4, ""),
+    ("home", 3, ""),
+    ("recents", 187, ""),
+    ("power", 26, ""),
+    ("volume_up", 24, ""),
+    ("volume_down", 25, ""),
     ("enter", 66, "Enter"),
     ("backspace", 67, "Backspace"),
     ("delete", 112, "Delete"),
@@ -26,8 +27,6 @@ const KEYS: [(&str, u16, &str); 20] = [
     ("page_down", 93, "PageDown"),
     ("paste", 279, ""),
 ];
-/// Every device takes the first of them from the emulator.
-const ALWAYS: usize = 6;
 
 pub(super) fn names() -> Vec<&'static str> {
     KEYS.iter().map(|(name, ..)| *name).collect()
@@ -76,12 +75,11 @@ pub(super) async fn enter(live: &Live, client: &wire::Client, inputs: Vec<Input>
                 }
             }
             Input::Key(name) => {
-                let at = KEYS
+                let (_, number, web) = KEYS
                     .iter()
-                    .position(|(known, ..)| *known == name)
+                    .find(|(known, ..)| *known == name)
                     .context("unknown key")?;
-                let (_, number, web) = KEYS[at];
-                if !web.is_empty() && (at < ALWAYS || live.avd.keyboard) {
+                if !web.is_empty() && live.avd.keyboard {
                     run(live, &mut script).await?;
                     client.key(web).await?;
                 } else {

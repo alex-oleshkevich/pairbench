@@ -12,7 +12,7 @@ pub const NAME: &str = "android";
 /// What rules call it: `Tool(Android)`.
 pub const SUBJECT: &str = "Android";
 pub const QUESTION: &str = "Use this Android emulator?";
-const REASON: &str = "Until this session ends or you close the tab, the agent may see its screen and log, press, type, start apps, and install those from the folders of this session. It asks again for any other file.";
+pub const REASON: &str = "Until this session ends or you close the tab, the agent may see its screen and log, press, type, start apps, and install those from the folders of this session. It asks again for any other file.";
 /// The larger side of a picture for an agent.
 const PICTURE: u32 = 1200;
 /// Listing a screen waits until it stands still.
@@ -91,10 +91,10 @@ pub fn card(args: &Value) -> Tool {
     }
 }
 
-/// What the person reads before saying yes.
+/// What the agent wants to do, for the person who is asked.
 pub fn told(args: &Value) -> String {
     let device = args["device"].as_str().unwrap_or("No emulator is open");
-    format!("{device}: {}\n\n{REASON}", card(args).title)
+    format!("{device}: {}", card(args).title)
 }
 
 impl Hub {
@@ -667,6 +667,6 @@ mod tests {
             title(json!({ "action": "swipe", "direction": "up" })),
             "swipe up"
         );
-        assert!(told(&json!({ "action": "look", "device": "p" })).starts_with("p: look\n"));
+        assert_eq!(told(&json!({ "action": "look", "device": "p" })), "p: look");
     }
 }
