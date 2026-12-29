@@ -4,7 +4,7 @@ use crate::look::{self, Mention, Query};
 use crate::screen::Screens;
 use crate::terminal::{Term, Terminals};
 use crate::tidy::{self, Compact, Tidy, User};
-use crate::tools::{self, Tools};
+use crate::tools::Tools;
 use crate::tunnel::{Pipe, Pipes, pump};
 use crate::watch::{Watch, submit};
 use crate::wire::{

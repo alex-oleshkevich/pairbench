@@ -5,7 +5,7 @@ use super::*;
 use crate::undo::Put;
 
 impl Back {
-    fn folders(&self) -> Vec<PathBuf> {
+    pub(super) fn folders(&self) -> Vec<PathBuf> {
         match self {
             Back::Files { dir, .. } | Back::Part(dir, _) => vec![dir.clone()],
             Back::Folders(all) => all.iter().map(|(dir, _)| dir.clone()).collect(),
