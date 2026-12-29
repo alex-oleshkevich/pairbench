@@ -1442,7 +1442,13 @@ impl Composer {
             models: models.to_vec(),
             model: model.cloned(),
             chosen: head.meta.model.clone(),
-            tuning: head.meta.tuning.clone(),
+            tuning: match &switch {
+                Some(switch) => Tuning {
+                    effort: switch.effort.clone(),
+                    fast: false,
+                },
+                None => head.meta.tuning.clone(),
+            },
             worker: row.worker.clone(),
             switching: switch.is_some(),
             options: match switch {
@@ -1558,11 +1564,13 @@ fn switch_to(
     session: &str,
     agent: &str,
     model: Option<String>,
+    effort: Option<String>,
 ) -> PopupMenuItem {
     let (hub, session) = (hub.clone(), session.to_owned());
     let to = Switch {
         agent: agent.into(),
         model,
+        effort,
     };
     label.on_click(move |_, _, cx| {
         let what = Own::Switch {
@@ -1587,12 +1595,13 @@ fn other_models(
     menu = menu.max_h(px(420.)).scrollable(true);
     if !models.iter().any(|model| model.id == "default") {
         let item = PopupMenuItem::new(t("Как у агента"));
-        menu = menu.item(switch_to(item, hub, session, agent, None));
+        menu = menu.item(switch_to(item, hub, session, agent, None, None));
     }
     for model in &models {
         let (name, about) = (model_name(model), model.description.clone());
         let item = PopupMenuItem::element(move |_, cx| two_lines(name.clone(), about.clone(), cx));
-        menu = menu.item(switch_to(item, hub, session, agent, Some(model.id.clone())));
+        let id = Some(model.id.clone());
+        menu = menu.item(switch_to(item, hub, session, agent, id, None));
     }
     if !models.is_empty() {
         return menu;
@@ -1623,6 +1632,16 @@ impl Choices {
             team: Team::Single,
             tuning,
         })
+    }
+
+    fn switch_model(
+        &self,
+        item: PopupMenuItem,
+        model: &ModelInfo,
+        effort: Option<String>,
+    ) -> PopupMenuItem {
+        let id = Some(model.id.clone());
+        switch_to(item, &self.hub, &self.session, &self.next, id, effort)
     }
 
     fn fill(
@@ -1665,7 +1684,7 @@ impl Choices {
                 filled
             });
         }
-        if let Some(model) = self.model.as_ref().filter(|_| !self.switching) {
+        if let Some(model) = &self.model {
             if !model.efforts.is_empty() {
                 menu = menu.separator().label(t("Рассуждения"));
                 let efforts = model.efforts.iter().map(|e| Some(e.clone()));
@@ -1675,15 +1694,20 @@ impl Choices {
                         .map_or(t("как обычно"), effort_name)
                         .to_owned();
                     let on = self.tuning.effort == effort;
+                    let item = PopupMenuItem::new(name).checked(on);
+                    if self.switching {
+                        menu = menu.item(self.switch_model(item, model, effort));
+                        continue;
+                    }
                     let tuning = Tuning {
                         effort,
                         ..self.tuning.clone()
                     };
                     let click = self.tune(self.chosen.clone(), tuning);
-                    menu = menu.item(PopupMenuItem::new(name).checked(on).on_click(click));
+                    menu = menu.item(item.on_click(click));
                 }
             }
-            if let Some(fast) = &model.fast {
+            if let Some(fast) = model.fast.as_ref().filter(|_| !self.switching) {
                 let tuning = Tuning {
                     fast: !self.tuning.fast,
                     ..self.tuning.clone()
@@ -1705,11 +1729,13 @@ impl Choices {
             let item =
                 PopupMenuItem::element(move |_, cx| two_lines(name.clone(), about.clone(), cx));
             let on = self.model.as_ref().is_some_and(|own| own.id == model.id);
-            let id = Some(model.id.clone());
             let item = item.checked(on);
-            menu = menu.item(match self.switching {
-                true => switch_to(item, &self.hub, &self.session, &self.next, id),
-                false => item.on_click(self.tune(id, self.tuning.clone())),
+            menu = menu.item(if self.switching {
+                let kept = self.tuning.effort.clone();
+                let effort = kept.filter(|effort| model.efforts.contains(effort));
+                self.switch_model(item, model, effort)
+            } else {
+                item.on_click(self.tune(Some(model.id.clone()), self.tuning.clone()))
             });
         }
         for option in &self.options {
@@ -1783,7 +1809,7 @@ impl Render for Composer {
                     session: session.clone(),
                     to: Switch {
                         agent: to,
-                        model: None,
+                        ..Switch::default()
                     },
                 };
                 this.hub

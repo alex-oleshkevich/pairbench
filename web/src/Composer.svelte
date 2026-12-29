@@ -104,6 +104,7 @@
   const offer = $derived(meta?.switch ? offered(row.worker, next) : undefined);
   const models = $derived(!copy.head ? [] : meta?.switch ? (offer?.list ?? []) : modelsOf(copy.head, row.worker, row.agent));
   const model = $derived(models.find((m) => m.id === (meta?.switch ? meta.switch.model : (copy.head?.current_model ?? meta?.model))));
+  const effort = $derived((meta?.switch ? meta.switch.effort : meta?.tuning.effort) ?? null);
   const options = $derived(meta?.switch ? [] : (copy.head?.agent_options ?? []));
   const switching = $derived(meta?.switch && worker?.online ? `${row.worker}\n${meta.switch.agent}` : "");
   $effect(() => {
@@ -442,8 +443,8 @@
     send(event.ctrlKey || event.metaKey ? "now" : "next");
   }
 
-  function choose(agent: string, model: string | null = null) {
-    link.switchTo(row.id, { agent, model });
+  function choose(agent: string, model: string | null = null, effort: string | null = null) {
+    link.switchTo(row.id, { agent, model, effort });
   }
 
   function tune(id: string | null, tuning: Tuning) {
@@ -600,10 +601,10 @@
               {agent.name}{#if !agent.installed}<span class="mu sm">{t("не установлен")}</span>{/if}
             </button>
           {/each}
-          {#if !meta.switch && model?.efforts.length}
+          {#if model?.efforts.length}
             <div class="line"></div>
             <label class="mi">{t("Рассуждения")} <span class="grow"></span>
-              <select value={meta.tuning.effort ?? ""} onchange={(e) => tune(meta.model, { ...meta.tuning, effort: e.currentTarget.value || null })}>
+              <select value={effort ?? ""} onchange={(e) => { const value = e.currentTarget.value || null; if (meta.switch) choose(next, model.id, value); else tune(meta.model, { ...meta.tuning, effort: value }); }}>
                 <option value="">{t("как обычно")}</option>
                 {#each model.efforts as effort (effort)}<option value={effort}>{EFFORTS[effort] ?? effort}</option>{/each}
               </select>
@@ -612,7 +613,7 @@
           {#if models.length}
             <div class="line"></div>
             {#each models as m (m.id)}
-              <button class={["mi two", { on: m.id === model?.id }]} onclick={() => { if (meta.switch) choose(next, m.id); else tune(m.id, meta.tuning); close(); }}>
+              <button class={["mi two", { on: m.id === model?.id }]} onclick={() => { if (meta.switch) choose(next, m.id, effort && m.efforts.includes(effort) ? effort : null); else tune(m.id, meta.tuning); close(); }}>
                 <span>{modelName(m)}</span><span class="mu sm">{m.description}</span>
               </button>
             {/each}

@@ -26,6 +26,7 @@ pub struct Past {
 pub struct Switch {
     pub agent: String,
     pub model: Option<String>,
+    pub effort: Option<String>,
 }
 
 impl Session {
@@ -63,8 +64,11 @@ impl Session {
         let known = past.provider_session.filter(|_| !stale);
         self.meta.handoff = Some(if known.is_some() { past.knows } else { 0 });
         self.meta.provider_session = known;
-        self.meta.model = to.model.or(past.model);
         self.meta.tuning = past.tuning;
+        if to.model.is_some() {
+            self.meta.tuning.effort = to.effort;
+        }
+        self.meta.model = to.model.or(past.model);
         self.meta.agent = to.agent;
         self.meta.agent_mode = None;
         self.meta.agent_options.clear();

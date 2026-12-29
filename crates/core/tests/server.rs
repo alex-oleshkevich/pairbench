@@ -540,7 +540,8 @@ fn another_agent_takes_over(mut desk: Desk) {
     let switch = |desk: &Desk, id: &str, agent: &str| {
         let to = Switch {
             agent: agent.into(),
-            model: None,
+            model: (agent == "other").then(|| "m".into()),
+            effort: (agent == "other").then(|| "high".into()),
         };
         desk.client.own(Own::Switch {
             session: id.into(),
@@ -580,6 +581,7 @@ fn another_agent_takes_over(mut desk: Desk) {
         assert!(told.contains(kept), "{kept}: {told}");
     }
     assert_eq!(told.matches("Now the window").count(), 1, "{told}");
+    assert!(told.contains(r#""reasoning_effort":"high""#), "{told}");
     desk.until("the new agent", |d| d.sessions[&id].meta.agent == "other");
     assert!(desk.sessions[&id].meta.handoff.is_some());
     desk.mock.say.send("The window too").unwrap();

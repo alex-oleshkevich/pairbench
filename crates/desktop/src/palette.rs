@@ -199,7 +199,7 @@ fn more(hub: &Entity<Hub>, row: &Row, cx: &App) -> Vec<Entry> {
                     session: session.clone(),
                     to: Switch {
                         agent: agent.clone(),
-                        model: None,
+                        ..Switch::default()
                     },
                 };
                 hub.update(cx, |hub, cx| hub.tell_own(&session, what, cx));
