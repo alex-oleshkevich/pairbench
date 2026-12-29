@@ -476,5 +476,11 @@
   "Воркфлоу ждёт ответа": "A workflow waits for an answer",
   "Воркфлоу не выполнен": "A workflow failed",
   "{0} назад": "{0} ago",
-  "Непросмотренных изменений нет.": "No unseen changes."
+  "Непросмотренных изменений нет.": "No unseen changes.",
+  "Вы меняете сообщение из очереди.": "You are changing a queued message.",
+  "Сначала поднимите предел расходов": "Raise the spending limit first",
+  "Это время уже прошло": "That time has passed",
+  "Введите сумму больше нуля": "Enter an amount above zero",
+  "не удалось: {0}": "failed: {0}",
+  "План": "Plan"
 }

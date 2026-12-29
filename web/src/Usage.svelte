@@ -20,11 +20,14 @@
     return h ? t("{0} ч {1} мин", h, m) : m ? t("{0} мин {1} с", m, s) : t("{0} с", s);
   }
 
+  let wrong = $state(false);
+
   function limit(event: SubmitEvent, close: () => void) {
     event.preventDefault();
     const text = String(new FormData(event.currentTarget as HTMLFormElement).get("limit")).trim().replace(",", ".");
     const value = text ? Number(text) : null;
-    if (value !== null && !(value > 0)) return;
+    wrong = value !== null && !(value > 0);
+    if (wrong) return;
     link.to(session, { limit: value });
     close();
   }
@@ -55,9 +58,10 @@
       {#if meta.last_turn?.seconds}<div class="line2"><span>{t("Последний ход")}</span><span>{time(meta.last_turn.seconds)}</span></div>{/if}
       <hr />
       <form class="row" onsubmit={(e) => limit(e, close)}>
-        <label class="row grow">{t("Остановить на сумме")} <input class="field" name="limit" inputmode="decimal" autocomplete="off" placeholder={t("не задано")} value={meta.limit?.toLocaleString(language, { useGrouping: false }) ?? ""} /> $</label>
+        <label class="row grow">{t("Остановить на сумме")} <input class="field" name="limit" aria-invalid={wrong} oninput={() => (wrong = false)} inputmode="decimal" autocomplete="off" placeholder={t("не задано")} value={meta.limit?.toLocaleString(language, { useGrouping: false }) ?? ""} /> $</label>
         <button class="btn2">{t("Задать")}</button>
       </form>
+      {#if wrong}<p class="er sm" role="alert">{t("Введите сумму больше нуля")}</p>{/if}
     </div>
   {/snippet}
 </Menu>
@@ -75,6 +79,7 @@
   .spent::-moz-progress-bar { background: var(--er); }
   hr { margin: 4px 0; border: 0; border-top: 1px solid var(--ln); }
   .field { height: 26px; min-width: 0; flex: 1; }
+  [aria-invalid="true"] { border-color: var(--er); }
   @media (pointer: coarse) {
     :global(.usage) { height: 44px; }
     .field { height: 44px; }

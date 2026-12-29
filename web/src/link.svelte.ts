@@ -396,7 +396,8 @@ class Link {
   #news(news: Record<string, unknown>) {
     const message = news.message as [string, string] | undefined;
     if (message && message[0] !== "info") this.problem = said(message[1]);
-    const back = (news.unsent ?? news.refused) as [string, Prompt] | undefined;
+    // A refused first message stays in the conversation, so only an unsent one goes back to the box.
+    const back = news.unsent as [string, Prompt] | undefined;
     // Every window hears of it, only the one that sent it takes it back.
     if (back && this.#mine.delete(back[1].text)) this.#giveBack(back[0], back[1]);
   }

@@ -18,7 +18,7 @@
   const FORGOTTEN = 70 * 60;
   export const COMPACT = { submit: { prompt: { text: "/compact" }, when: "next" as const, terminal: null } };
 
-  type Editing = { at: number; text: string; images?: string[]; context?: string; goal?: string };
+  type Editing = { at: number; text: string; images?: string[]; context?: string; goal?: string; was: { text: string; files: Attached[] } };
 
   export const planned = new SvelteMap<string, { what?: [number, string] | null; problem?: string }>();
   const asked = new Map<string, number>();
@@ -144,12 +144,22 @@
     });
   });
 
-  function keepAsItWas() {
-    const { was } = rewriting!;
+  function give(was: { text: string; files: Attached[] }) {
     text = was.text;
     files.splice(0, files.length, ...was.files);
-    remember(null);
     keep();
+  }
+
+  function leaveQueued() {
+    link.to(row.id, { edit: null });
+    give(editing!.was);
+    change(null);
+    box.focus();
+  }
+
+  function keepAsItWas() {
+    give(rewriting!.was);
+    remember(null);
     box.focus();
   }
 
@@ -213,9 +223,14 @@
     }
   }
 
+  let past = $state(false);
+
   function chosenTime(event: SubmitEvent, close: () => void) {
     event.preventDefault();
-    defer(new Date(String(new FormData(event.currentTarget as HTMLFormElement).get("time"))).getTime() / 1000);
+    const second = new Date(String(new FormData(event.currentTarget as HTMLFormElement).get("time"))).getTime() / 1000;
+    past = !(second * 1000 > Date.now());
+    if (past) return;
+    defer(second);
     close();
   }
 
@@ -386,6 +401,7 @@
     }
     sending = false;
     let place: { place: number } | undefined;
+    const was = editing?.was ?? rewriting?.was;
     if (editing) {
       const { at, text: was, images, context, goal } = editing;
       // A message taken out of the queue keeps what it had besides its text.
@@ -402,10 +418,8 @@
     if (cold && !whole && !rewriting && !what.text.startsWith("/")) link.to(of, COMPACT);
     if (rewriting) remember(null);
     link.to(of, { submit: { prompt: what, when: place ?? when, terminal: null } });
-    text = "";
-    files.splice(0);
     typed = "";
-    keep();
+    give(was ?? { text: "", files: [] });
   }
 
   function pressed(event: KeyboardEvent) {
@@ -437,9 +451,9 @@
   }
 
   function edit(at: number, queued: Prompt) {
-    change({ at, ...queued });
+    change({ at, ...queued, was: editing?.was ?? { text, files: $state.snapshot(files) } });
     text = queued.text;
-    files.push(...carried(queued.images));
+    files.splice(0, files.length, ...carried(queued.images));
     keep();
     link.to(row.id, { edit: { at, text: queued.text } });
     box.focus();
@@ -465,11 +479,12 @@
     {const { text } = $derived(queued)}
     <div class="row queued">
       <span class="grow el">{text}</span>
-      <button class="btn2" onclick={() => link.to(row.id, { send_now: { at, text } })}>{t("Отправить сейчас")}</button>
+      <button class="btn2" disabled={copy.head?.meta.limit_hit} onclick={() => link.to(row.id, { send_now: { at, text } })}>{t("Отправить сейчас")}</button>
       <button class="ib" aria-label={t("Изменить")} title={t("Изменить")} onclick={() => edit(at, queued)}><Icon name="edit" size={14} /></button>
       <button class="ib" aria-label={t("Убрать из очереди")} title={t("Убрать")} onclick={() => link.to(row.id, { unqueue: { at, text } })}><Icon name="x" size={14} /></button>
     </div>
   {/each}
+  {#if meta?.limit_hit && meta.queue.length}<p class="wa sm" role="status">{t("Сначала поднимите предел расходов")}</p>{/if}
   {#if meta?.queue_paused && !meta.held && meta.queue.length}
     <div class="row">
       <span class="wa sm grow" role="status">{t("Очередь остановлена. {0}", many(meta.queue.length, "сообщение ждёт", "сообщения ждут", "сообщений ждут"))}</span>
@@ -494,6 +509,12 @@
       <button onclick={() => unplan(row)}>{t("Отменить")}</button>
     </p>
   {/if}
+  {#if editing}
+    <p class="row note sm" role="status">
+      <span class="grow">{t("Вы меняете сообщение из очереди.")}</span>
+      <button onclick={leaveQueued}>{t("Отменить")}</button>
+    </p>
+  {/if}
   {#if rewriting}
     <p class="row note sm" role="status">
       <span class="grow">{rewriting.files ? t("Вы меняете сообщение. После отправки всё, что ниже, исчезнет, файлы вернутся к тому времени.") : t("Вы меняете сообщение. После отправки всё, что ниже, исчезнет.")}</span>
@@ -506,7 +527,7 @@
       {#each files as file, n (n)}
         <span class={["file sm", { er: file.error }]} title={file.error ?? file.path}>
           <span class="el">{file.name}</span>
-          <span class="mu">{file.error ? t("не загружен") : file.path ? (file.size ? bytes(file.size) : "") : `${Math.round((file.done / file.size) * 100)} %`}</span>
+          <span class="mu size">{file.error ? t("не загружен") : file.path ? (file.size ? bytes(file.size) : "") : `${Math.round((file.done / file.size) * 100)} %`}</span>
           <button aria-label={t("Убрать {0}", file.name)} onclick={() => files.splice(n, 1)}><Icon name="x" size={12} /></button>
         </span>
       {/each}
@@ -553,7 +574,7 @@
     <input bind:this={picker} type="file" multiple hidden onchange={(e) => { add([...(e.currentTarget.files ?? [])]); e.currentTarget.value = ""; }} />
     {#if meta}
       {#if ownModes?.length || !agents.find((a) => a.id === row.agent)?.own_modes}
-        <Menu label={t("Режим")} class="acc" up>
+        <Menu label={t("Режим")} class="acc mode" up>
           {#snippet button()}<span class="el">{ownModes?.length ? (ownModes.find((m) => m.id === meta.agent_mode)?.name ?? t("Режим")) : MODES[meta.mode][0]}</span><Icon name="chevd" size={12} />{/snippet}
           {#snippet children(close)}
             {#each ownModes ?? [] as mode (mode.id)}
@@ -570,8 +591,9 @@
           {/snippet}
         </Menu>
       {/if}
-      <Menu label={t("Агент и модель")} class="acc" up>
-        {#snippet button()}<span class="el">{model ? modelName(model) : ((!meta.switch && meta.model) || name(next))}</span><Icon name="chevd" size={12} />{/snippet}
+      {const shown = $derived(model ? modelName(model) : ((!meta.switch && meta.model) || name(next)))}
+      <Menu label={t("Агент и модель")} title={shown} class="acc" up>
+        {#snippet button()}<span class="el">{shown}</span><Icon name="chevd" size={12} />{/snippet}
         {#snippet children(close)}
           {#each agents as agent (agent.id)}
             <button class={["mi", { on: agent.id === next }]} disabled={!agent.installed} onclick={() => agent.id !== next && choose(agent.id)}>
@@ -638,8 +660,9 @@
               <button class="mi" disabled={!deferrable} onclick={() => (close(), defer(second))}>{label}<span class="grow"></span><span class="mu sm">{when(second)}</span></button>
             {/each}
             <form class="own" onsubmit={(e) => chosenTime(e, close)}>
-              <label>{t("Своё время")} <input type="datetime-local" name="time" required /></label>
+              <label>{t("Своё время")} <input type="datetime-local" name="time" required aria-invalid={past} oninput={() => (past = false)} /></label>
               <button class="btn2" disabled={!deferrable}>{t("Назначить")}</button>
+              {#if past}<p class="er sm" role="alert">{t("Это время уже прошло")}</p>{/if}
             </form>
           {/snippet}
         </Menu>
@@ -655,6 +678,7 @@
   .hints { position: absolute; z-index: 3; left: 0; right: 0; bottom: calc(100% + 4px); padding: 4px; max-height: 320px; overflow: auto; border: 1px solid var(--ln); border-radius: 7px; background: var(--sf); box-shadow: 0 8px 24px rgb(16 20 21 / 0.18); }
   .tools { gap: 2px; margin-left: -5px; }
   .tools :global(.acc) { min-width: 0; }
+  .tools :global(.mode) { flex: none; max-width: 60%; }
   @container (width < 400px) {
     .tools { flex-wrap: wrap; }
     .tools :global(.acc), .tools::after { order: -1; }
@@ -667,6 +691,7 @@
   .note button { text-decoration: underline; }
   .files { display: flex; flex-wrap: wrap; gap: 6px; }
   .file { max-width: 260px; height: 24px; padding: 0 6px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--ln); border-radius: 5px; }
+  .size { flex: none; white-space: nowrap; }
   .two { padding-block: 4px; flex-direction: column; align-items: start; gap: 0; }
   .off { display: none; }
   .said { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow: auto; }
@@ -675,6 +700,7 @@
   .own { padding: 4px 9px; display: flex; flex-wrap: wrap; align-items: end; gap: 6px; }
   .own label { display: grid; gap: 2px; }
   .own input { height: 26px; border: 1px solid var(--ln); border-radius: 4px; background: var(--sf); }
+  .own input[aria-invalid="true"] { border-color: var(--er); }
   select { height: 24px; border: 1px solid var(--ln); border-radius: 4px; background: var(--sf); }
   @media (pointer: coarse) {
     .own input, textarea, select { min-height: 44px; }

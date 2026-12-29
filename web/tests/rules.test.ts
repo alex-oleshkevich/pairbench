@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answered, arrows, asksOnly, flowNews, localOnly, planFile, projectName, ready, shelf, sideStart, stopped } from "../src/rules.ts";
+import { answered, arrows, named, asksOnly, flowNews, localOnly, planFile, projectName, ready, shelf, sideStart, stopped } from "../src/rules.ts";
 import type { Item, Row, Worker } from "../src/wire.ts";
 
 const row = (more: Partial<Row>) => ({ state: "ready", archived: false, folder: null, ...more }) as Row;
@@ -76,4 +76,8 @@ test("arrows, Home and End move between tabs and leave other keys alone", () => 
     return focused;
   };
   assert.deepEqual([press("ArrowRight", 2), press("ArrowLeft", 0), press("Home", 2), press("End", 0), press("Enter", 1)], [0, 2, 0, 2, -1]);
+});
+
+test("a session in a message is called by its title, an unknown one stays", () => {
+  assert.equal(named("see @session:a-1 and @session:b", new Map([["a-1", { title: "Mend the door" }]])), "see @Mend the door and @session:b");
 });

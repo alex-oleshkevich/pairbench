@@ -40,6 +40,10 @@
   const parts = $derived(Math.ceil(copy.entries.length / PART));
   const head = $derived(copy.head);
   const sending = $derived(link.commands.filter((c) => c.message?.session === session));
+  const sent = $derived(sending.at(-1)?.id);
+  $effect(() => {
+    if (sent) untrack(toEnd);
+  });
 
   const under = $derived.by(() => {
     const entries = copy.entries;

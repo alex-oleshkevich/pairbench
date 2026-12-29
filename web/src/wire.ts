@@ -9,7 +9,7 @@ export type Body =
   | { kind: "user"; text: string; images?: string[]; context?: string; goal?: string }
   | { kind: "assistant"; text: string }
   | { kind: "thought"; text: string }
-  | { kind: "tool"; name: string; title: string; tool: string; status: ToolStatus; output?: string; diff?: string; exit_code?: number }
+  | { kind: "tool"; name: string; title: string; tool: string; status: ToolStatus; input?: { plan?: string }; output?: string; diff?: string; exit_code?: number }
   | { kind: "notice"; level: Level; text: string };
 
 export type Item = { id: string; parent?: string; started?: number; updated?: number } & Body;

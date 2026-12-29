@@ -55,6 +55,9 @@ export function sideStart(entries: { item: Item }[], created: number): number | 
   return at < 0 ? entries.length : at;
 }
 
+export const named = (text: string, titles: ReadonlyMap<string, { title: string }>) =>
+  text.replace(/@session:([\w-]+)/g, (all, id) => (titles.get(id)?.title ? `@${titles.get(id)!.title}` : all));
+
 export function arrows(event: KeyboardEvent) {
   const tabs = [...(event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="tab"]')];
   const at = tabs.indexOf(event.target as HTMLElement);

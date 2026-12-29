@@ -5,6 +5,7 @@
   import FeedItem from "./FeedItem.svelte";
   import Icon from "./Icon.svelte";
   import { link } from "./link.svelte";
+  import { named } from "./rules";
   import Markdown from "./Markdown.svelte";
   import Menu from "./Menu.svelte";
   import Shown, { shownPage } from "./Shown.svelte";
@@ -38,8 +39,6 @@
     return `${lines.slice(0, 20).join("\n").slice(0, 2000)}…`;
   });
 
-  const named = (text: string) => text.replace(/@session:([\w-]+)/g, (all, id) => (link.rows.get(id)?.title ? `@${link.rows.get(id)!.title}` : all));
-
   function rewrite(files: boolean) {
     if (item.kind !== "user") return;
     view.rewrite = { session: feed.session, item: item.id, files, text: item.text, attached: carried(item.images, item.context) };
@@ -53,7 +52,7 @@
   <p class="item mu sm" data-item={item.id}>{t("Продолжает работу над целью")}</p>
 {:else if item.kind === "user"}
   <div class="item me" data-item={item.id}>
-    <div class="text">{named(whole ? item.text : short)}</div>{#if short !== item.text}<button class="acc sm" aria-expanded={whole} onclick={() => (whole = !whole)}>{whole ? t("Свернуть") : t("Показать полностью")}</button>{/if}{#if attached.length}<span class="attached mu sm">{#each attached as name, n (n)}<span><Icon name="clip" size={12} />{name}</span>{/each}</span>{/if}
+    <div class="text">{named(whole ? item.text : short, link.rows)}</div>{#if short !== item.text}<button class="acc sm" aria-expanded={whole} onclick={() => (whole = !whole)}>{whole ? t("Свернуть") : t("Показать полностью")}</button>{/if}{#if attached.length}<span class="attached mu sm">{#each attached as name, n (n)}<span><Icon name="clip" size={12} />{name}</span>{/each}</span>{/if}
     <span class="again">
       <Menu label={t("Изменить сообщение")} class="ib">
         {#snippet button()}<Icon name="edit" size={14} />{/snippet}
@@ -80,6 +79,11 @@
   {#if item.kind === "tool" && item.status !== "running"}
     <p class="item mu sm" data-item={item.id}>{#each asked as [, question, answer], n (n)}<span class="qa">{question} <b>{answer}</b></span>{:else}{t("Вопрос остался без ответа")}{/each}</p>
   {/if}
+{:else if item.kind === "tool" && item.name === "ExitPlanMode" && item.input?.plan}
+  <details class="item tool" data-item={item.id}>
+    <summary class="row"><span class="grow">{t("План")}</span></summary>
+    <div class="under"><Markdown text={item.input.plan} /></div>
+  </details>
 {:else if item.kind === "tool" && (item.tool === "agent" || under.length)}
   <details class="item tool" data-item={item.id} bind:open>
     <summary class="row">

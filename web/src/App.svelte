@@ -43,6 +43,10 @@
 
   const SCREENS: [Screen, string, IconName][] = [["reviews", t("Ревью"), "pr"], ["issues", t("Задачи"), "issue"], ["docs", t("Доки"), "docs"], ["flows", t("Воркфлоу"), "flow"]];
   const place = $derived(chosenPlace());
+  // The project on a screen stays when its worker goes away.
+  $effect(() => {
+    if (view.screen && place) view.project = place.key;
+  });
   const sources = $derived(place && view.sources.get(place.key));
   const screens = $derived(SCREENS.filter(([id]) => !(id === "issues" && sources?.issues === "none") && !(id === "docs" && sources?.docs === null)));
   const flowsWaiting = $derived([...link.workers.values()].reduce((sum, w) => sum + (w.waiting ?? 0), 0));

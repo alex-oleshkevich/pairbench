@@ -9,7 +9,10 @@
   interface Props { request: Request; session: string }
   let { request, session }: Props = $props();
 
-  let answers: string[][] = $state([]);
+  // svelte-ignore state_referenced_locally
+  const picked = `pairbench.answers.${session}.${request.id}`;
+  let answers: string[][] = $state(JSON.parse(sessionStorage.getItem(picked) ?? "[]"));
+  $effect(() => sessionStorage.setItem(picked, JSON.stringify(answers)));
   const kind = $derived(request.kind);
   let value = $state("");
   let instead = $state("");
@@ -129,7 +132,7 @@
         {#each question.options as [label, about] (label)}
           <button class="btn2 option" aria-pressed={answers[n]?.includes(label) ?? false} onclick={() => choose(n, label, question.multiple)}><span>{#if answers[n]?.includes(label)}<Icon name="check" size={12} /> {/if}{plain(label)}</span>{#if about}<span class="mu sm">{plain(about)}</span>{/if}</button>
         {/each}
-        <input class="field" aria-label={t("Свой ответ")} placeholder={t("Свой ответ")} oninput={(e) => own(n, question, e.currentTarget.value.trim())} />
+        <input class="field" aria-label={t("Свой ответ")} placeholder={t("Свой ответ")} value={answers[n]?.find((v) => !question.options.some(([label]) => label === v)) ?? ""} oninput={(e) => own(n, question, e.currentTarget.value.trim())} />
       </fieldset>
     {/each}
     <div class="row">
@@ -165,9 +168,9 @@
   .plan { max-height: 40vh; overflow: auto; overflow-wrap: anywhere; }
   form { display: grid; gap: 8px; }
   label { display: grid; gap: 4px; font-size: 12px; font-weight: 500; }
-  fieldset { border: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+  fieldset { min-width: 0; border: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
   .all { display: grid; gap: 8px; min-width: 0; }
   legend { padding: 0 0 6px; }
-  .option { height: auto; min-height: 26px; padding-block: 3px; display: grid; justify-items: start; text-align: left; white-space: normal; }
+  .option { max-width: 100%; overflow-wrap: anywhere; height: auto; min-height: 26px; padding-block: 3px; display: grid; justify-items: start; text-align: left; white-space: normal; }
   [aria-pressed="true"] { border: 2px solid var(--ac); background: var(--acs); color: var(--ac); font-weight: 600; }
 </style>

@@ -50,7 +50,7 @@
         {#each others as worker (worker.name)}
           <label>
             <input type="radio" name="worker" checked={worker === chosen} disabled={busy || !has(worker)} onchange={() => (to = worker.name)} />
-            <span>{worker.name}<br /><span class="mu sm">{!has(worker) ? t("Нет проекта {0}", folderName(row.project)) : runs(worker.name) ? t("Работает {0}", many(runs(worker.name), "сессия", "сессии", "сессий")) : t("Свободен")}</span></span>
+            <span>{worker.name}<br /><span class="mu sm">{!has(worker) ? t("Нет проекта {0}", folderName(row.project)) : runs(worker.name) ? t("Работает {0}", many(runs(worker.name), "сессия", "сессии", "сессий")) : ""}</span></span>
           </label>
         {:else}
           <p class="mu">{t("Других воркеров на связи нет.")}</p>

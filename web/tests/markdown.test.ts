@@ -21,3 +21,7 @@ test("a page keeps its HTML, hides its comments and shows tags that mean nothing
   assert.equal(page("<details>\n<summary>More</summary>\n</details>"), "<details>\n<summary>More</summary>\n</details>");
   assert.equal(page("<!-- all\nof it -->"), "");
 });
+
+test("a done task differs from one to do", () => {
+  assert.match(spoken.parse("- [ ] a\n- [x] b", { async: false }), /☐ a[^]*☑ b/);
+});

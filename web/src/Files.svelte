@@ -10,6 +10,7 @@
   import { link } from "./link.svelte";
   import Menu from "./Menu.svelte";
   import { many } from "./text.svelte";
+  import { named } from "./rules";
   import { view } from "./view.svelte";
   import { panelOf } from "./PullData.svelte";
   import type { Commit, Row, Span } from "./wire";
@@ -52,7 +53,7 @@
   const turns = $derived.by(() => {
     const [entries, known] = [copy.entries, snapshots];
     // What a person wrote does not change, so a word more in an answer must not walk the conversation.
-    return untrack(() => entries.flatMap(({ item }) => (item.kind === "user" && known?.[item.id] ? [{ id: item.id, text: item.text }] : [])).reverse());
+    return untrack(() => entries.flatMap(({ item }) => (item.kind === "user" && known?.[item.id] ? [{ id: item.id, text: named(item.text, link.rows) }] : [])).reverse());
   });
   const short = (text: string) => (text.length > 40 ? `${text.slice(0, 40).trimEnd()}…` : text);
   const spanName = $derived.by(() => {

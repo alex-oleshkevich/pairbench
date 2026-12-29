@@ -1,5 +1,7 @@
 import { Marked } from "marked";
 
+// The cleaner takes inputs away, so a task keeps its box as a character.
+const checkbox = ({ checked }: { checked: boolean }): string => (checked ? "☑ " : "☐ ");
 const ENTITIES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const shown = (text: string) => text.replace(/[&<>"']/g, (c) => ENTITIES[c]!);
 
@@ -7,7 +9,7 @@ const shown = (text: string) => text.replace(/[&<>"']/g, (c) => ENTITIES[c]!);
 export const spoken = new Marked({
   gfm: true,
   breaks: true,
-  renderer: { html: ({ text, block }) => (block ? `<p>${shown(text.trim()).replaceAll("\n", "<br>")}</p>` : shown(text)) },
+  renderer: { checkbox, html: ({ text, block }) => (block ? `<p>${shown(text.trim()).replaceAll("\n", "<br>")}</p>` : shown(text)) },
 });
 
 const FOREIGN = /<(?!\/?(?:a|abbr|b|blockquote|br|center|code|dd|del|details|div|dl|dt|em|h[1-6]|hr|i|img|ins|kbd|li|mark|ol|p|picture|pre|s|samp|small|source|span|strong|sub|summary|sup|table|tbody|td|tfoot|th|thead|tr|u|ul|var)\b[^<]*>)/gi;
@@ -16,5 +18,5 @@ const FOREIGN = /<(?!\/?(?:a|abbr|b|blockquote|br|center|code|dd|del|details|div
 export const written = new Marked({
   gfm: true,
   breaks: true,
-  renderer: { html: ({ text }) => text.replace(/<!--[\s\S]*?(?:-->|$)/g, "").replace(FOREIGN, "&lt;") },
+  renderer: { checkbox, html: ({ text }) => text.replace(/<!--[\s\S]*?(?:-->|$)/g, "").replace(FOREIGN, "&lt;") },
 });

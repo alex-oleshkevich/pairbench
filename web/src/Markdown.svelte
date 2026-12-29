@@ -85,6 +85,6 @@
   @media (hover: none) { .md :global(.copy) { opacity: 1; } .md :global(pre) { padding-top: 52px; } }
   .md :global(a) { color: var(--ac); }
   .md :global(blockquote) { padding-left: 10px; border-left: 2px solid var(--ln); color: var(--mu); }
-  .md :global(table) { display: block; overflow: auto; border-collapse: collapse; }
+  .md :global(table) { display: block; overflow: auto; border-collapse: collapse; overflow-wrap: normal; }
   .md :global(:is(td, th)) { padding: 3px 8px; border: 1px solid var(--ln); text-align: start; }
 </style>

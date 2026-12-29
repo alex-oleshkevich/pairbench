@@ -35,7 +35,7 @@
   const shown = $derived.by(() => {
     const list = entries.slice(first, first + count);
     const { under, echo } = feed;
-    return untrack(() => list.filter(({ item }) => item.id !== echo && !(item.kind === "tool" && item.name === "ExitPlanMode") && !(item.parent && under.has(item.parent))));
+    return untrack(() => list.filter(({ item }) => item.id !== echo && !(item.kind === "tool" && item.name === "ExitPlanMode" && item.status !== "done") && !(item.parent && under.has(item.parent))));
   });
 
   const blocks = $derived.by(() => {
@@ -44,7 +44,7 @@
     for (const entry of shown) {
       const { kind, id } = entry.item;
       // The card of a subagent stands by itself, so that it can be found, and a page is there to be seen.
-      const card = entry.item.kind === "tool" && (entry.item.tool === "agent" || feed.under.has(id) || entry.item.name === "AskUserQuestion" || !!shownPage(entry.item));
+      const card = entry.item.kind === "tool" && (entry.item.tool === "agent" || feed.under.has(id) || entry.item.name === "AskUserQuestion" || entry.item.name === "ExitPlanMode" || !!shownPage(entry.item));
       if (card || (kind !== "tool" && kind !== "thought")) all.push({ key: id, deeds: null, entry });
       else if (all.at(-1)?.deeds && id !== feed.side) all.at(-1)!.deeds!.push(entry.item);
       else all.push({ key: id, deeds: [entry.item], entry });

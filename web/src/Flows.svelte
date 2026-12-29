@@ -56,7 +56,8 @@ steps:
   let dialog = $state<HTMLDialogElement>();
 
   const online = $derived([...link.workers.values()].filter((w) => w.online).map((w) => w.name));
-  const runs = $derived(online.flatMap((worker) => (told.get(worker)?.runs ?? []).map((run) => ({ worker, run }))));
+  const runs = $derived([...told].flatMap(([worker, said]) => (link.workers.has(worker) ? said.runs.map((run) => ({ worker, run })) : [])));
+  const away = $derived(selected && !online.includes(selected.worker) ? selected.worker : at.online ? "" : at.worker);
   const going = $derived(runs.filter(({ run }) => ["running", "waiting", "interrupted"].includes(run.state) || (run.state === "failed" && run.seen === false)));
   const files = $derived(told.get(at.worker)?.flows.filter((f) => f.project === at.dir));
   const run = $derived.by(() => {
@@ -278,9 +279,8 @@ steps:
       {/each}
     {/if}
     <h3>{t("Файлы")}</h3>
-    {#if !at.online}
-      <p class="mu note">{t("Воркер {0} не на связи.", at.worker)}</p>
-    {:else if !files}
+    {#if !at.online && !(selected && away === at.worker)}<p class="wa sm note" role="status">{t("Воркер {0} не на связи.", at.worker)}</p>{/if}
+    {#if !files && at.online}
       {#if !errors.has(at.worker)}<p class="mu note">{t("Загружаю…")}</p>{/if}
     {:else}
       {#each files as f (f.file)}
@@ -296,7 +296,7 @@ steps:
   {#snippet bar()}
     {#if run}
       <span class="mu el grow">{t("Запущен {0}, {1}", cause(run.cause), WHEN.format(run.started * 1000))}</span>
-      {#if run.state === "running" || run.state === "waiting" || run.state === "interrupted"}<button class="btn2" disabled={!!busy} onclick={stop}>{t("Остановить")}</button>{/if}
+      {#if run.state === "running" || run.state === "waiting" || run.state === "interrupted"}<button class="btn2" disabled={!!busy || !!away} onclick={stop}>{t("Остановить")}</button>{/if}
     {:else if file}
       <span class="mu el grow">.pairbench/workflows/{file.file}</span>
       <button class="btn2" disabled={!!busy} onclick={() => dialog?.showModal()}>{t("Удалить")}</button>
@@ -309,6 +309,7 @@ steps:
     {/if}
   {/snippet}
 
+  {#if away && selected}<p class="wa sm away" role="status">{t("Воркер {0} не на связи.", away)}</p>{/if}
   {#if selected === null}
     <p class="empty">{t("Выберите запуск или файл слева. Воркфлоу это цепочка шагов: агент, команда или вопрос вам.")}</p>
   {:else if selected.kind === "new"}
@@ -328,17 +329,17 @@ steps:
           <div class="ask">
             <h2 class="pre">{plain(step?.ask ?? "")}</h2>
             <div class="row">
-              <button class="btn" disabled={!!busy} onclick={() => answer(true)}>{t("Да, продолжить")}</button>
-              <button class="btn2" disabled={!!busy} onclick={() => answer(false)}>{t("Остановить")}</button>
+              <button class="btn" disabled={!!busy || !!away} onclick={() => answer(true)}>{t("Да, продолжить")}</button>
+              <button class="btn2" disabled={!!busy || !!away} onclick={() => answer(false)}>{t("Остановить")}</button>
             </div>
           </div>
         {:else if run.state === "interrupted" || run.state === "failed"}
           <div class="ask">
             <p>{run.state === "interrupted" ? t("Запуск прервался, и шаг мог выполниться наполовину. Проверьте, что он успел сделать.") : t("Шаг закончился ошибкой, она в его выводе.")}</p>
             <div class="row">
-              <button class="btn" disabled={!!busy} onclick={() => resume(false)}>{t("Повторить шаг")}</button>
-              <button class="btn2" disabled={!!busy} onclick={() => resume(true)}>{t("Пропустить шаг")}</button>
-              {#if run.state === "interrupted"}<button class="btn2" disabled={!!busy} onclick={stop}>{t("Остановить")}</button>{/if}
+              <button class="btn" disabled={!!busy || !!away} onclick={() => resume(false)}>{t("Повторить шаг")}</button>
+              <button class="btn2" disabled={!!busy || !!away} onclick={() => resume(true)}>{t("Пропустить шаг")}</button>
+              {#if run.state === "interrupted"}<button class="btn2" disabled={!!busy || !!away} onclick={stop}>{t("Остановить")}</button>{/if}
             </div>
           </div>
         {/if}
@@ -419,6 +420,7 @@ steps:
 </dialog>
 
 <style>
+  .away { padding: 8px 24px 0; }
   .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
   .dot.running { border: 2px solid var(--ac); border-right-color: transparent; animation: turn 1.2s linear infinite; }
   .dot.waiting, .dot.interrupted { background: var(--wa); }

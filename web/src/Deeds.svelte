@@ -27,19 +27,24 @@
     return (command ? commands : other)[form(count)]!.replace("{0}", what);
   }
   const summary = $derived.by(() => {
-    const tried = tools.filter((t) => t.status !== "declined" && !wasStopped(t));
-    const files = new Set(tried.filter((t) => t.tool === "edit" && !planFile(t.title)).map((t) => t.title)).size;
-    const commands = tried.filter((t) => t.tool === "execute").length;
-    const rest = tried.length - tried.filter((t) => t.tool === "edit" || t.tool === "execute").length;
+    const done = tools.filter((t) => t.status !== "declined" && t.status !== "failed" && !wasStopped(t));
+    const files = new Set(done.filter((t) => t.tool === "edit" && !planFile(t.title)).map((t) => t.title)).size;
+    const commands = done.filter((t) => t.tool === "execute").length;
+    const rest = done.length - done.filter((t) => t.tool === "edit" || t.tool === "execute").length;
     const changed = many(files, "файл", "файла", "файлов");
     const ran = many(commands, "команда", "команды", "команд");
-    const parts = [
-      files && [t("изменён {0}", changed), t("изменены {0}", changed), t("изменено {0}", changed)][form(files)],
-      commands && [t("выполнена {0}", ran), t("выполнены {0}", ran), t("выполнено {0}", ran)][form(commands)],
-      rest && many(rest, "другое действие", "других действия", "других действий"),
-    ].filter(Boolean);
-    const text = parts.join(", ") || (tools.length ? "" : t("рассуждения"));
-    return text.charAt(0).toUpperCase() + text.slice(1);
+    const parts: [string | 0 | false, string][] = [
+      [files && [t("изменён {0}", changed), t("изменены {0}", changed), t("изменено {0}", changed)][form(files)]!, ""],
+      [commands && [t("выполнена {0}", ran), t("выполнены {0}", ran), t("выполнено {0}", ran)][form(commands)]!, ""],
+      [rest && many(rest, "другое действие", "других действия", "других действий"), ""],
+      [declined.length > 0 && refused(declined, [t("отклонена {0}"), t("отклонены {0}"), t("отклонено {0}")], [t("отклонено {0}"), t("отклонено {0}"), t("отклонено {0}")]), "wa"],
+      [halted.length > 0 && refused(halted, [t("остановлена {0}"), t("остановлены {0}"), t("остановлено {0}")], [t("остановлено {0}"), t("остановлено {0}"), t("остановлено {0}")]), ""],
+      [failed && t("не удалось: {0}", failed), "er"],
+    ];
+    const shown = parts.filter((part): part is [string, string] => !!part[0]);
+    if (!shown.length && !tools.length) shown.push([t("рассуждения"), ""]);
+    if (shown[0]) shown[0] = [shown[0][0].charAt(0).toUpperCase() + shown[0][0].slice(1), shown[0][1]];
+    return shown;
   });
 </script>
 
@@ -48,7 +53,7 @@
     {#if running}
       <i></i><span class="el">{running.name}{running.title ? `: ${running.title}` : ""}</span>
     {:else}
-      {#if summary}<span>{summary}</span>{/if}{#if declined.length}<span class="wa">{refused(declined, [t("отклонена {0}"), t("отклонены {0}"), t("отклонено {0}")], [t("отклонено {0}"), t("отклонено {0}"), t("отклонено {0}")])}</span>{/if}{#if halted.length}<span>{refused(halted, [t("остановлена {0}"), t("остановлены {0}"), t("остановлено {0}")], [t("остановлено {0}"), t("остановлено {0}"), t("остановлено {0}")])}</span>{/if}{#if failed}<span class="er">{t("с ошибкой: {0}", failed)}</span>{/if}
+      <span>{#each summary as [text, tone], n (n)}{n ? ", " : ""}<span class={tone}>{text}</span>{/each}</span>
     {/if}
     <Icon name="chev" size={12} />
   </summary>
