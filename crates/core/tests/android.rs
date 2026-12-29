@@ -621,7 +621,10 @@ async fn an_agent_and_a_person_share_a_device(dir: &Path) {
     };
     touch(true);
     hub.input("s", Input::Key("back"));
-    until("the key", || calls().contains("sendKey").then_some(())).await;
+    let called = |what: &str| calls().contains(what).then_some(());
+    until("the key", || called("shell input keyevent 4\n")).await;
+    hub.rotate("s");
+    until("it turns", || called("emu rotate\n")).await;
 
     // Closing the tab lifts the finger and leaves the device alone, but the agent has to ask
     // again.
