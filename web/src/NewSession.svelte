@@ -139,7 +139,7 @@
 </script>
 
 {#if workers.length}
-  <div class="new">
+  <div class="new" data-commands={t("Новая сессия")}>
     <h1>{t("Новая сессия")}</h1>
     <div class="box">
       <textarea aria-label={t("Задача")} placeholder={t("Что сделать?")} rows="4" bind:value={text} oninput={keep} onkeydown={pressed} {@attach focus}></textarea>

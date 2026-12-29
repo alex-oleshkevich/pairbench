@@ -5,6 +5,7 @@
   import { onMount } from "svelte";
   import { askWorker } from "./api";
   import { link } from "./link.svelte";
+  import { view } from "./view.svelte";
   import { t, said as serverText } from "./words";
   import type { Shown, Term } from "./wire";
 
@@ -193,7 +194,10 @@
         pause = 250;
         lost = false;
         if ("ended" in said) finish(said.ended);
-        else if ("more" in said) draw(decoded(said.more));
+        else if ("more" in said) {
+          if (session === link.current) view.mark("terminal");
+          draw(decoded(said.more));
+        }
         else {
           shown = true;
           // Not term.reset(), which would let writes still queued land after it. Replayed queries must not be answered.

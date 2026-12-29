@@ -174,7 +174,7 @@
       <p class="mu" role="status">{head.interrupting ? t("Останавливаю") : head.meta.held ? t("Ждёт свободного места на воркере") : head.status_line || t("Работает")}</p>
     {/if}
     {#if failed !== null}
-      <section class="ask" aria-label={t("Ход не закончился")}>
+      <section class="ask" data-commands={t("Разговор")} aria-label={t("Ход не закончился")}>
         <strong>{t("Ход не закончился")}</strong>
         <p class="why">{said(failed)}</p>
         {#if plan}<p role="status">{t("Продолжит в {0}", when(plan[0]))}</p>{/if}
@@ -190,7 +190,7 @@
       </section>
     {/if}
     {#if head?.meta.limit_hit}
-      <section class="ask" aria-label={t("Предел расходов")}>
+      <section class="ask" data-commands={t("Разговор")} aria-label={t("Предел расходов")}>
         <strong>{t("Сессия дошла до предела {0}", money(head.meta.limit!))}</strong>
         <div><button class="btn" onclick={() => link.to(session, { limit: null })}>{t("Продолжить без предела")}</button></div>
       </section>

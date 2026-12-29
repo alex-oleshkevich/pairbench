@@ -1,8 +1,9 @@
 import type { Component } from "svelte";
-import { SvelteMap } from "svelte/reactivity";
+import type { Attached } from "./attach";
+import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import type { Head, Row, Sources } from "./wire";
 
-export type Tab = "files" | "terminal" | "browser" | "device" | "pull";
+export type Tab = "files" | "terminal" | "browser" | "device" | "pull" | "side";
 export type Screen = "reviews" | "issues" | "docs" | "flows";
 
 function kept<T>(name: string, first: T): T {
@@ -33,9 +34,19 @@ class View {
   /** A place in a file that something asked to show. */
   file = $state.raw<{ path: string; line?: number } | null>(null);
   /** Text that something wants in the message box. */
-  insert = $state.raw<{ session: string; text: string; images?: string[] } | null>(null);
+  insert = $state.raw<{ session: string; text: string; files?: Attached[] } | null>(null);
   /** Commands of the project that wait for a terminal. */
   run = $state.raw<{ session: string; command: string } | null>(null);
+
+  news = new SvelteSet<Tab>();
+
+  sees(tab: Tab) {
+    return this.work && this.tab === tab && (this.part === "work" || !matchMedia("(width < 720px)").matches);
+  }
+
+  mark(tab: Tab) {
+    if (!this.sees(tab)) this.news.add(tab);
+  }
 
   keep(name: "sidebar" | "work" | "split" | "project") {
     localStorage.setItem(`pairbench.${name}`, JSON.stringify(this[name]));

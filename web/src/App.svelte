@@ -17,7 +17,7 @@
   import Reviews from "./Reviews.svelte";
   import { chosenPlace } from "./Screen.svelte";
   import SessionMenu from "./SessionMenu.svelte";
-  import SideChat, { openSide } from "./SideChat.svelte";
+  import { openSide } from "./SideChat.svelte";
   import Settings from "./Settings.svelte";
   import Sidebar from "./Sidebar.svelte";
   import { folderName, many } from "./text.svelte";
@@ -170,7 +170,6 @@
               <div class="work"><Work {row} copy={link.copy} /></div>
             {/if}
           {/key}
-          <SideChat />
         {:else}
           <NewSession />
         {/if}
@@ -201,11 +200,13 @@
         <button class="waits" onclick={() => (waiting[0] ? link.go(waiting[0].id) : (view.screen = "flows"))}><i></i>{many(asking, "ждёт вас", "ждут вас", "ждут вас")}</button>
       {/if}
       <span class="grow"></span>
-      {#if !view.screen && row && head?.meta.id === row.id}{#key row.id}<Usage session={row.id} meta={head.meta} />{/key}{/if}
+      {#if !view.screen && row && head?.meta.id === row.id}<span class="all" data-commands={t("Статус")}>{#key row.id}<Usage session={row.id} meta={head.meta} />{/key}</span>{/if}
       {#if !view.screen && model}<span class="el model">{model}</span>{/if}
       {#if !view.screen && row}<button class={["ib work-button", { lit: view.work }]} aria-label={t("Рабочая зона")} title={t("Рабочая зона (Ctrl+J)")} aria-pressed={view.work} onclick={() => view.toggle("work")}><Icon name="panel" size={14} /></button>{/if}
     </footer>
   </div>
+{/if}
+{#if link.state !== "refused"}
   <Palette {row} rename={() => row && rename(row)} />
 {/if}
 
@@ -247,6 +248,7 @@
   footer .ib { height: 20px; }
   .places { display: flex; align-items: center; gap: 2px; }
   .places span { display: none; }
+  .all { display: contents; }
   .places b { margin-left: 2px; color: var(--wa); font-size: 11px; }
   .none { grid-area: side / side / main / main; }
   .lit { background: var(--acs); color: var(--ac); }

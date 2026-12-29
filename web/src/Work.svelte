@@ -2,7 +2,10 @@
   import Browser from "./Browser.svelte";
   import Device from "./Device.svelte";
   import Files from "./Files.svelte";
+  import Icon from "./Icon.svelte";
+  import { link } from "./link.svelte";
   import Pull from "./Pull.svelte";
+  import SideChat from "./SideChat.svelte";
   import Terminal from "./Terminal.svelte";
   import { t } from "./words";
   import { view, type Tab } from "./view.svelte";
@@ -15,24 +18,42 @@
   const dir = $derived(view.folder(row.id, copy.head?.meta));
 
   const TABS: [Tab, string][] = [["files", t("Файлы")], ["terminal", t("Терминал")], ["browser", t("Браузер")], ["device", t("Эмулятор")], ["pull", "PR"]];
+
+  const tab = $derived(view.tab === "side" && !link.beside ? "files" : view.tab);
+  const tabs = $derived<[Tab, string][]>(link.beside ? [...TABS, ["side", t("Боковой чат")]] : TABS);
+
+  // A terminal that was opened stays, so that what it prints is heard of.
+  let terminal = $state(false);
+  $effect(() => {
+    if (tab === "terminal") terminal = true;
+  });
+  $effect(() => {
+    if (view.sees(tab)) view.news.delete(tab);
+  });
 </script>
 
 <section class="panel" aria-label={t("Рабочая зона")}>
   <div class="tabs" role="tablist">
-    {#each TABS as [tab, name] (tab)}
-      <button role="tab" aria-selected={view.tab === tab} onclick={() => view.show(tab)}>{name}</button>
+    {#each tabs as [id, name] (id)}
+      <button role="tab" aria-selected={tab === id} onclick={() => view.show(id)}>{name}{#if view.news.has(id)}<i role="img" aria-label={t("Есть новое")} title={t("Есть новое")}></i>{/if}</button>
+      {#if id === "side"}
+        <button class="ib close" aria-label={t("Закрыть боковой чат")} title={t("Закрыть")} onclick={() => link.openBeside(null)}><Icon name="x" size={12} /></button>
+      {/if}
     {/each}
   </div>
-  {#if view.tab === "files"}
+  {#if terminal || tab === "terminal"}
+    <div class={["kept", { off: tab !== "terminal" }]}><Terminal {row} /></div>
+  {/if}
+  {#if tab === "files"}
     {#key dir}<Files {row} {copy} {dir} />{/key}
-  {:else if view.tab === "terminal"}
-    <Terminal {row} />
-  {:else if view.tab === "browser"}
+  {:else if tab === "browser"}
     <Browser {row} />
-  {:else if view.tab === "device"}
+  {:else if tab === "device"}
     <Device {row} />
-  {:else}
+  {:else if tab === "pull"}
     {#key dir}<Pull {row} {dir} />{/key}
+  {:else if tab === "side"}
+    <SideChat />
   {/if}
 </section>
 
@@ -40,7 +61,11 @@
   .tabs { height: 32px; flex: none; padding: 0 12px; display: flex; gap: 16px; border-bottom: 1px solid var(--ln); }
   .tabs button { color: var(--mu); }
   .tabs button[aria-selected="true"] { color: var(--ink); font-weight: 500; box-shadow: inset 0 -2px 0 var(--ac); }
-  @media (pointer: coarse) { .tabs { height: 48px; } .tabs button { min-width: 44px; } }
+  @media (pointer: coarse) { .tabs { height: 48px; } .tabs button { min-width: 44px; } .tabs .close { height: 44px; margin-left: -12px; } }
   .tabs { overflow-x: auto; }
+  i { display: inline-block; width: 6px; height: 6px; margin-left: 5px; border-radius: 50%; background: var(--ac); }
+  .tabs .close { align-self: center; margin-left: -12px; }
+  .kept { display: contents; }
+  .kept.off { display: none; }
   .tabs button { flex: none; }
 </style>

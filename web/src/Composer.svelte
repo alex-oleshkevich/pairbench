@@ -3,12 +3,16 @@
   import { askSession, askWorker } from "./api";
   import { clock } from "./text.svelte";
   import { language, said, t } from "./words";
-  import type { Row } from "./wire";
+  import type { Mode, Row } from "./wire";
 
-  /** What is written but not sent stays when another session is looked at. */
-  const attached = new Map<string, File[]>();
+  export const MODES: Record<Mode, [string, string]> = {
+    ask: [t("Только отвечает"), t("Файлы не меняет, команды не запускает")],
+    plan: [t("Планирует"), t("Только читает и предлагает план")],
+    code: [t("Правит сам"), t("Файлы меняет сам, о командах спрашивает")],
+    smart: [t("Работает сам"), t("Спрашивает только о рискованном")],
+    bypass: [t("Полный доступ"), t("Без вопросов")],
+  };
 
-  interface File { name: string; path: string; image: boolean; done: number; size: number; error?: string }
   type Editing = { at: number; text: string; images?: string[]; context?: string; goal?: string };
 
   export const planned = new SvelteMap<string, { what?: [number, string] | null; problem?: string }>();
@@ -42,6 +46,7 @@
 
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
+  import { attached, carried, type Attached } from "./attach";
   import type { Copy } from "./copy.svelte";
   import { canDictate, Dictation } from "./dictate.svelte";
   import Icon from "./Icon.svelte";
@@ -51,18 +56,11 @@
   import { askModels, EFFORTS, modelsOf } from "./models.svelte";
   import { bytes } from "./text.svelte";
   import { view } from "./view.svelte";
-  import type { Mode, Prompt, Tuning, Worker } from "./wire";
+  import type { Prompt, Tuning, Worker } from "./wire";
 
   interface Props { copy: Copy; row: Row; worker: Worker | undefined }
   let { copy, row, worker }: Props = $props();
 
-  const MODES: Record<Mode, [string, string]> = {
-    ask: [t("Только отвечает"), t("Файлы не меняет, команды не запускает")],
-    plan: [t("Планирует"), t("Только читает и предлагает план")],
-    code: [t("Правит сам"), t("Файлы меняет сам, о командах спрашивает")],
-    smart: [t("Работает сам"), t("Спрашивает только о рискованном")],
-    bypass: [t("Полный доступ"), t("Без вопросов")],
-  };
   const PART = 192 * 1024;
 
   interface Hint { kind: "file" | "session" | "command" | "terminal" | "pr"; label: string; about: string; insert: string }
@@ -74,7 +72,7 @@
   let box: HTMLTextAreaElement;
   let picker: HTMLInputElement;
   // svelte-ignore state_referenced_locally
-  let files = $state<File[]>(attached.get(row.id) ?? []);
+  let files = $state<Attached[]>(attached.get(row.id) ?? []);
   // svelte-ignore state_referenced_locally
   attached.set(row.id, files);
   let names = $state.raw<string[] | null>(null);
@@ -171,7 +169,7 @@
     const wanted = view.insert;
     if (wanted?.session !== row.id) return;
     text = text.trim() ? `${text.trimEnd()}\n\n${wanted.text}` : wanted.text;
-    for (const path of wanted.images ?? []) files.push({ name: path.split("/").pop()!, path, image: true, done: 0, size: 0 });
+    for (const file of wanted.files ?? []) if (!files.some((f) => f.path === file.path)) files.push(file);
     view.insert = null;
     keep();
     box.focus();
@@ -252,7 +250,7 @@
   async function add(list: Iterable<globalThis.File>) {
     const of = row;
     for (const file of list) {
-      const shown = $state<File>({ name: file.name, path: "", image: file.type.startsWith("image/"), done: 0, size: file.size });
+      const shown = $state<Attached>({ name: file.name, path: "", image: file.type.startsWith("image/"), done: 0, size: file.size });
       files.push(shown);
       const unique = `${Date.now().toString(36)}-${file.name}`;
       try {
@@ -364,7 +362,7 @@
   function edit(at: number, queued: Prompt) {
     change({ at, ...queued });
     text = queued.text;
-    for (const path of queued.images ?? []) files.push({ name: path.split("/").pop()!, path, image: true, done: 0, size: 0 });
+    files.push(...carried(queued.images));
     keep();
     link.to(row.id, { edit: { at, text: queued.text } });
     box.focus();
@@ -375,7 +373,7 @@
 <svelte:window onkeydowncapture={escaped} onstorage={(e) => e.key === draft && !sending && (text = e.newValue ?? "")} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="composer" ondragover={(e) => e.preventDefault()} ondrop={dropped}>
+<div class="composer" data-commands={t("Поле ввода")} ondragover={(e) => e.preventDefault()} ondrop={dropped}>
   {#if hints.length}
     <div class="hints" role="listbox" id="{uid}-hints" aria-label={t("Подсказки")}>
       {#each hints as hint, n (hint.insert)}
@@ -422,7 +420,7 @@
       {#each files as file, n (n)}
         <span class={["file sm", { er: file.error }]} title={file.error ?? file.path}>
           <span class="el">{file.name}</span>
-          <span class="mu">{file.error ? t("не загружен") : file.path ? bytes(file.size) : `${Math.round((file.done / file.size) * 100)} %`}</span>
+          <span class="mu">{file.error ? t("не загружен") : file.path ? (file.size ? bytes(file.size) : "") : `${Math.round((file.done / file.size) * 100)} %`}</span>
           <button aria-label={t("Убрать {0}", file.name)} onclick={() => files.splice(n, 1)}><Icon name="x" size={12} /></button>
         </span>
       {/each}
@@ -509,23 +507,24 @@
       {#if meta?.in_turn}
         <button class="ib" aria-label={t("Стоп")} title={t("Остановить агента")} disabled={copy.head?.interrupting} onclick={() => link.to(row.id, "stop")}><Icon name="stop" /></button>
       {/if}
-      {#if canDictate}
+      {#if canDictate && !text.trim() && !files.length}
         <button class="ib" aria-label={t("Продиктовать")} title={t("Продиктовать")} onclick={dictate}><Icon name="mic" /></button>
+      {:else}
+        <button class="btn" disabled={(!text.trim() && !files.length) || loading || sending} title={t("Enter. Ctrl+Enter отправляет сразу, не дожидаясь конца хода")} onclick={() => send()}>{meta?.in_turn || meta?.held ? t("В очередь") : t("Отправить")}</button>
+        <Menu label={t("Отправить позже")} class="ib" up>
+          {#snippet button()}<Icon name="chevd" size={14} />{/snippet}
+          {#snippet children(close)}
+            <p class="mu sm head">{files.length ? t("Отложить можно только текст, без файлов") : text.trim() ? t("Отправить позже") : t("Отправить позже: сначала напишите")}</p>
+            {#each times() as [label, second] (label)}
+              <button class="mi" disabled={!deferrable} onclick={() => (close(), defer(second))}>{label}<span class="grow"></span><span class="mu sm">{when(second)}</span></button>
+            {/each}
+            <form class="own" onsubmit={(e) => chosenTime(e, close)}>
+              <label>{t("Своё время")} <input type="datetime-local" name="time" required /></label>
+              <button class="btn2" disabled={!deferrable}>{t("Назначить")}</button>
+            </form>
+          {/snippet}
+        </Menu>
       {/if}
-      <button class="btn" disabled={(!text.trim() && !files.length) || loading || sending} title={t("Enter. Ctrl+Enter отправляет сразу, не дожидаясь конца хода")} onclick={() => send()}>{meta?.in_turn || meta?.held ? t("В очередь") : t("Отправить")}</button>
-      <Menu label={t("Отправить позже")} class="ib" up>
-        {#snippet button()}<Icon name="chevd" size={14} />{/snippet}
-        {#snippet children(close)}
-          <p class="mu sm head">{files.length ? t("Отложить можно только текст, без файлов") : text.trim() ? t("Отправить позже") : t("Отправить позже: сначала напишите")}</p>
-          {#each times() as [label, second] (label)}
-            <button class="mi" disabled={!deferrable} onclick={() => (close(), defer(second))}>{label}<span class="grow"></span><span class="mu sm">{when(second)}</span></button>
-          {/each}
-          <form class="own" onsubmit={(e) => chosenTime(e, close)}>
-            <label>{t("Своё время")} <input type="datetime-local" name="time" required /></label>
-            <button class="btn2" disabled={!deferrable}>{t("Назначить")}</button>
-          </form>
-        {/snippet}
-      </Menu>
     </div>
   </div>
 </div>

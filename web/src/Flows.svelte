@@ -143,7 +143,7 @@ steps:
     if (s?.kind === "run") void act(what, s.worker, () => job(s.worker, s.id));
   }
 
-  const answer = (yes: boolean) => onRun("answer", (w, id) => askWorker(w, "answer_flow", { run: id, yes }));
+  const answer = (yes: boolean) => onRun("answer", (w, id) => askWorker(w, "answer_flow", { run: id, step: run?.done.length ?? 0, yes }));
   const resume = (skip: boolean) => onRun("resume", (w, id) => askWorker(w, "resume_flow", { run: id, skip }));
   const stop = () => onRun("stop", (w, id) => askWorker(w, "stop_flow", id));
 

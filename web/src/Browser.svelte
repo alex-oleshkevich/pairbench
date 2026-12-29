@@ -284,7 +284,7 @@
   </div>
 {/if}
 
-<div class={["tools", { local }]}>
+<div class={["tools", { local }]} data-commands={t("Браузер")}>
   <button class="ib" aria-label={t("Назад")} title={t("Назад")} disabled={!tab} onclick={() => screen.send({ step: -1 })}><Icon name="back" /></button>
   <button class="ib" aria-label={t("Вперёд")} title={t("Вперёд")} disabled={!tab} onclick={() => screen.send({ step: 1 })}><Icon name="chev" /></button>
   {#if tab?.loading}

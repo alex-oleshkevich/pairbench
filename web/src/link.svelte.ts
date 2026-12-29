@@ -1,7 +1,9 @@
 import { SvelteMap } from "svelte/reactivity";
+import { attached, carried } from "./attach";
 import { Copy } from "./copy.svelte";
+import { freshIn } from "./fresh";
 import { view } from "./view.svelte";
-import type { Do, FromClient, NewSession, Place, Prompt, Result, Row, Switch, ToClient, What, Worker } from "./wire";
+import type { Do, FromClient, NewSession, Place, Prompt, Result, Row, Step, Switch, ToClient, What, Worker } from "./wire";
 import { said, t, titled } from "./words";
 
 const KEY = "pairbench.key";
@@ -59,7 +61,7 @@ class Link {
   /** The session on screen. */
   current: string | null = $state(null);
   copy: Copy = $state.raw(new Copy());
-  /** The side chat shown over the session on screen. */
+  /** The side chat in the working area of the session on screen. */
   beside: string | null = $state(null);
   besideCopy: Copy = $state.raw(new Copy());
   /** Hears of a row that changes while connected. */
@@ -108,7 +110,11 @@ class Link {
 
   open(id: string | null) {
     view.screen = null;
-    if (id !== this.current) this.beside = null;
+    if (id !== this.current) {
+      this.beside = null;
+      view.news.clear();
+      if (view.tab === "side") view.tab = "files";
+    }
     this.current = id;
     sessionStorage.setItem(OPEN, id ?? "");
     this.copy = id ? this.#copyOfSession(id) : new Copy();
@@ -118,7 +124,10 @@ class Link {
 
   openBeside(id: string | null) {
     this.beside = id;
-    if (id) this.besideCopy = this.#copyOfSession(id);
+    if (id) {
+      this.besideCopy = this.#copyOfSession(id);
+      view.show("side");
+    } else if (view.tab === "side") view.tab = "files";
     this.#watch();
     this.#read(id);
   }
@@ -207,8 +216,14 @@ class Link {
   /** Puts a message that was not sent back where it was written. */
   #giveBack(session: string | null, prompt: Prompt) {
     const text = prompt.goal ? `/goal ${prompt.goal}` : prompt.text;
-    const shown = session && (session === this.current || session === this.beside) && !view.screen && view.settings === null;
-    if (shown) return void (view.insert = { session, text, images: prompt.images });
+    const beside = session === this.beside && view.work && view.tab === "side";
+    const shown = session && (session === this.current || beside) && !view.screen && view.settings === null;
+    const files = carried(prompt.images, prompt.context);
+    if (shown) return void (view.insert = { session, text, files });
+    if (session && files.length) {
+      const old = attached.get(session) ?? [];
+      attached.set(session, [...old, ...files.filter((f) => !old.some((o) => o.path === f.path))]);
+    }
     const key = session ? `pairbench.draft.${session}` : NEW_DRAFT;
     const old = localStorage.getItem(key);
     if (!old?.includes(text)) localStorage.setItem(key, old ? `${old}\n\n${text}` : text);
@@ -310,6 +325,7 @@ class Link {
       const copy = this.#copies.get(session);
       if (copy && !copy.apply(message.step) && (session === this.current || session === this.beside)) this.#watch();
       if (copy) this.#settle(session, copy);
+      if (!message.step.update.all) this.#fresh(message.step);
     } else if ("row" in message) {
       const old = this.rows.get(message.row.id);
       const row = this.#take(message.row);
@@ -363,6 +379,14 @@ class Link {
     const back = (news.unsent ?? news.refused) as [string, Prompt] | undefined;
     // Every window hears of it, only the one that sent it takes it back.
     if (back && this.#mine.delete(back[1].text)) this.#giveBack(back[0], back[1]);
+  }
+
+  #fresh({ update: { session, items } }: Step) {
+    for (const [, change] of items) {
+      if (!("whole" in change)) continue;
+      const tab = session === this.current ? freshIn(change.whole) : session === this.beside && change.whole.kind === "assistant" ? "side" : null;
+      if (tab) view.mark(tab);
+    }
   }
 
   #take(row: Row): Row {

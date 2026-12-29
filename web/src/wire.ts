@@ -288,7 +288,7 @@ export interface Query {
   /** `text: null` deletes the file. */
   write_flow: [{ project: string; file: string; text: string | null }, null];
   start_flow: [{ project: string; file: string }, string];
-  answer_flow: [{ run: string; yes: boolean }, null];
+  answer_flow: [{ run: string; step: number; yes: boolean }, null];
   /** For a run that was interrupted or failed: does its step again, or goes on after it. */
   resume_flow: [{ run: string; skip: boolean }, null];
   stop_flow: [string, null];

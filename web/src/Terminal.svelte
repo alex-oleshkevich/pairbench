@@ -150,7 +150,7 @@
   }
 </script>
 
-<div class="bar">
+<div class="bar" data-commands={t("Терминал")}>
   <div class="buttons">
     {#each Object.entries(project?.about.buttons ?? {}) as [name, command], n (name)}
       <button class="btn2" title={command} disabled={!loaded} onclick={() => start(name, command)}>
@@ -163,7 +163,7 @@
   <button class="btn2" title={t("Выделенное или последние 100 строк")} disabled={!active} onclick={hand}>{t("Отправить агенту")}</button>
 </div>
 
-<div class="names">
+<div class="names" data-commands={t("Терминал")}>
   <div class="list" role="tablist" aria-label={t("Терминалы")}>
     {#each tabs as tab, at (tab.id)}
       <span class={["name", { on: tab.id === active }]} role="presentation">

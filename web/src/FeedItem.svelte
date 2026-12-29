@@ -1,5 +1,6 @@
 <script lang="ts">
   import { getContext } from "svelte";
+  import { carried } from "./attach";
   import type { FeedContext } from "./Feed.svelte";
   import FeedItem from "./FeedItem.svelte";
   import Icon from "./Icon.svelte";
@@ -38,7 +39,7 @@
     const { session } = feed;
     if (item.kind !== "user") return;
     link.rewind(session, item.id, files);
-    view.insert = { session, text: item.text, images: item.images };
+    view.insert = { session, text: item.text, files: carried(item.images, item.context) };
   }
 </script>
 

@@ -345,5 +345,16 @@
   "Как у агента": "The agent's choice",
   "Рассуждения: {0}": "Reasoning: {0}",
   "Папка не git-репозиторий": "The folder is not a git repository",
-  "Отдельный worktree выключен: папка не git-репозиторий.": "A separate worktree is off: the folder is not a git repository."
+  "Отдельный worktree выключен: папка не git-репозиторий.": "A separate worktree is off: the folder is not a git repository.",
+  "Есть новое": "Something new",
+  "Поле ввода": "Message box",
+  "Статус": "Status",
+  "Удалить сессию": "Delete the session",
+  "Снять цель": "Drop the goal",
+  "Отменить смену агента": "Keep the current agent",
+  "Отменить отложенное сообщение": "Cancel the scheduled message",
+  "К сессии, которая ждёт вас": "Go to the session that waits for you",
+  "Настройки: {0}": "Settings: {0}",
+  "Тема: {0}": "Theme: {0}",
+  "Язык: {0}": "Language: {0}"
 }

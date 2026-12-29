@@ -40,7 +40,7 @@
   }
 </script>
 
-<div class="pull" bind:this={box}>
+<div class="pull" data-commands="PR" bind:this={box}>
   <div class="bar">
     <FolderMenu session={row.id} {dir} />
     {#if pull}

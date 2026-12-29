@@ -1,6 +1,7 @@
 <script lang="ts" module>
   import DOMPurify from "dompurify";
   import { marked } from "marked";
+  import { blocks } from "./blocks";
 
   marked.setOptions({ gfm: true, breaks: true });
   DOMPurify.addHook("afterSanitizeAttributes", (node) => {
@@ -17,7 +18,10 @@
   let { text }: Props = $props();
 
   // Pictures from elsewhere would tell their owner that this was read.
-  const html = $derived(DOMPurify.sanitize(marked.parse(text, { async: false }), { FORBID_TAGS: ["style", "form", "input", "button", "select", "textarea", "img", "picture", "source", "svg", "video", "audio"], FORBID_ATTR: ["style", "class", "id", "background", "poster", "srcset", "popover", "popovertarget"], ALLOW_DATA_ATTR: false }));
+  const SAFE = { FORBID_TAGS: ["style", "form", "input", "button", "select", "textarea", "img", "picture", "source", "svg", "video", "audio"], FORBID_ATTR: ["style", "class", "id", "background", "poster", "srcset", "popover", "popovertarget"], ALLOW_DATA_ATTR: false };
+  const html = (part: string) => DOMPurify.sanitize(marked.parse(part, { async: false }), SAFE);
+
+  const split = $derived(blocks(text));
 
   /** Links to files open here. */
   function clicked(event: MouseEvent) {
@@ -31,7 +35,12 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="md" onclick={clicked}>{@html html}</div>
+<div class="md" onclick={clicked}>
+  {#each split.parts as part, at (at)}
+    {const shown = $derived(html(split.defs + part))}
+    {@html shown}
+  {/each}
+</div>
 
 <style>
   .md { overflow-wrap: anywhere; }

@@ -44,7 +44,7 @@
     {/each}
   </nav>
   <main>
-    <div class="content">
+    <div class="content" data-commands={t("Настройки")}>
       <h2 class="wide">{section[1]}</h2>
       {#if section[0] === "general"}
         <SettingsGeneral />

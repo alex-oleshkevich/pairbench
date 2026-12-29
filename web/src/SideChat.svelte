@@ -25,7 +25,6 @@
 <script lang="ts">
   import Composer from "./Composer.svelte";
   import Feed from "./Feed.svelte";
-  import Icon from "./Icon.svelte";
 
   const row = $derived(link.beside ? link.rows.get(link.beside) : undefined);
   const worker = $derived(row && link.workers.get(row.worker));
@@ -45,22 +44,18 @@
 
 {#if row}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <aside bind:this={panel} aria-label={t("Боковой чат")} onkeydown={pressed}>
+  <div class="side-chat" role="tabpanel" tabindex="-1" bind:this={panel} aria-label={t("Боковой чат")} onkeydown={pressed}>
     <div class="bar">
       <span class="grow el" title={t("Боковой чат: основной агент его не видит")}><b>{t("Боковой чат:")}</b> <span class="mu">{t("основной агент его не видит")}</span></span>
-      <button class="ib" aria-label={t("Закрыть боковой чат")} title={t("Закрыть")} onclick={() => link.openBeside(null)}><Icon name="x" /></button>
     </div>
     {#key row.id}
       <Feed copy={link.besideCopy} session={row.id} />
       <Composer copy={link.besideCopy} {row} {worker} />
     {/key}
-  </aside>
+  </div>
 {/if}
 
 <style>
-  aside { position: absolute; z-index: 2; top: 0; bottom: 0; right: 0; width: min(420px, 100%); display: flex; flex-direction: column; background: var(--sf); border-left: 1px solid var(--ln); box-shadow: -8px 0 24px rgb(16 20 21 / 0.12); }
+  .side-chat { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: 0; }
   b { font-weight: 500; }
-  @media (width < 720px) {
-    aside { position: fixed; z-index: 4; inset: 0; width: auto; border: 0; }
-  }
 </style>

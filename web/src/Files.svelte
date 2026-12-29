@@ -197,7 +197,7 @@
   <button class={["mi", { on: spanIs(value) }]} aria-pressed={spanIs(value)} disabled={value === "last" && !turns.length} onclick={() => ((span = value), close())}><span class="el">{name}</span></button>
 {/snippet}
 
-<div class="files" bind:clientWidth={width} {@attach seen}>
+<div class="files" data-commands={t("Файлы")} bind:clientWidth={width} {@attach seen}>
   <div class="bar top">
     <FolderMenu session={row.id} {dir} />
     <div class="seg" role="group" aria-label={t("Какие файлы")}>

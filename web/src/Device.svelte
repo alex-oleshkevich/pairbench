@@ -96,7 +96,7 @@
 </script>
 
 {#if about && device}
-<div class="tools">
+<div class="tools" data-commands={t("Эмулятор")}>
   <Menu label={t("Устройство")} class="acc">
     {#snippet button()}{device?.name ?? t("Устройство")} <Icon name="chevd" size={12} />{/snippet}
     {#snippet children(close)}
