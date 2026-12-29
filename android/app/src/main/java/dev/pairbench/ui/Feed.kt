@@ -45,11 +45,26 @@ import kotlinx.serialization.json.JsonPrimitive
 
 data class Part(val key: String, val entries: List<Entry>, val deeds: Boolean)
 
-fun parts(entries: List<Entry>): List<Part> {
+/** What each subagent did, by the call that started it. */
+fun under(entries: List<Entry>): Map<String, List<Entry>> {
+    val seen = HashSet<String>()
+    val under = HashMap<String, MutableList<Entry>>()
+    for (entry in entries) {
+        seen.add(entry.id)
+        val parent = entry.parent
+        if (parent != null && parent in seen) under.getOrPut(parent, ::mutableListOf).add(entry)
+    }
+    return under
+}
+
+private fun card(entry: Entry, under: Map<String, List<Entry>>) = entry.kind == "tool" && !entry.page && (entry.agent || entry.id in under)
+
+fun parts(entries: List<Entry>, under: Map<String, List<Entry>> = under(entries)): List<Part> {
     val parts = mutableListOf<Part>()
     var deeds = mutableListOf<Entry>()
     for ((index, entry) in entries.withIndex()) {
-        if (entry.kind == "thought" || entry.kind == "tool" && !entry.page) {
+        if (entry.parent in under) continue
+        if (entry.kind == "thought" || entry.kind == "tool" && !entry.page && !card(entry, under)) {
             if (deeds.isEmpty()) {
                 deeds = mutableListOf(entry)
                 parts += Part("${entry.id}/$index", deeds, true)
@@ -66,7 +81,8 @@ fun parts(entries: List<Entry>): List<Part> {
 fun Feed(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) {
     val link = state.link
     val head = copy.head
-    val blocks by remember(copy) { derivedStateOf { parts(copy.entries).asReversed() } }
+    val arranged by remember(copy) { derivedStateOf { under(copy.entries).let { it to parts(copy.entries, it).asReversed() } } }
+    val (under, blocks) = arranged
     val sending = link.commands.filter { it.session == row.id && it.message != null }
     val list = rememberLazyListState()
     var follow by remember(copy) { mutableStateOf(true) }
@@ -88,13 +104,14 @@ fun Feed(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) {
     val limited = head?.meta?.limitHit == true
     val held = head?.meta?.held == true
     val working = (head?.meta?.inTurn == true || held) && head?.requests.isNullOrEmpty()
-    var found by remember(copy) { mutableStateOf<String?>(null) }
+    var found by remember(copy) { mutableStateOf(emptySet<String>()) }
     val jump = state.jump?.takeIf { it.first == row.id }?.second
     LaunchedEffect(jump, shown.size) {
-        val at = shown.indexOfFirst { part -> part.entries.any { it.id == jump } }
+        val chain = generateSequence(jump) { id -> copy.entries.find { it.id == id }?.parent }.toSet()
+        val at = shown.indexOfFirst { part -> part.entries.any { it.id in chain } }
         if (jump == null || at < 0) return@LaunchedEffect
         follow = false
-        found = jump
+        found = chain
         val index = listOf(limited, failed != null, working).count { it } + (head?.requests?.size ?: 0) + sending.size + at
         list.scrollToItem(index)
         // The list is upside down: its start is the bottom, and the beginning of the part belongs at the top.
@@ -106,7 +123,8 @@ fun Feed(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) {
         if (follow) list.requestScrollToItem(0)
     }
 
-    Box(modifier.fillMaxWidth()) {
+    Column(modifier.fillMaxWidth()) {
+    Box(Modifier.weight(1f).fillMaxWidth()) {
         LazyColumn(
             Modifier.fillMaxSize(),
             state = list,
@@ -142,8 +160,13 @@ fun Feed(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) {
                 Bubble(it.message.orEmpty()) { Muted(stringResource(if (it.accepted) R.string.delivered else R.string.sending)) }
             }
             items(shown, { it.key }, { if (it.deeds) "deeds" else it.entries[0].kind }) { part ->
-                Box(Modifier.background(if (part.entries.any { it.id == found }) colors.acs else Color.Transparent)) {
-                    if (part.deeds) Deeds(state, part.entries, found) else FeedItem(state, row, copy, part.entries[0])
+                Box(Modifier.background(if (part.entries.any { it.id in found }) colors.acs else Color.Transparent)) {
+                    val first = part.entries[0]
+                    when {
+                        part.deeds -> Deeds(state, part.entries, part.entries.find { it.id in found }?.id)
+                        card(first, under) -> Subagent(state, row, copy, first, under, found)
+                        else -> FeedItem(state, row, copy, first)
+                    }
                 }
             }
             if (head == null) item("loading") { Muted(stringResource(R.string.loading)) }
@@ -157,6 +180,8 @@ fun Feed(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) {
                 list.requestScrollToItem(0)
             }
         }
+    }
+    Doing(state, row, copy, Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
@@ -212,6 +237,59 @@ private fun FeedItem(state: State, row: Row, copy: Copy, entry: Entry) {
 }
 
 @Composable
+private fun Subagent(state: State, row: Row, copy: Copy, entry: Entry, under: Map<String, List<Entry>>, found: Set<String>) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val steps = under[entry.id].orEmpty()
+    LaunchedEffect(found) { if (entry.id in found) open = true }
+    val item = entry.item
+    Card {
+        Column(Modifier.fillMaxWidth().clickable { open = !open }.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 6.dp), Arrangement.Center) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Mark(if (open) Glyph.Chevron else Glyph.Right, 14.dp, colors.mu)
+                Muted(stringResource(R.string.subagent))
+                Text(item.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (item.status == "done") Muted(stringResource(R.string.tool_done)) else Status(item.status)
+            }
+            steps.lastOrNull()?.let { last ->
+                val step = last.item
+                val said = when (step.kind) {
+                    "tool" -> "${step.name}: ${step.title}"
+                    "thought" -> stringResource(R.string.thinking)
+                    else -> step.text.trim().substringBefore('\n')
+                }
+                Muted("${pluralStringResource(R.plurals.steps, steps.size, steps.size)} · $said", lines = 1)
+            }
+        }
+        if (open) {
+            Rule()
+            Column(Modifier.padding(8.dp), Arrangement.spacedBy(6.dp)) {
+                for (child in steps) key(child.id) {
+                    when {
+                        card(child, under) -> Subagent(state, row, copy, child, under, found)
+                        child.kind == "thought" || child.kind == "tool" && !child.page -> Deed(child.item, child.id in found)
+                        else -> FeedItem(state, row, copy, child)
+                    }
+                }
+                item.output?.takeIf { it.isNotEmpty() }?.let { Markdown(it, state::show) }
+                if (steps.isEmpty() && item.output.isNullOrEmpty()) Muted(stringResource(R.string.nothing_yet))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Status(status: String) {
+    val (word, color) = when (status) {
+        "running" -> R.string.tool_running to colors.mu
+        "failed" -> R.string.tool_failed to colors.er
+        "declined" -> R.string.tool_declined to colors.wa
+        "stopped" -> R.string.tool_stopped to colors.wa
+        else -> return
+    }
+    Text(stringResource(word), color = color, style = MaterialTheme.typography.bodySmall)
+}
+
+@Composable
 private fun Deeds(state: State, entries: List<Entry>, wanted: String?) {
     var open by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(wanted) { if (entries.any { it.id == wanted }) open = true }
@@ -257,14 +335,7 @@ private fun Deed(item: Item, wanted: Boolean) {
             Muted(if (thought) stringResource(R.string.thinking) else item.name)
             Spacer(Modifier.width(8.dp))
             Text(if (thought) "" else item.title, Modifier.weight(1f), fontFamily = Mono, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val (word, color) = when (item.status) {
-                "running" -> R.string.tool_running to colors.mu
-                "failed" -> R.string.tool_failed to colors.er
-                "declined" -> R.string.tool_declined to colors.wa
-                "stopped" -> R.string.tool_stopped to colors.wa
-                else -> null to colors.mu
-            }
-            if (word != null) Text(stringResource(word), color = color, style = MaterialTheme.typography.bodySmall)
+            Status(item.status)
         }
         if (open) {
             if (thought) Muted(item.text, Modifier.padding(12.dp, 0.dp, 12.dp, 10.dp), MaterialTheme.typography.bodyMedium)
@@ -405,7 +476,7 @@ private fun Failed(state: State, row: Row, copy: Copy, why: String, sending: Boo
             if (due != null) Secondary(stringResource(R.string.cancel), Modifier.fillMaxWidth()) { state.run { state.later(row, 0L to "") } }
             else if (reset != null) Primary(stringResource(R.string.go_on_at, moment(reset, now)), Modifier.fillMaxWidth()) { state.run { state.later(row, reset to "Continue.") } }
             val again = {
-                copy.entries.lastOrNull { it.kind == "user" }?.item?.let {
+                copy.entries.lastOrNull { it.kind == "user" && it.parent == null }?.item?.let {
                     state.link.to(row.id, Do.submit(Out.prompt(it.text, it.images, it.context.orEmpty(), it.goal), false))
                     follow()
                 }
@@ -461,7 +532,8 @@ private fun Command.answers(session: String, request: String): Boolean {
 
 @Composable
 fun Markdown(text: String, open: (String, Int?) -> Unit, modifier: Modifier = Modifier) {
-    val blocks = remember(text) { markdown(text) }
+    val growing = remember { Growing() }
+    val blocks = remember(text) { growing.read(text) }
     val colors = colors
     val uri = LocalUriHandler.current
 

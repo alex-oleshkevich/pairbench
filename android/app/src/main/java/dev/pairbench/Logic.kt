@@ -197,6 +197,28 @@ fun tree(paths: List<String>): Folder {
     return root
 }
 
+private val KEPT_FILE = Regex("""/[^\n]*/files/[0-9a-z]{8}-[^/\n]+$""", RegexOption.MULTILINE)
+
+/** The attachments of a message as paths, each with whether it is an image. */
+fun attachments(prompt: Queued): List<Pair<String, Boolean>> =
+    prompt.images.map { it to true } + KEPT_FILE.findAll(prompt.context.orEmpty()).map { it.value to false }
+
+fun fileName(path: String) = path.substringAfterLast('/').replace(Regex("^[0-9a-z]{8}-"), "")
+
+/** The tool call of each background task: a task has no id of it, only the same words. */
+fun calls(tasks: List<BackTask>, items: List<Item>): Map<String, Item> {
+    val found = HashMap<String, Item>()
+    for (item in items.asReversed()) {
+        if (found.size == tasks.size) break
+        if (item.kind != "tool" || item.parent != null) continue
+        val about = ((item.input as? JsonObject)?.get("description") as? JsonPrimitive)?.contentOrNull
+        val said = listOfNotNull(item.title, about).map { it.substringBefore('\n') }
+        val task = tasks.find { it.id !in found && item.tool == (if (it.agent) "agent" else "execute") && it.title in said }
+        if (task != null) found[task.id] = item
+    }
+    return found
+}
+
 data class Page(val title: String, val html: String)
 
 fun shownPage(item: Item): Page? {

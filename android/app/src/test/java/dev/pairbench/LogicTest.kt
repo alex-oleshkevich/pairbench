@@ -4,6 +4,7 @@ import dev.pairbench.ui.answers
 import java.util.Locale
 import dev.pairbench.ui.groups
 import dev.pairbench.ui.parts
+import dev.pairbench.ui.under
 import dev.pairbench.ui.slug
 import dev.pairbench.ui.typed
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -43,6 +44,22 @@ class CopyTest {
     @Test fun `deeds are grouped`() {
         val entries = listOf("user", "thought", "tool", "assistant", "tool").mapIndexed { i, k -> Entry(Item("$i", k)) }
         assertEquals(listOf(1, 2, 1, 1), parts(entries).map { it.entries.size })
+    }
+}
+
+class AttachmentTest {
+    @Test fun `what a message had attached is found again`() {
+        val prompt = Queued("t", listOf("/s/files/abcdefgh-a.png"), "Приложен файл b: c.txt: /s/files/abcdefgh-b: c.txt\n\nterminal")
+        assertEquals(listOf("/s/files/abcdefgh-a.png" to true, "/s/files/abcdefgh-b: c.txt" to false), attachments(prompt))
+        assertEquals("a.png", fileName("/s/files/abcdefgh-a.png"))
+    }
+
+    @Test fun `a subagent keeps what it did and a task finds its call`() {
+        val items = listOf(Item("a", "tool", tool = "agent", title = "look"), Item("b", "tool", parent = "a"), Item("c", "assistant"))
+        val entries = items.map(::Entry)
+        assertEquals(listOf("b"), under(entries)["a"]?.map { it.id })
+        assertEquals(listOf("a", "c"), parts(entries).map { it.entries.single().id })
+        assertEquals("a", calls(listOf(BackTask("1", "look", true)), items)["1"]?.id)
     }
 }
 
@@ -125,6 +142,15 @@ class MarkdownTest {
         assertEquals("let a = 1;\n\n# не заголовок", (blocks[5] as Block.Code).text)
         assertEquals(1, (blocks[4] as Block.Entry).depth)
         assertEquals(2, (blocks[6] as Block.Table).rows.size)
+    }
+
+    @Test fun `a growing text reads as a whole one and keeps what is finished`() {
+        val text = "# A\n\nодин\nдва\n\n- a\n\n  ещё\n- b\n\n```kt\nx\n\ny\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n> q\r\n\r\nконец"
+        val growing = Growing()
+        for (end in 0..text.length) assertEquals(markdown(text.take(end)), growing.read(text.take(end)))
+        val first = growing.read(text)
+        assertSame(first[0], growing.read("$text и ещё")[0])
+        assertEquals(markdown("other"), growing.read("other"))
     }
 
     @Test fun `an unfinished fence is code`() {

@@ -12,6 +12,8 @@ import android.util.Base64
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,6 +24,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -67,17 +74,29 @@ private fun FilesOf(state: State, row: Row, dir: String?, modifier: Modifier) {
     var failed by remember(row.id) { mutableStateOf<String?>(null) }
     var chosen by remember(row.id) { mutableStateOf<String?>(null) }
     var version by remember(row.id) { mutableIntStateOf(0) }
+    var tree by remember(row.id) { mutableStateOf<String?>(null) }
+    var viewed by remember(row.id) { mutableStateOf(emptySet<String>()) }
     val turns = state.link.copy.entries.filter { it.kind == "user" && head?.meta?.snapshots?.containsKey(it.id) == true }.asReversed()
 
     LaunchedEffect(state.file) { if (state.file != null) mode = "all" }
 
     LaunchedEffect(row.id, span, spaces, version, mode) {
-        snapshotFlow { state.link.copy.head?.meta?.let { it.updated to it.inTurn } }.conflate().collect {
+        snapshotFlow { state.link.copy.head?.meta?.let { listOf(it.updated, it.inTurn, it.seen, it.extra) } }.conflate().collect {
             attempt { state.api.session<List<Commit>>(row, "commits", dir = dir) }.onSuccess { commits = it }
             val wanted: Any = span?.second ?: "all"
             attempt { state.api.session<Changes>(row, "changes", mapOf("span" to wanted, "spaces" to spaces), dir) }
                 .onSuccess {
-                    changes = diff(it.text)
+                    val files = diff(it.text)
+                    val meta = state.link.copy.head?.meta
+                    val seen = if (dir == null) meta?.seen else meta?.extra?.find { extra -> extra.dir == dir }?.seen
+                    // A file that is in all changes and not in the unseen ones has been looked at.
+                    viewed = if (span != null || seen == null) emptySet() else {
+                        attempt { state.api.session<Changes>(row, "changes", mapOf("span" to "unseen", "spaces" to spaces), dir) }
+                            .map { unseen -> files.map { file -> file.path }.toSet() - diff(unseen.text).map { file -> file.path }.toSet() }
+                            .getOrDefault(viewed)
+                    }
+                    tree = it.tree
+                    changes = files
                     generated = it.generated
                     failed = null
                 }
@@ -123,6 +142,7 @@ private fun FilesOf(state: State, row: Row, dir: String?, modifier: Modifier) {
                     Tap(Glyph.More, stringResource(R.string.view_options)) { menu = true }
                     DropdownMenu(menu, { menu = false }) {
                         Choice(stringResource(R.string.hide_spaces), on = !spaces) { spaces = !spaces; menu = false }
+                        Choice(stringResource(R.string.mark_all_viewed)) { state.link.to(row.id, Do.accept); menu = false }
                         Choice(stringResource(R.string.refresh)) { version++; menu = false }
                     }
                 }
@@ -142,9 +162,15 @@ private fun FilesOf(state: State, row: Row, dir: String?, modifier: Modifier) {
         val files = changes
         if (files == null) {
             if (failed == null) Centered(stringResource(R.string.loading))
-        } else Changed(files, generated, chosen, { chosen = it }, { file, range, text ->
-            state.tell(row.id, quote(file.path, file.lines.subList(range.first, range.last + 1), text))
-        })
+        } else {
+            val from = tree?.takeIf { span == null || span?.second == json("unseen") }
+            val folder = dir ?: head?.meta?.cwd
+            Changed(files, generated, chosen, { chosen = it }, { file, range, text ->
+                state.tell(row.id, quote(file.path, file.lines.subList(range.first, range.last + 1), text))
+            }, viewed = viewed, view = if (from == null || folder == null) null else { file ->
+                state.link.to(row.id, Do.acceptFiles(folder, from, listOfNotNull(file.from, file.path)))
+            })
+        }
     }
 }
 
@@ -158,27 +184,41 @@ fun Changed(
     notes: List<Note> = emptyList(),
     drop: (Note) -> Unit = {},
     confirm: Int = R.string.to_message,
+    viewed: Set<String> = emptySet(),
+    view: ((DiffFile) -> Unit)? = null,
 ) {
     val sorted = files.sortedBy { it.path in generated }
     val file = sorted.find { it.path == chosen } ?: sorted.firstOrNull() ?: return Centered(stringResource(R.string.no_changes))
     var open by remember { mutableStateOf(false) }
+    var unfolded by remember(file.path) { mutableStateOf(false) }
     Box {
         Row(Modifier.fillMaxWidth().clickable { open = true }.heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(file.path.substringAfterLast('/'), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Muted("  " + stringResource(R.string.of_files, sorted.indexOf(file) + 1, sorted.size), Modifier.weight(1f))
+            val count = sorted.count { it.path in viewed }
+            val done = if (count > 0) ", " + stringResource(R.string.viewed_count, count) else ""
+            Muted("  " + stringResource(R.string.of_files, sorted.indexOf(file) + 1, sorted.size) + done, Modifier.weight(1f), lines = 1)
             Text("+${file.added}", color = colors.addi, style = MaterialTheme.typography.bodySmall)
             Text("  −${file.removed}  ", color = colors.deli, style = MaterialTheme.typography.bodySmall)
             Mark(Glyph.Chevron, 16.dp, colors.mu)
+            if (view != null && file.path !in viewed) Tap(Glyph.Check, stringResource(R.string.mark_viewed)) { view(file) }
         }
         DropdownMenu(open, { open = false }) {
-            for (f in sorted) Choice(f.path.substringAfterLast('/'), f.path + if (f.path in generated) ", " + stringResource(R.string.generated) else "", f == file) {
+            for (f in sorted) Choice(
+                f.path.substringAfterLast('/'),
+                f.path + (if (f.path in generated) ", " + stringResource(R.string.generated) else "") + if (f.path in viewed) ", " + stringResource(R.string.viewed) else "",
+                f == file, if (f.path in viewed) colors.mu else colors.ink,
+            ) {
                 choose(f.path)
                 open = false
             }
         }
     }
     Rule()
-    key(file.path) { DiffView(file, confirm, notes.filter { it.path == file.path }, drop) { range, text -> add(file, range, text) } }
+    if (file.path in viewed && !unfolded) Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Muted(stringResource(R.string.viewed), Modifier.padding(top = 24.dp))
+        TextButton({ unfolded = true }) { Text(stringResource(R.string.show_file)) }
+    }
+    else key(file.path) { DiffView(file, confirm, notes.filter { it.path == file.path }, drop) { range, text -> add(file, range, text) } }
 }
 
 @Composable
@@ -191,6 +231,21 @@ fun DiffView(file: DiffFile, confirm: Int, notes: List<Note>, drop: (Note) -> Un
     val longest = remember(file) { file.lines.maxOfOrNull { wide(it.text) } ?: 0 }
     val width = column(measurer, longest) + 72.dp
     val side = rememberScrollState()
+    val list = rememberLazyListState()
+    val haptic = LocalHapticFeedback.current
+
+    fun lineAt(y: Float): Int? {
+        val at = y + list.layoutInfo.viewportStartOffset
+        val index = list.layoutInfo.visibleItemsInfo.find { at >= it.offset && at < it.offset + it.size }?.key as? Int
+        return index?.takeIf { it >= 0 && file.lines[it].kind != '@' }
+    }
+
+    fun nudge(by: Int) {
+        val old = picked ?: return
+        val next = old.first + by..old.last + by
+        if (next.first < 0 || next.last > file.lines.lastIndex || file.lines[if (by < 0) next.first else next.last].kind == '@') return
+        picked = next
+    }
 
     Column(Modifier.fillMaxSize()) {
         file.from?.let { Muted(stringResource(R.string.renamed_from, it), Modifier.padding(16.dp, 6.dp)) }
@@ -199,7 +254,26 @@ fun DiffView(file: DiffFile, confirm: Int, notes: List<Note>, drop: (Note) -> Un
         BoxWithConstraints(Modifier.weight(1f)) {
             val full = maxOf(width, maxWidth)
             Box(Modifier.horizontalScroll(side)) {
-                LazyColumn(Modifier.width(full).fillMaxHeight(), contentPadding = PaddingValues(vertical = 6.dp)) {
+                val drag = Modifier.pointerInput(file) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(false, PointerEventPass.Initial)
+                        val moved = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                            do {
+                                val change = awaitPointerEvent(PointerEventPass.Initial).changes.first()
+                            } while (change.pressed && !change.isConsumed && (change.position - down.position).getDistance() <= viewConfiguration.touchSlop)
+                        }
+                        val start = lineAt(down.position.y)
+                        if (moved != null || start == null) return@awaitEachGesture
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        picked = start..start
+                        do {
+                            val change = awaitPointerEvent(PointerEventPass.Initial).changes.first()
+                            lineAt(change.position.y)?.let { picked = minOf(start, it)..maxOf(start, it) }
+                            change.consume()
+                        } while (change.pressed)
+                    }
+                }
+                LazyColumn(Modifier.width(full).fillMaxHeight().then(drag), list, contentPadding = PaddingValues(vertical = 6.dp)) {
                     items(shown, { if (it is Shown.At) it.index else -(it as Shown.Gap).from - 1 }) { row ->
                         if (row is Shown.Gap) Text(
                             pluralStringResource(R.plurals.show_lines, row.to - row.from, row.to - row.from),
@@ -231,7 +305,9 @@ fun DiffView(file: DiffFile, confirm: Int, notes: List<Note>, drop: (Note) -> Un
         picked?.let {
             Rule()
             Row(Modifier.fillMaxWidth().padding(12.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Muted(pluralStringResource(R.plurals.picked_lines, it.count(), it.count()), Modifier.weight(1f))
+                Muted(pluralStringResource(R.plurals.picked_lines, it.count(), it.count()), Modifier.weight(1f), lines = 1)
+                Tap(Glyph.Up, stringResource(R.string.line_up)) { nudge(-1) }
+                Tap(Glyph.Up, stringResource(R.string.line_down), Modifier.rotate(180f)) { nudge(1) }
                 TextButton({ picked = null }) { Text(stringResource(R.string.cancel)) }
                 TextButton({ writing = true }) { Text(stringResource(R.string.remark)) }
             }

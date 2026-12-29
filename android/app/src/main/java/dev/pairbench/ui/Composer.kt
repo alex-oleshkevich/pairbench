@@ -108,9 +108,18 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
     LaunchedEffect(state.insert, row.id) {
         val wanted = state.insert?.takeIf { it.session == row.id } ?: return@LaunchedEffect
         val old = field.text
-        set(if (old.isBlank()) wanted.text else "${old.trimEnd()}\n\n${wanted.text}")
+        if (wanted.text.isNotEmpty()) set(if (old.isBlank()) wanted.text else "${old.trimEnd()}\n\n${wanted.text}")
         for (path in wanted.images) files.add(Upload(path.substringAfterLast('/'), true, 0, path))
         state.insert = null
+    }
+
+    LaunchedEffect(row.id, link.returned[row.id]) {
+        val back = "back.${row.id}"
+        for (line in state.store.get(back)?.lines().orEmpty()) {
+            val path = line.drop(1)
+            if (files.none { it.path == path }) files.add(Upload(fileName(path), line.startsWith("i"), 0, path))
+        }
+        state.store.put(back, null)
     }
 
     val word = typed(field.text.take(field.selection.start))

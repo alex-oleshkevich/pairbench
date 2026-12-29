@@ -24,6 +24,8 @@ val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
     val goal: String? = null,
     val level: String = "info",
     val updated: Long? = null,
+    val parent: String? = null,
+    val started: Long = 0,
 )
 
 @Serializable data class Question(
@@ -83,7 +85,7 @@ val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
     val unpriced: Boolean = false,
 )
 @Serializable data class Limit(val minutes: Long = 0, val used: Double = 0.0, val resets: Long = 0, val full: Boolean = false)
-@Serializable data class Extra(val dir: String)
+@Serializable data class Extra(val dir: String, val seen: String? = null)
 @Serializable data class LastTurn(val seconds: Long = 0)
 @Serializable data class Model(
     val id: String,
@@ -92,7 +94,7 @@ val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
     val efforts: List<String> = emptyList(),
     val fast: String? = null,
 )
-@Serializable data class BackTask(val id: String, val title: String)
+@Serializable data class BackTask(val id: String, val title: String = "", val agent: Boolean = false)
 @Serializable data class PlanEntry(val text: String, val status: String = "pending")
 
 @Serializable data class Meta(
@@ -115,6 +117,7 @@ val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
     val held: Boolean = false,
     @SerialName("last_turn") val lastTurn: LastTurn? = null,
     @SerialName("last_end") val lastEnd: JsonElement? = null,
+    val seen: String? = null,
 ) {
     val failed: String? get() = ((lastEnd as? JsonObject)?.get("failed") as? JsonPrimitive)?.contentOrNull
 }
@@ -163,7 +166,7 @@ val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
 )
 
 @Serializable data class Commit(val hash: String, val time: Long = 0, val subject: String = "")
-@Serializable data class Changes(val text: String = "", val generated: List<String> = emptyList())
+@Serializable data class Changes(val text: String = "", val generated: List<String> = emptyList(), val tree: String? = null)
 @Serializable data class Check(val name: String, val outcome: String, val url: String = "")
 @Serializable data class ReviewThread(val id: String, val resolvable: Boolean = false)
 @Serializable data class Remark(val author: String = "", val text: String = "", val place: JsonArray? = null, val resolved: Boolean = false, val thread: ReviewThread? = null) {
@@ -317,10 +320,14 @@ object Do {
     val stopAll: JsonElement = JsonPrimitive("stop_all")
     val sideChat: JsonElement = JsonPrimitive("side_chat")
 
+    fun stopTask(id: String) = obj("stop_task" to id)
     fun addFolder(dir: String) = obj("add_folder" to dir)
     fun dropFolder(dir: String) = obj("drop_folder" to dir)
     fun limit(dollars: Double?) = obj("limit" to dollars)
     fun review() = obj("review" to null)
+    val accept: JsonElement = JsonPrimitive("accept")
+    fun acceptFiles(dir: String, tree: String, paths: List<String>) =
+        obj("accept_some" to listOf(dir, obj("files" to listOf(tree, paths))))
 
     fun submit(prompt: JsonObject, now: Boolean, place: Int? = null) = obj(
         "submit" to obj("prompt" to prompt, "when" to (place?.let { obj("place" to it) } ?: if (now) "now" else "next"), "terminal" to null),

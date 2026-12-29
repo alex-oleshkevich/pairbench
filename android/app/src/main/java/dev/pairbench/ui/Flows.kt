@@ -178,8 +178,8 @@ fun Flows(state: State, spot: Spot, phone: Boolean) {
                 if (run.state == "waiting") Card(border = colors.wa, fill = colors.was) {
                     Column(Modifier.padding(12.dp), Arrangement.spacedBy(10.dp)) {
                         Text(plain(run.flow.steps.getOrNull(run.done.size)?.ask.orEmpty()), style = MaterialTheme.typography.titleSmall)
-                        Primary(stringResource(R.string.go_on), Modifier.fillMaxWidth(), !busy) { onRun("answer_flow", mapOf("run" to run.id, "yes" to true)) }
-                        Secondary(stringResource(R.string.stop_run), Modifier.fillMaxWidth(), !busy) { onRun("answer_flow", mapOf("run" to run.id, "yes" to false)) }
+                        Primary(stringResource(R.string.go_on), Modifier.fillMaxWidth(), !busy) { onRun("answer_flow", mapOf("run" to run.id, "step" to run.done.size, "yes" to true)) }
+                        Secondary(stringResource(R.string.stop_run), Modifier.fillMaxWidth(), !busy) { onRun("answer_flow", mapOf("run" to run.id, "step" to run.done.size, "yes" to false)) }
                     }
                 }
                 if (run.state == "interrupted" || run.state == "failed") Card(border = colors.wa, fill = colors.was) {

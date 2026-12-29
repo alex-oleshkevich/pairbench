@@ -81,15 +81,15 @@ class Link(private val scope: CoroutineScope, private val client: WebSocket.Fact
     private var beat: Job? = null
 
     init {
-        commands.forEach { prompt(it.what)?.let { (text) -> mine += text } }
+        commands.forEach { prompt(it.what)?.let { said -> mine += said.text } }
     }
 
     fun reread(session: String) {
         returned[session] = (returned[session] ?: 0) + 1
     }
 
-    /** The text of the message in a command, and its goal. */
-    private fun prompt(what: JsonElement): Pair<String, String?>? {
+    /** The message in a command. */
+    private fun prompt(what: JsonElement): Queued? {
         val ask = (what as? JsonObject)?.get("ask") as? JsonObject ?: return null
         val create = ask["create"] as? JsonArray
         val to = (ask["to"] as? JsonArray)?.getOrNull(1) as? JsonObject
@@ -97,19 +97,19 @@ class Link(private val scope: CoroutineScope, private val client: WebSocket.Fact
         return said?.let(::words)
     }
 
-    private fun words(prompt: JsonElement): Pair<String, String?>? {
-        val about = prompt as? JsonObject ?: return null
-        val text = about["text"]?.jsonPrimitive?.content ?: return null
-        return text to about["goal"]?.jsonPrimitive?.contentOrNull
-    }
+    private fun words(prompt: JsonElement): Queued? =
+        (prompt as? JsonObject)?.takeIf { "text" in it }?.let { JSON.decodeFromJsonElement(Queued.serializer(), it) }
 
     /** Puts a message that was not sent back where it was written. */
-    private fun giveBack(session: String?, prompt: Pair<String, String?>) {
-        val text = prompt.second?.let { "/goal $it" } ?: prompt.first
+    private fun giveBack(session: String?, prompt: Queued) {
+        val text = prompt.goal?.let { "/goal $it" } ?: prompt.text
         val name = if (session == null) "new" else "draft.$session"
         val old = store.get(name).orEmpty()
         if (text !in old) store.put(name, if (old.isEmpty()) text else "$old\n\n$text")
-        if (session != null) reread(session)
+        if (session == null) return
+        val files = attachments(prompt).map { (path, image) -> "${if (image) "i" else "f"}$path" }
+        if (files.isNotEmpty()) store.put("back.$session", (store.get("back.$session")?.lines().orEmpty() + files).distinct().joinToString("\n"))
+        reread(session)
     }
 
     fun start() {
@@ -237,7 +237,7 @@ class Link(private val scope: CoroutineScope, private val client: WebSocket.Fact
     private fun command(worker: String, what: JsonElement, session: String? = null, message: String? = null): String {
         val command = Command(UUID.randomUUID().toString(), worker, what, session, message)
         keep(commands + command)
-        prompt(what)?.let { (text) -> mine += text }
+        prompt(what)?.let { mine += it.text }
         if (status == Status.Open) send(Out.command(command))
         return command.id
     }
@@ -369,7 +369,7 @@ class Link(private val scope: CoroutineScope, private val client: WebSocket.Fact
                 val back = (news?.get("unsent") ?: news?.get("refused")) as? JsonArray
                 val prompt = back?.getOrNull(1)?.let(::words)
                 // Every client hears of it, only the one that sent it takes it back.
-                if (prompt != null && mine.remove(prompt.first)) giveBack(back[0].jsonPrimitive.content, prompt)
+                if (prompt != null && mine.remove(prompt.text)) giveBack(back[0].jsonPrimitive.content, prompt)
             }
             "refused" -> {
                 status = Status.Refused
@@ -399,7 +399,7 @@ class Link(private val scope: CoroutineScope, private val client: WebSocket.Fact
         // Who waits for a new session still has what it was to be told.
         if (prompt != null && error != null && (sent.message != null || waiting == null)) giveBack(sent.session, prompt)
         // A new session that was asked for before the process died.
-        else if (prompt != null && sent.message == null && store.get("new") == prompt.first) store.put("new", null)
+        else if (prompt != null && sent.message == null && store.get("new") == prompt.text) store.put("new", null)
         if (error != null) {
             if (waiting != null) waiting.completeExceptionally(RuntimeException(error)) else problem = error
         } else {

@@ -24,7 +24,7 @@ private val ITEM = Regex("""^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$""")
 private val RULE = Regex("""^\s*([-*_])\s*(\1\s*){2,}$""")
 private val DIVIDER = Regex("""^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$""")
 
-fun markdown(text: String): List<Block> {
+fun markdown(text: String, settled: (line: Int, count: Int) -> Unit = { _, _ -> }): List<Block> {
     val lines = text.replace("\r", "").split('\n')
     val blocks = mutableListOf<Block>()
     var at = 0
@@ -51,7 +51,12 @@ fun markdown(text: String): List<Block> {
                 }
                 blocks += Block.Code(trimmed.drop(fence.length).trim(), body.joinToString("\n"))
             }
-            trimmed.isEmpty() -> flush()
+            trimmed.isEmpty() -> {
+                flush()
+                val next = lines.getOrNull(at + 1).orEmpty()
+                // An indented line may still belong to the list item above.
+                if (next.isNotBlank() && !next.startsWith("  ")) settled(at + 1, blocks.size)
+            }
             heading != null -> {
                 flush()
                 blocks += Block.Heading(heading.groupValues[1].length, inline(heading.groupValues[2]))
@@ -90,6 +95,31 @@ fun markdown(text: String): List<Block> {
     }
     flush()
     return blocks
+}
+
+/** Markdown of a text that grows: what stands before the last settled blank line is parsed once. */
+class Growing {
+    private var done = ""
+    private var blocks = emptyList<Block>()
+
+    fun read(text: String): List<Block> {
+        if (!text.startsWith(done)) {
+            done = ""
+            blocks = emptyList()
+        }
+        var line = 0
+        var count = 0
+        val rest = text.substring(done.length)
+        val parsed = markdown(rest) { at, size -> line = at; count = size }
+        val all = blocks + parsed
+        if (line > 0) {
+            var end = 0
+            repeat(line) { end = rest.indexOf('\n', end) + 1 }
+            done += rest.substring(0, end)
+            blocks = blocks + parsed.subList(0, count)
+        }
+        return all
+    }
 }
 
 private fun cells(line: String) = line.trim().removePrefix("|").removeSuffix("|").split(Regex("""(?<!\\)\|""")).map { inline(it.trim().replace("\\|", "|")) }

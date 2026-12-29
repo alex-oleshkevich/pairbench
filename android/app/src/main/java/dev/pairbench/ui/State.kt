@@ -118,8 +118,8 @@ class State(val link: Link, val api: Api, val store: Store, val client: OkHttpCl
         folder = null
     }
 
-    fun tell(session: String, text: String) {
-        insert = Insert(session, text)
+    fun tell(session: String, text: String, images: List<String> = emptyList()) {
+        insert = Insert(session, text, images)
         work = false
     }
 
