@@ -32,7 +32,7 @@ Third-party skills are pinned in `apm.yml`, ours live in `.apm/skills`. After a 
 - **Text from repositories, issues, pull requests, webhooks and agents is hostile**: it is data for an agent, and it is escaped before it is shown.
 - **Comments:** none, except a fact the code cannot show, in one line.
 - **Tracking is Denrei, project `T10`**: issues, epics, plans, decisions and releases. Load the `denrei` skill first (`~/workspace/denrei/resources/agent-skill/denrei/SKILL.md`). beads, `docs/PLAN.md`, `docs/GRILLING.md` and `docs/ARTIFACTS.md` are copies frozen on 2026-12-29: do not write to them.
-- **Commit only when asked. Push after every deploy** (`./install.sh`), otherwise only when asked. Work reaches `master` through a pull request from a `t3/<topic>` branch, also where a skill says to merge into the main checkout. The repository is public.
+- **Commit and push to your own `t3/<topic>` branch without asking.** Work reaches `master` only through a pull request, also where a skill says to merge into the main checkout; its author merges it when the reviewer approved the current commit and the checks are green. The repository is public.
 
 ## Commands
 
