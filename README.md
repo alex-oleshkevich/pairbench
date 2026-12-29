@@ -1,19 +1,127 @@
 # Pairbench
 
-Кодинг-агенты на своих машинах: хост, воркеры и клиенты. Рабочее имя. Сейчас этап 0, проверка рискованного: [план](docs/PLAN.md).
+Pairbench запускает кодинг-агентов (Claude Code и Codex) на ваших машинах, а управлять ими можно из браузера, с рабочего стола и с Android. Хост хранит сессии и отдаёт веб, воркер стоит там, где лежит код, и запускает агентов; обычно оба на одной машине. Название рабочее, идёт этап 0: [план](docs/PLAN.md).
+
+## Что поставить заранее
+
+- Rust 1.100, Node 24, компилятор C, `git`.
+- `claude` и (или) `codex` с выполненным входом, на каждой машине с воркером.
+- `gh` с выполненным входом, если нужны pull request на GitHub.
+- `just`, если удобнее рецепты из `justfile`.
+
+## Установка
+
+Из клона репозитория, на Linux с systemd:
 
 ```sh
-just web     # собрать веб
-just up      # хост и воркер на этой машине, печатает ссылку с ключом
-just desktop # клиент на GPUI
+./install.sh
+```
+
+Собирает программу и веб, кладёт их в `~/.local`, заводит пользовательский сервис `pairbench` и печатает ссылку с ключом. Чтобы сервис жил после выхода из системы: `loginctl enable-linger`.
+
+Хост и воркер под одним пользователем означают, что агент может прочитать базу хоста вместе с секретами. Чтобы этого не было:
+
+```sh
+./install.sh --separate-host
+```
+
+Хост работает под системным пользователем `pairbench` (данные в `/var/lib/pairbench`), воркер под вашим. Нужен `sudo`. В конце печатаются QR, PIN и ссылка для входа; постоянный ключ в журнал не пишется. Если агенту доступен `sudo` без пароля, разделение не защищает. Сессии от прежней установки без разделения в новый хост сами не переедут: у него своя база.
+
+Опции программы передаются после `--`: `./install.sh -- --sessions 3 --backup /mnt/backup`. Повторный запуск заменяет настройки сервиса, поэтому перечисляйте все нужные опции. `--dry-run` показывает команды без выполнения, `--program` и `--web` берут готовые сборки, `--remove` убирает сервисы, программу и веб, но не данные.
+
+## Открыть с телефона
+
+Микрофону, уведомлениям и буферу обмена в браузере нужен HTTPS. Два способа:
+
+- Tailscale: `tailscale serve --bg 4100`, затем `./install.sh -- --name-as машина.ваша-сеть.ts.net`.
+- Свой домен с Caddy (`reverse_proxy 127.0.0.1:4100`), затем `./install.sh -- --name-as bench.example.com`.
+
+Имя пишите без `:443`: браузер не передаёт этот порт, и хост откажет в соединении. Без HTTPS можно указать имя вместе с `http://`, например `--listen 100.64.0.1:4100 --name-as http://машина:4100`.
+
+Подключить устройство: `pairbench pair` на хосте (или «Настройки → Устройства» на уже подключённом) покажет QR, PIN из 6 цифр и ссылку. Код живёт 5 минут. Если `~/.local/bin` не в `PATH`, пишите полный путь. При отдельном пользователе:
+
+```sh
+sudo -u pairbench -H /usr/local/bin/pairbench pair --data /var/lib/pairbench
+```
+
+Если меняли `--listen`, передайте его и в `pair`, и в `pair-worker`.
+
+## Второй воркер
+
+Хост должен быть доступен с другой машины (`--name-as`). На хосте `pairbench pair-worker` покажет адрес и код. На другой машине, из клона репозитория:
+
+```sh
+./install.sh --worker wss://bench.example.com <код> [имя]
+```
+
+Входящие порты воркеру не нужны. `-- --sessions 2` ограничивает число одновременно работающих сессий, остальные ждут очереди; без опции ограничения нет.
+
+## Резервная копия
+
+`--backup /полный/путь` задаётся хосту. Копия базы `pairbench-<номер дня>.db` переписывается каждый час, хранятся семь дней. В ней есть секреты, закройте папку от чужих. При отдельном пользователе папка должна быть доступна на запись пользователю `pairbench`.
+
+Восстановление:
+
+```sh
+systemctl --user stop pairbench
+cp /путь/pairbench-N.db ~/.local/share/pairbench/host/host.db
+rm -f ~/.local/share/pairbench/host/host.db-wal ~/.local/share/pairbench/host/host.db-shm
+systemctl --user start pairbench
+```
+
+При отдельном пользователе: `sudo systemctl stop pairbench`, `sudo install -o pairbench -g pairbench -m 600 копия /var/lib/pairbench/host/host.db`, удалить там же `-wal` и `-shm`, `sudo systemctl start pairbench`.
+
+Воркеры сами заново передают хосту свои сессии. Устройства и воркеры, подключённые после снятия копии, придётся подключить снова.
+
+## Где данные
+
+`~/.local/share/pairbench`: `host` (база и ключ), `worker` (сессии и ключ воркера), `config`. При отдельном пользователе хост хранит своё в `/var/lib/pairbench`. Данные `debil` Pairbench не трогает.
+
+## Клиент для рабочего стола
+
+Пакеты для сборки и запуска (драйвер Vulkan берите под свою видеокарту):
+
+- Debian: `build-essential pkg-config libwayland-dev libx11-dev libx11-xcb-dev libxcb1-dev libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev libfontconfig-dev libfreetype-dev libvulkan1 mesa-vulkan-drivers`
+- Arch: `base-devel wayland libx11 libxcb libxkbcommon libxkbcommon-x11 fontconfig freetype2 vulkan-icd-loader` и `vulkan-radeon`, `vulkan-intel` или `nvidia-utils`
+
+```sh
+just desktop
+just desktop --host https://bench.example.com --code <PIN>
+```
+
+На машине с хостом без отдельного пользователя ключ берётся сам. Иначе первый раз нужны `--host` и `--code`.
+
+## Эмулятор Android
+
+Воркеру нужны Android SDK с `emulator` и `adb` (в `~/Android/Sdk` или в `PATH`) и `/dev/kvm`.
+
+## Приложение для Android
+
+Нужны JDK 17 или новее и Android SDK (`ANDROID_HOME` или `android/local.properties`).
+
+```sh
+cd android && ./gradlew assembleRelease
+```
+
+APK: `android/app/build/outputs/apk/release/app-release.apk`. Он подписан отладочным ключом этой машины (`~/.android/debug.keystore`): сборку с другой машины поверх не поставить. В приложении вводят адрес хоста и PIN или вставляют ссылку.
+
+## Разработка
+
+```sh
+just web    # собрать веб
+just up     # хост и воркер из исходников
+just check
 just test
 ```
 
-Нужны Rust 1.100, Node 24, `just`, а для агентов `claude` или `codex` с выполненным входом.
+`just pair` и `just pair-worker` показывают коды подключения, `just install` то же, что `./install.sh`.
 
 - `crates/core`: копия `debil-core` с коммита `880af7c`. Наши правки видны как `git diff 8a12fcb -- crates/core`.
-- `crates/pairbench`: хост и воркер.
+- `crates/pairbench`: программа `pairbench`, хост и воркер.
 - `crates/desktop`: клиент на GPUI.
 - `web`: веб на Svelte.
-
-Данные лежат в `~/.local/share/pairbench`, `debil` они не касаются.
+- `android`: приложение на Kotlin и Compose.
+- `words`: переводы сообщений программы, их читает приложение Android.
+- `docs`: план, уроки, макеты.
+- `assets`: значок.
+- `install.sh`, `justfile`: установка и рецепты.

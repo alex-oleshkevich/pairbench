@@ -7,6 +7,15 @@ web:
 up *args:
     cargo run -p pairbench -- up {{args}}
 
+install *args:
+    ./install.sh {{args}}
+
+pair *args:
+    cargo run -p pairbench -- pair {{args}}
+
+pair-worker *args:
+    cargo run -p pairbench -- pair-worker {{args}}
+
 desktop *args:
     cargo run -p pairbench-desktop -- {{args}}
 
