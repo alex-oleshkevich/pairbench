@@ -83,7 +83,7 @@ fun Palette(state: State) {
             add(command(Glyph.Search, R.string.review_by_agent, resources.getString(R.string.review_by_agent_about)) { link.to(row.id, Do.review()) })
             val pinned = row.folder == "pinned"
             add(command(Glyph.Check, if (pinned) R.string.unpin_session else R.string.pin_session) { link.to(row.id, Do.folder(if (pinned) null else "pinned")) })
-            add(command(Glyph.Check, if (row.archived) R.string.undone_session else if (working) R.string.stop_finish else R.string.finish_session) { link.to(row.id, Do.done(!row.archived)) })
+            add(command(Glyph.Check, if (row.archived) R.string.undone_session else if (working || row.commands > 0) R.string.stop_finish else R.string.finish_session) { link.to(row.id, Do.done(!row.archived)) })
             add(command(Glyph.Branch, R.string.duplicate, resources.getString(R.string.duplicate_about)) { state.duplicate(row.id) })
         }
         add(command(Glyph.Pr, R.string.reviews, resources.getString(R.string.project_pulls)) { state.place("reviews"); val kept = state.screen; state.open(null); state.screen = kept })

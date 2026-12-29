@@ -232,6 +232,10 @@ class Link(private val scope: CoroutineScope, private val client: WebSocket.Fact
         return answer(command(worker, Out.to(session, how)))
     }
 
+    fun addProject(worker: String, dir: String) {
+        command(worker, Out.addProject(dir))
+    }
+
     fun importTalk(worker: String, file: String): String {
         val session = UUID.randomUUID().toString()
         command(worker, Out.import(session, file))

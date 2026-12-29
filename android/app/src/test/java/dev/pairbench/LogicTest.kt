@@ -102,6 +102,7 @@ class WireTest {
         same("""{"hello":{"token":"k"}}""", Out.hello("k"))
         same("""{"watch":{"s0":{"epoch":"e","number":3}}}""", Out.watch(mapOf("s0" to Place("e", 3))))
         same("""{"command":{"id":"1","worker":"w","what":{"ask":{"to":["s0","stop"]}}}}""", Out.command(Command("1", "w", Out.to("s0", Do.stop))))
+        same("""{"ask":{"add_space":"/p"}}""", Out.addProject("/p"))
         same("""{"submit":{"prompt":{"text":"a","images":["/i.png"]},"when":"now","terminal":null}}""", Do.submit(Out.prompt("a", listOf("/i.png")), true))
         same("""{"own":{"switch":{"session":"s","to":{"agent":"codex","model":null,"effort":null}}}}""", Out.switch("s", "codex", null))
         same("""{"own":{"switch":{"session":"s","to":{"agent":"codex","model":"m","effort":"high"}}}}""", Out.switch("s", "codex", "m", "high"))
@@ -395,6 +396,10 @@ class SaidTest {
         assertEquals("shorter", reply(tool.copy(output = "The user wants changes to the plan: shorter")))
         assertTrue(refusal(tool.output!!))
         assertTrue(stopped(tool.copy(status = "failed", output = "The user doesn't want to proceed with this tool use.")))
+    }
+
+    @Test fun `a skipped step is not a finished one`() {
+        assertEquals("skipped", stateOf(FlowRun("r", "p", "f", done = listOf(StepDone(skipped = true))), 0))
     }
 
     @Test fun `what Pairbench writes for the person is told apart`() {

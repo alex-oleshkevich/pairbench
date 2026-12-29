@@ -290,7 +290,7 @@ fun SessionMenu(state: State, row: Row, open: Boolean, close: () -> Unit, rename
             }
             val movable = link.workers[row.worker]?.online == true && link.workers.values.any { it.online && it.name != row.worker }
             if (movable) Choice(stringResource(R.string.move_menu)) { run { state.moving = row } }
-            Choice(stringResource(if (row.archived) R.string.undone else if (working) R.string.stop_finish else R.string.finish)) { run { link.to(row.id, Do.done(!row.archived)) } }
+            Choice(stringResource(if (row.archived) R.string.undone else if (working || row.commands > 0) R.string.stop_finish else R.string.finish)) { run { link.to(row.id, Do.done(!row.archived)) } }
             Rule()
             Choice(stringResource(R.string.delete), color = colors.er) { sure = true }
         }

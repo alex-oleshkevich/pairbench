@@ -384,7 +384,7 @@ impl Requests {
             let shown = div()
                 .id(id("detail", own))
                 .w_full()
-                .max_h(px(240.))
+                .max_h(px(if plan { 420. } else { 240. }))
                 .overflow_y_scroll();
             this.child(match plan {
                 true => shown.group("code").child(markdown(id("plan", own), &text)),
