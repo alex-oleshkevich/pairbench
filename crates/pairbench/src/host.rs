@@ -972,10 +972,14 @@ async fn hear_worker(hub: &Shared, name: &str, mut input: In, out: &UnboundedSen
                 number,
                 session,
                 name: secret,
+                again,
             } => {
                 let value = hub.project(name, &session).and_then(|project| {
                     let mut state = hub.state();
-                    let value = state.vault.value(&secret, &session, &project);
+                    let value = state.vault.value(&secret, &project);
+                    if value.is_ok() && !again {
+                        state.vault.used(&secret, &session, "agent");
+                    }
                     value.map_err(|error| format!("{error:#}"))
                 });
                 let _ = out.send(ToWorker::Revealed { number, value });

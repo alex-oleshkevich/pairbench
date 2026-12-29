@@ -13,14 +13,14 @@ use axum::routing::{any, post};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use debil_core::bridge::HOST;
 use debil_core::customize::{McpConfig, McpServer, Scope};
-use debil_core::event::{self, Event, Mode, Prompt, Request, RequestKind};
+use debil_core::event::{self, Channel, Event, Mode, Prompt, Request, RequestKind};
 use debil_core::provider::supported_modes;
 use debil_core::server::{Ask, Do, NewSession, Own, Place};
 use debil_core::session::When;
 use debil_core::store::SessionMeta;
 use futures_util::{StreamExt as _, stream};
 use serde_json::{Value, json};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -43,21 +43,39 @@ struct Shared {
     asked: HashMap<String, oneshot::Sender<event::Answer>>,
     granted: HashSet<(String, String)>,
     hidden: BTreeSet<String>,
+    /// The ends of texts that may be the start of a secret, by session and item.
+    held: HashMap<String, BTreeMap<String, (Channel, String)>>,
+    /// Which secrets agents of which sessions were given, by name. It is kept for the next start.
+    given: BTreeSet<(String, String)>,
+    recalled: BTreeSet<(String, String)>,
+}
+
+fn cover_text(text: &mut String, hidden: &BTreeSet<String>) -> bool {
+    let mut found = false;
+    for secret in hidden {
+        if text.contains(secret.as_str()) {
+            *text = text.replace(secret.as_str(), "••••");
+            found = true;
+        }
+    }
+    found
+}
+
+/// How much of the end of a text could go on as a secret.
+fn unfinished(text: &str, hidden: &BTreeSet<String>) -> usize {
+    let starts = hidden.iter().flat_map(|secret| {
+        secret
+            .char_indices()
+            .skip(1)
+            .map(move |(end, _)| &secret[..end])
+    });
+    let found = starts.filter(|start| text.ends_with(*start));
+    found.map(str::len).max().unwrap_or(0)
 }
 
 fn cover(value: &mut Value, hidden: &BTreeSet<String>) -> bool {
     match value {
-        Value::String(text) => {
-            let before = text.len();
-            let mut found = false;
-            for secret in hidden.iter().filter(|secret| before >= secret.len()) {
-                if text.contains(secret.as_str()) {
-                    *text = text.replace(secret.as_str(), "••••");
-                    found = true;
-                }
-            }
-            found
-        }
+        Value::String(text) => cover_text(text, hidden),
         Value::Array(all) => all
             .iter_mut()
             .fold(false, |any, one| any | cover(one, hidden)),
@@ -70,11 +88,27 @@ fn cover(value: &mut Value, hidden: &BTreeSet<String>) -> bool {
 
 #[derive(Default)]
 pub struct Tools {
+    /// Names only, a value is never written.
+    kept: PathBuf,
     shared: Mutex<Shared>,
     next: AtomicU64,
 }
 
 impl Tools {
+    pub fn open(kept: PathBuf) -> Self {
+        let given = std::fs::read(&kept).ok();
+        let given = given.and_then(|text| serde_json::from_slice(&text).ok());
+        let shared = Shared {
+            given: given.unwrap_or_default(),
+            ..Shared::default()
+        };
+        Self {
+            kept,
+            shared: Mutex::new(shared),
+            next: AtomicU64::new(0),
+        }
+    }
+
     fn shared(&self) -> MutexGuard<'_, Shared> {
         self.shared
             .lock()
@@ -89,19 +123,69 @@ impl Tools {
         self.shared().catalog = catalog;
     }
 
-    /// Covers the secrets that agents were given. A value that comes in pieces is only covered
-    /// once the whole text is there.
-    pub fn hide(&self, event: Event) -> Event {
-        let shared = self.shared();
-        if shared.hidden.is_empty() {
-            return event;
+    /// Covers the secrets that agents were given. A text comes in pieces, so an end that may be the
+    /// start of a secret waits for the next piece.
+    pub fn hide(&self, session: &str, events: Vec<Event>) -> Vec<Event> {
+        let mut shared = self.shared();
+        let Shared { hidden, held, .. } = &mut *shared;
+        if hidden.is_empty() {
+            return events;
         }
-        let Ok(mut value) = serde_json::to_value(&event) else {
-            return event;
-        };
-        match cover(&mut value, &shared.hidden) {
-            true => serde_json::from_value(value).unwrap_or(event),
-            false => event,
+        let mut ends = held.remove(session).unwrap_or_default();
+        let mut covered = Vec::with_capacity(events.len());
+        for event in events {
+            match event {
+                Event::Delta { id, channel, text } => {
+                    let end = ends.remove(&id).map(|(_, end)| end);
+                    let mut text = end.unwrap_or_default() + &text;
+                    cover_text(&mut text, hidden);
+                    let end = text.split_off(text.len() - unfinished(&text, hidden));
+                    if !end.is_empty() {
+                        ends.insert(id.clone(), (channel, end));
+                    }
+                    covered.push(Event::Delta { id, channel, text });
+                    continue;
+                }
+                Event::Item(ref item) => drop(ends.remove(&item.id)),
+                Event::Cut { .. } => ends.clear(),
+                Event::TurnEnded { .. } => {
+                    let ends = std::mem::take(&mut ends).into_iter();
+                    covered.extend(ends.map(|(id, (channel, text))| Event::Delta {
+                        id,
+                        channel,
+                        text,
+                    }));
+                }
+                _ => {}
+            }
+            let clean = serde_json::to_value(&event).ok().and_then(|mut value| {
+                let found = cover(&mut value, hidden);
+                found.then(|| serde_json::from_value(value).ok()).flatten()
+            });
+            covered.push(clean.unwrap_or(event));
+        }
+        if !ends.is_empty() {
+            held.insert(session.into(), ends);
+        }
+        covered
+    }
+
+    /// A shorter one would cover half of every text.
+    fn conceal(&self, value: &str) {
+        let whole = value.trim();
+        if whole.len() >= 4 {
+            self.shared().hidden.insert(whole.into());
+        }
+    }
+
+    fn keep(&self, grant: (String, String)) {
+        let mut shared = self.shared();
+        if shared.given.insert(grant)
+            && let Err(error) = serde_json::to_vec(&shared.given)
+                .map_err(anyhow::Error::from)
+                .and_then(|text| Ok(std::fs::write(&self.kept, text)?))
+        {
+            log::error!("could not note which secret was given: {error:#}");
         }
     }
 
@@ -604,6 +688,13 @@ async fn secret_for(
             all.collect::<Vec<_>>().join("\n")
         ));
     }
+    let value = reveal(desk, session, name, false).await?;
+    desk.tools.shared().granted.insert(grant.clone());
+    desk.tools.keep(grant);
+    Ok(value)
+}
+
+async fn reveal(desk: &Desk, session: &str, name: &str, again: bool) -> Result<String> {
     let number = desk.tools.number();
     let (tell, value) = oneshot::channel();
     desk.tools.shared().values.insert(number, tell);
@@ -611,22 +702,33 @@ async fn secret_for(
         number,
         session: session.into(),
         name: name.into(),
+        again,
     });
     ensure!(sent, "The host is not connected.");
     match value.await {
         Ok(Ok(value)) => {
-            let mut shared = desk.tools.shared();
-            shared.granted.insert(grant);
-            // A shorter one would cover half of every text.
-            let whole = value.trim();
-            if whole.len() >= 4 {
-                shared.hidden.insert(whole.into());
-            }
+            desk.tools.conceal(&value);
             Ok(value)
         }
         Ok(Err(error)) => bail!("{error}"),
         Err(_) => bail!("The connection to the host was lost."),
     }
+}
+
+/// A conversation still holds what was given before the worker was started again.
+pub fn recall(desk: &Arc<Desk>) {
+    let mut shared = desk.tools.shared();
+    let shared = &mut *shared;
+    for (session, name) in shared.given.difference(&shared.recalled) {
+        let (desk, session, name) = (desk.clone(), session.clone(), name.clone());
+        tokio::spawn(async move {
+            if let Err(error) = reveal(&desk, &session, &name, true).await {
+                log::warn!("{name} cannot be covered now: {error:#}");
+                desk.tools.shared().recalled.remove(&(session, name));
+            }
+        });
+    }
+    shared.recalled = shared.given.clone();
 }
 
 async fn ask(
@@ -853,10 +955,50 @@ mod tests {
             let text = text.into();
             Event::Item(Item::new("a", None, Body::Assistant { text }))
         };
+        let hide = |event: Event| tools.hide("s", vec![event]).remove(0);
         let said = event("DB=p\"ss wörd and p\"ss wörd");
-        assert_eq!(tools.hide(said.clone()), said);
-        tools.shared().hidden.insert("p\"ss wörd".into());
-        assert_eq!(tools.hide(said), event("DB=•••• and ••••"));
-        assert_eq!(tools.hide(event("nothing")), event("nothing"));
+        assert_eq!(hide(said.clone()), said);
+        tools.conceal(" p\"ss wörd\n");
+        assert_eq!(hide(said), event("DB=•••• and ••••"));
+        assert_eq!(hide(event("nothing")), event("nothing"));
+    }
+
+    #[test]
+    fn a_secret_in_pieces_is_covered() {
+        let tools = Tools::default();
+        tools.conceal("pässword-1");
+        let said = |pieces: &[(&str, &str)]| {
+            let pieces = pieces.iter().map(|(id, text)| Event::Delta {
+                id: (*id).into(),
+                channel: Channel::Assistant,
+                text: (*text).into(),
+            });
+            let end = Event::TurnEnded {
+                end: event::TurnEnd::Completed,
+            };
+            let mut text = HashMap::<String, String>::new();
+            for event in pieces.chain([end]) {
+                for event in tools.hide("s", vec![event]) {
+                    if let Event::Delta { id, text: more, .. } = event {
+                        *text.entry(id).or_default() += &more;
+                    }
+                }
+                assert!(text.values().all(|text| !text.contains("pä")), "{text:?}");
+            }
+            text
+        };
+        let all = said(&[("a", "it is p"), ("b", "p"), ("a", "ässwo"), ("a", "rd-1!")]);
+        assert_eq!(all["a"], "it is ••••!");
+        assert_eq!(all["b"], "p");
+        assert_eq!(said(&[("a", "a cap")])["a"], "a cap");
+    }
+
+    #[test]
+    fn what_was_given_is_known_after_a_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("given.json");
+        Tools::open(file.clone()).keep(("s".into(), "DB".into()));
+        let again = Tools::open(file);
+        assert!(again.shared().given.contains(&("s".into(), "DB".into())));
     }
 }

@@ -196,6 +196,9 @@ pub enum FromWorker {
         number: u64,
         session: String,
         name: String,
+        /// The worker was started again and has to know what to cover.
+        #[serde(default)]
+        again: bool,
     },
     Beat,
 }

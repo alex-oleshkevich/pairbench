@@ -57,7 +57,7 @@ async fn note_files(folders: Vec<PathBuf>, owner: String) -> Vec<Event> {
 type Job = Box<dyn FnOnce(watch::Receiver<bool>) -> Pin<Box<dyn Future<Output = ()>>> + Send>;
 
 pub type Given = Arc<dyn Fn(&crate::store::SessionMeta) -> Vec<McpServer> + Send + Sync>;
-pub type Hide = Arc<dyn Fn(Event) -> Event + Send + Sync>;
+pub type Hide = Arc<dyn Fn(&str, Vec<Event>) -> Vec<Event> + Send + Sync>;
 
 pub struct Runtime {
     /// Given to sessions that can use a browser.
