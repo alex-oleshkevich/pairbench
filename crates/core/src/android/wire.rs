@@ -321,7 +321,7 @@ impl Client {
         self.call("sendTouch", event).await.map(drop)
     }
 
-    /// Presses a key by its name on the web, such as `GoBack` or `Enter`.
+    /// Presses a key by its name on the web, such as `Enter`.
     pub async fn key(&self, name: &str) -> Result<()> {
         const PRESS: u64 = 2;
         let event = Message::default()
