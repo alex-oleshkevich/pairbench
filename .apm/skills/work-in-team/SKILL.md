@@ -11,7 +11,7 @@ The session that gives the brief plans, reviews every diff and decides; workers 
 
 A worker has none of your context. `spec-precision` sizes the brief; on top of it, every brief says:
 
-- the issue pasted verbatim from `bd show <id>`, with its acceptance criteria;
+- the Denrei issue pasted verbatim from `issue_get`, with its acceptance criteria;
 - the worktree and branch; the main checkout is read only;
 - the skills to load, from the list in `AGENTS.md`;
 - `cargo` waits in a queue of three: wait, and collect changes into one build;

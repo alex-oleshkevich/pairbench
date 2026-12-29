@@ -111,3 +111,14 @@ jobs:
         run: |
           case $TAG in *-*) pre=--prerelease ;; *) pre= ;; esac
           gh release create "$TAG" pairbench-*.tar.gz --verify-tag --generate-notes $pre
+      # The release must exist in Denrei with this version before the tag.
+      - env:
+          DENREI_API_KEY: ${{ secrets.DENREI_API_KEY }}
+          TAG: ${{ github.ref_name }}
+          RELEASES: https://denrei.dev/api/workspaces/alexo/projects/01a2c3de-53c2-77dc-a948-67a6fd131818/releases
+        run: |
+          [ -n "$DENREI_API_KEY" ] || { echo "No DENREI_API_KEY, the release is not recorded."; exit 0; }
+          auth="Authorization: Bearer $DENREI_API_KEY"
+          id=$(curl --fail-with-body -sS -H "$auth" --get --data-urlencode "version=${TAG#v}" "$RELEASES" |
+            jq -er 'if length == 1 then .[0].release_id else error("Expected one release with this version") end')
+          curl --fail-with-body -sS -H "$auth" -H 'Content-Type: application/json' --data '{}' "$RELEASES/$id/ship"
