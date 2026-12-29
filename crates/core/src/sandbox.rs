@@ -548,6 +548,10 @@ mod tests {
                 format!("bash -c 'touch {out}/new'"),
                 format!("kill {}", std::process::id()),
             ] {
+                // Before Linux 6.12 nothing holds the signal back, and it would end the tests.
+                if bad.starts_with("kill") && version() < 6 {
+                    continue;
+                }
                 let result = run(level, &bad).await;
                 assert_ne!(result.code, Some(0), "{bad}: {}", result.text);
                 assert!(looks_blocked(&result.text), "{bad}: {}", result.text);
