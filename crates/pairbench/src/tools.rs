@@ -1,0 +1,699 @@
+use crate::vault::{Catalog, Fetch, Part, Target, is_for};
+use crate::wire::{Answer, FromWorker, What};
+use crate::worker::Desk;
+use anyhow::{Context as _, Result, bail, ensure};
+use axum::Router;
+use axum::body::{Body, Bytes};
+use axum::extract::{Path as Segments, State};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{any, post};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use debil_core::bridge::HOST;
+use debil_core::customize::{McpConfig, McpServer, Scope};
+use debil_core::event::{self, Mode, Prompt, Request, RequestKind};
+use debil_core::provider::supported_modes;
+use debil_core::server::{Ask, Do, NewSession, Own, Place};
+use debil_core::session::When;
+use debil_core::store::SessionMeta;
+use futures_util::{StreamExt as _, stream};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+use tokio::net::TcpListener;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::oneshot;
+
+const PING: Duration = Duration::from_secs(10);
+const LONGEST: Duration = Duration::from_secs(50 * 60);
+const ASKED: &str = "pairbench-";
+
+#[derive(Default)]
+struct Shared {
+    port: u16,
+    keys: HashMap<String, String>,
+    catalog: Catalog,
+    parts: HashMap<u64, UnboundedSender<Part>>,
+    values: HashMap<u64, oneshot::Sender<Answer>>,
+    asked: HashMap<String, oneshot::Sender<event::Answer>>,
+}
+
+#[derive(Default)]
+pub struct Tools {
+    shared: Mutex<Shared>,
+    next: AtomicU64,
+}
+
+impl Tools {
+    fn shared(&self) -> MutexGuard<'_, Shared> {
+        self.shared
+            .lock()
+            .expect("nothing panics while it has this")
+    }
+
+    fn number(&self) -> u64 {
+        self.next.fetch_add(1, Ordering::Relaxed)
+    }
+
+    pub fn learn(&self, catalog: Catalog) {
+        self.shared().catalog = catalog;
+    }
+
+    pub fn fetched(&self, number: u64, what: Part) {
+        let mut shared = self.shared();
+        let ended = matches!(what, Part::End(_));
+        if let Some(parts) = shared.parts.get(&number) {
+            let _ = parts.send(what);
+        }
+        if ended {
+            shared.parts.remove(&number);
+        }
+    }
+
+    pub fn revealed(&self, number: u64, value: Answer) {
+        if let Some(tell) = self.shared().values.remove(&number) {
+            let _ = tell.send(value);
+        }
+    }
+
+    /// True if one of our own requests was waiting for this.
+    pub fn answered(&self, request: &str, answer: &event::Answer) -> bool {
+        let tell = self.shared().asked.remove(request);
+        tell.map(|tell| drop(tell.send(answer.clone()))).is_some()
+    }
+
+    pub fn disconnected(&self) {
+        let mut shared = self.shared();
+        shared.parts.clear();
+        shared.values.clear();
+    }
+
+    pub fn servers(&self, meta: &SessionMeta) -> Vec<McpServer> {
+        let mut shared = self.shared();
+        if shared.port == 0 {
+            return vec![];
+        }
+        let known = shared.keys.iter().find(|(_, id)| **id == meta.id);
+        let key = known.map(|(key, _)| key.clone()).unwrap_or_else(|| {
+            let key = uuid::Uuid::new_v4().simple().to_string();
+            shared.keys.insert(key.clone(), meta.id.clone());
+            key
+        });
+        let base = format!("http://127.0.0.1:{}/{key}", shared.port);
+        let server = |name: &str, url: String| McpServer {
+            name: name.into(),
+            config: McpConfig {
+                url,
+                ..McpConfig::default()
+            },
+            path: PathBuf::new(),
+            scope: Scope::User,
+        };
+        let project = meta.project();
+        let tools = shared.catalog.tools.iter();
+        let own = tools.filter(|(_, projects)| is_for(projects, project));
+        let own = own.map(|(name, _)| server(name, format!("{base}/tool/{name}")));
+        std::iter::once(server(HOST, format!("{base}/mcp")))
+            .chain(own)
+            .collect()
+    }
+
+    fn session(&self, key: &str) -> Option<String> {
+        self.shared().keys.get(key).cloned()
+    }
+}
+
+pub async fn serve(desk: Arc<Desk>) -> Result<()> {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
+    desk.tools.shared().port = listener.local_addr()?.port();
+    let app = Router::new()
+        .route("/{key}/mcp", post(own).get(nothing).delete(nothing))
+        .route("/{key}/tool/{name}", any(tool))
+        .route("/{key}/secret/{name}/{*rest}", any(secret))
+        .with_state(desk);
+    Ok(axum::serve(listener, app).await?)
+}
+
+impl Desk {
+    pub fn fetch(self: &Arc<Self>, what: Fetch) -> Option<Coming> {
+        let number = self.tools.number();
+        let (tell, parts) = unbounded_channel();
+        self.tools.shared().parts.insert(number, tell);
+        if !self.tell_host(FromWorker::Fetch { number, what }) {
+            self.tools.shared().parts.remove(&number);
+            return None;
+        }
+        Some(Coming {
+            desk: self.clone(),
+            number,
+            parts,
+            ended: false,
+        })
+    }
+}
+
+pub struct Coming {
+    desk: Arc<Desk>,
+    number: u64,
+    parts: UnboundedReceiver<Part>,
+    ended: bool,
+}
+
+impl Coming {
+    pub async fn next(&mut self) -> Option<Part> {
+        let part = self.parts.recv().await;
+        if matches!(part, Some(Part::Data(_))) {
+            self.desk.tell_host(FromWorker::Taken(self.number));
+        }
+        self.ended = matches!(part, None | Some(Part::End(_)));
+        part
+    }
+}
+
+impl Drop for Coming {
+    fn drop(&mut self) {
+        if !self.ended {
+            self.desk.tools.shared().parts.remove(&self.number);
+            self.desk.tell_host(FromWorker::Leave(self.number));
+        }
+    }
+}
+
+async fn nothing() -> StatusCode {
+    StatusCode::METHOD_NOT_ALLOWED
+}
+
+type Here = State<Arc<Desk>>;
+
+async fn tool(
+    State(desk): Here,
+    Segments((key, name)): Segments<(String, String)>,
+    method: Method,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    pass(
+        &desk,
+        &key,
+        Target::Tool(name),
+        &method,
+        String::new(),
+        &headers,
+        &body,
+    )
+    .await
+}
+
+async fn secret(
+    State(desk): Here,
+    Segments((key, name, rest)): Segments<(String, String, String)>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let query = uri
+        .query()
+        .map(|query| format!("?{query}"))
+        .unwrap_or_default();
+    let path = format!("{rest}{query}");
+    pass(
+        &desk,
+        &key,
+        Target::Secret(name),
+        &method,
+        path,
+        &headers,
+        &body,
+    )
+    .await
+}
+
+async fn pass(
+    desk: &Arc<Desk>,
+    key: &str,
+    target: Target,
+    method: &Method,
+    path: String,
+    headers: &HeaderMap,
+    body: &Bytes,
+) -> Response {
+    let Some(session) = desk.tools.session(key) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let passed = headers.iter();
+    let passed = passed
+        .filter_map(|(name, value)| Some((name.to_string(), value.to_str().ok()?.to_owned())));
+    let what = Fetch {
+        session,
+        project: None,
+        target,
+        method: method.to_string(),
+        path,
+        headers: passed.collect(),
+        body: STANDARD.encode(body),
+    };
+    let Some(mut parts) = desk.fetch(what) else {
+        return (StatusCode::BAD_GATEWAY, "The host is not connected.").into_response();
+    };
+    let (status, told) = match parts.next().await {
+        Some(Part::Head { status, headers }) => (status, headers),
+        Some(Part::End(Some(error))) => return (StatusCode::BAD_GATEWAY, error).into_response(),
+        _ => return (StatusCode::BAD_GATEWAY, "The host was lost.").into_response(),
+    };
+    let data = stream::unfold(parts, |mut parts| async move {
+        let piece = match parts.next().await? {
+            Part::Data(text) => STANDARD.decode(text).map_err(std::io::Error::other),
+            Part::End(None) | Part::Head { .. } => return None,
+            Part::End(Some(error)) => Err(std::io::Error::other(error)),
+        };
+        Some((piece, parts))
+    });
+    let mut answer = Response::new(Body::from_stream(data));
+    *answer.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY);
+    for (name, value) in told {
+        if let (Ok(name), Ok(value)) = (
+            HeaderName::from_bytes(name.as_bytes()),
+            HeaderValue::from_str(&value),
+        ) {
+            answer.headers_mut().insert(name, value);
+        }
+    }
+    answer
+}
+
+async fn own(
+    State(desk): Here,
+    Segments(key): Segments<String>,
+    axum::Json(message): axum::Json<Value>,
+) -> Response {
+    let Some(session) = desk.tools.session(&key) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let (id, params) = (message["id"].clone(), &message["params"]);
+    if id.is_null() {
+        return StatusCode::ACCEPTED.into_response();
+    }
+    let say = |result: Value| json!({ "jsonrpc": "2.0", "id": id, "result": result });
+    match message["method"].as_str().unwrap_or_default() {
+        "initialize" => axum::Json(say(json!({
+            "protocolVersion": params["protocolVersion"].as_str().unwrap_or("2025-06-18"),
+            "capabilities": { "tools": {} },
+            "serverInfo": { "name": HOST, "version": env!("CARGO_PKG_VERSION") }
+        })))
+        .into_response(),
+        "ping" => axum::Json(say(json!({}))).into_response(),
+        "tools/list" => {
+            axum::Json(say(json!({ "tools": offered(&desk, &session) }))).into_response()
+        }
+        "tools/call" => {
+            let name = params["name"].as_str().unwrap_or_default().to_owned();
+            let (args, key) = (params["arguments"].clone(), key.clone());
+            let work = async move {
+                let done = call(&desk, &session, &key, &name, &args).await;
+                let (text, failed) = match done {
+                    Ok(text) => (text, false),
+                    Err(error) => (format!("{error:#}"), true),
+                };
+                let result =
+                    json!({ "content": [{ "type": "text", "text": text }], "isError": failed });
+                json!({ "jsonrpc": "2.0", "id": id, "result": result })
+            };
+            // Programs give up on an answer whose beginning takes long, and this may wait for a person.
+            let lines = stream::unfold(Some(Box::pin(work)), |work| async move {
+                let mut work = work?;
+                Some(tokio::select! {
+                    answer = &mut work => (format!("event: message\ndata: {answer}\n\n"), None),
+                    () = tokio::time::sleep(PING) => (": wait\n\n".to_owned(), Some(work)),
+                })
+            });
+            let body = Body::from_stream(lines.map(Ok::<_, std::io::Error>));
+            ([(header::CONTENT_TYPE, "text/event-stream")], body).into_response()
+        }
+        _ => {
+            let error = json!({ "code": -32601, "message": "not supported" });
+            axum::Json(json!({ "jsonrpc": "2.0", "id": id, "error": error })).into_response()
+        }
+    }
+}
+
+fn offered(desk: &Desk, session: &str) -> Vec<Value> {
+    let tool = |name: &str, about: String, properties: Value, required: &[&str]| {
+        json!({ "name": name, "description": about, "inputSchema": {
+            "type": "object", "properties": properties, "required": required
+        } })
+    };
+    let agents: Vec<String> = desk.installed();
+    let mut tools = vec![
+        tool(
+            "agent",
+            format!(
+                "Gives work to another agent in a session of its own, which the user can open and follow. \
+                 Installed agents: {}. “start” begins a session with a task that says everything the agent \
+                 needs, and waits for its answer unless `wait` is false. “send” goes on in such a session, \
+                 “read” gives its last answer and whether it still works, “stop” ends its turn, “list” \
+                 names yours.",
+                agents.join(", ")
+            ),
+            json!({
+                "action": { "type": "string", "enum": ["start", "send", "read", "stop", "list"] },
+                "task": { "type": "string", "description": "For start and send." },
+                "agent": { "type": "string", "description": "For start; your own kind if left out." },
+                "model": { "type": "string" },
+                "worktree": { "type": "boolean", "description": "Work in a Git worktree of its own, not in your folder." },
+                "wait": { "type": "boolean" },
+                "session": { "type": "string", "description": "The id from start, for send, read and stop." }
+            }),
+            &["action"],
+        ),
+        tool(
+            "show",
+            "Shows the user a small page in the conversation: a chart, a diagram, a table or a sketch. \
+             Self-contained HTML with inline CSS, SVG and scripts, nothing from the network. Follow \
+             `prefers-color-scheme`, use a transparent background and set no fixed width."
+                .into(),
+            json!({
+                "title": { "type": "string" },
+                "html": { "type": "string" }
+            }),
+            &["title", "html"],
+        ),
+    ];
+    let Some(meta) = desk.meta(session) else {
+        return tools;
+    };
+    let shared = desk.tools.shared();
+    let project = meta.project();
+    let secrets = shared.catalog.secrets.iter();
+    let secrets: Vec<String> = secrets
+        .filter(|(_, known)| is_for(&known.projects, project))
+        .map(|(name, known)| match known.give {
+            true => format!("{name} (the user is asked)"),
+            false => format!("{name} (for {})", known.sites.join(", ")),
+        })
+        .collect();
+    let there = match secrets.is_empty() {
+        true => "There are none yet.".to_owned(),
+        false => format!("There are: {}.", secrets.join("; ")),
+    };
+    tools.push(tool(
+        "secret",
+        format!(
+            "Tokens and passwords that the user keeps here. {there} For one with sites this gives an \
+             address on this computer to use in place of https://<site>, which adds the secret by itself. \
+             Any other is only given if the user agrees. Ask for one that is missing with `site` for a \
+             token of a web service, or without it for a value a program has to read. Never ask the user \
+             to write a secret into the conversation."
+        ),
+        json!({
+            "name": { "type": "string", "description": "Such as SENTRY_TOKEN." },
+            "why": { "type": "string", "description": "What it is needed for, one sentence for the user." },
+            "site": { "type": "string", "description": "Such as sentry.io." }
+        }),
+        &["name", "why"],
+    ));
+    let skills = shared.catalog.skills.iter();
+    let skills: Vec<String> = skills
+        .filter(|(_, skill)| is_for(&skill.projects, project))
+        .map(|(name, skill)| format!("- {name}: {}", skill.about))
+        .collect();
+    if !skills.is_empty() {
+        tools.push(tool(
+            "skill",
+            format!(
+                "Instructions of the user for certain kinds of work. Read the one that fits before you \
+                 begin:\n{}",
+                skills.join("\n")
+            ),
+            json!({ "name": { "type": "string" } }),
+            &["name"],
+        ));
+    }
+    tools
+}
+
+async fn call(desk: &Desk, session: &str, key: &str, name: &str, args: &Value) -> Result<String> {
+    let text = |key: &str| args[key].as_str().unwrap_or_default().trim().to_owned();
+    match name {
+        "show" => Ok("The user sees it.".into()),
+        "skill" => {
+            let project = desk.meta(session).context("The session is gone.")?;
+            let shared = desk.tools.shared();
+            let skill = shared.catalog.skills.get(&text("name"));
+            let skill = skill.filter(|skill| is_for(&skill.projects, project.project()));
+            Ok(skill.context("There is no such skill.")?.text.clone())
+        }
+        "secret" => {
+            secret_for(
+                desk,
+                session,
+                key,
+                &text("name"),
+                &text("why"),
+                &text("site"),
+            )
+            .await
+        }
+        "agent" => agent(desk, session, args).await,
+        _ => bail!("There is no such tool."),
+    }
+}
+
+async fn secret_for(
+    desk: &Desk,
+    session: &str,
+    key: &str,
+    name: &str,
+    why: &str,
+    site: &str,
+) -> Result<String> {
+    let good = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+    ensure!(
+        !name.is_empty() && name.chars().all(good),
+        "This is not a name."
+    );
+    let project = desk.meta(session).context("The session is gone.")?;
+    let known = || {
+        let shared = desk.tools.shared();
+        let known = shared.catalog.secrets.get(name).cloned();
+        known.filter(|known| is_for(&known.projects, project.project()))
+    };
+    if known().is_none() {
+        let detail = json!({ "name": name, "site": site, "why": why });
+        if !ask(
+            desk,
+            session,
+            "secret-new",
+            format!("The secret {name} is needed"),
+            why,
+            detail,
+        )
+        .await?
+        {
+            bail!("The user did not give {name}. Go on without it or say what is missing.");
+        }
+        // The host tells of it a moment after the client has saved it.
+        for _ in 0..50 {
+            if known().is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    } else if known().is_some_and(|known| known.give) {
+        let detail = json!({ "name": name, "why": why });
+        if !ask(
+            desk,
+            session,
+            "secret-give",
+            format!("Give the secret {name}?"),
+            why,
+            detail,
+        )
+        .await?
+        {
+            bail!("The user declined to give {name}. Ask before trying another way.");
+        }
+    }
+    let known = known().with_context(|| format!("The user did not save {name}."))?;
+    if !known.give {
+        let port = desk.tools.shared().port;
+        let all = known.sites.iter().map(|site| {
+            format!("https://{site}/ → http://127.0.0.1:{port}/{key}/secret/{name}/{site}/")
+        });
+        return Ok(format!(
+            "Use these addresses, without a token of your own. They work for this session only:\n{}",
+            all.collect::<Vec<_>>().join("\n")
+        ));
+    }
+    let number = desk.tools.number();
+    let (tell, value) = oneshot::channel();
+    desk.tools.shared().values.insert(number, tell);
+    let sent = desk.tell_host(FromWorker::Reveal {
+        number,
+        session: session.into(),
+        name: name.into(),
+    });
+    ensure!(sent, "The host is not connected.");
+    match value.await {
+        Ok(Ok(value)) => Ok(value),
+        Ok(Err(error)) => bail!("{error}"),
+        Err(_) => bail!("The connection to the host was lost."),
+    }
+}
+
+async fn ask(
+    desk: &Desk,
+    session: &str,
+    kind: &str,
+    title: String,
+    why: &str,
+    detail: Value,
+) -> Result<bool> {
+    let id = format!("{ASKED}{}", uuid::Uuid::new_v4().simple());
+    let (tell, answer) = oneshot::channel();
+    desk.tools.shared().asked.insert(id.clone(), tell);
+    let request = Request {
+        id: id.clone(),
+        item: None,
+        title,
+        reason: why.into(),
+        kind: RequestKind::Other {
+            subject: kind.into(),
+            detail: detail.to_string(),
+        },
+        options: vec![],
+    };
+    // Also when the agent gives up on it, so that no card stays behind.
+    let _lower = Lower(desk, session, &id);
+    desk.order(What::Own(Own::Raise {
+        session: session.into(),
+        request,
+    }))
+    .await?;
+    Ok(matches!(answer.await, Ok(event::Answer::Allow { .. })))
+}
+
+struct Lower<'a>(&'a Desk, &'a str, &'a str);
+
+impl Drop for Lower<'_> {
+    fn drop(&mut self) {
+        self.0.tools.shared().asked.remove(self.2);
+        self.0.send(What::Own(Own::Lower {
+            session: self.1.into(),
+            request: self.2.into(),
+        }));
+    }
+}
+
+async fn agent(desk: &Desk, session: &str, args: &Value) -> Result<String> {
+    let text = |key: &str| args[key].as_str().unwrap_or_default().trim().to_owned();
+    let own = |id: &str| {
+        let meta = desk.meta(id);
+        meta.filter(|meta| meta.parent.as_deref() == Some(session))
+            .context("You have no such session. “list” names those you started.")
+    };
+    match text("action").as_str() {
+        "start" => {
+            let task = text("task");
+            ensure!(!task.is_empty(), "Say what the task is.");
+            let meta = desk.meta(session).context("The session is gone.")?;
+            ensure!(
+                meta.parent.is_none() || meta.side,
+                "You were started by another agent and cannot start more. Do the work yourself."
+            );
+            let agent = match text("agent") {
+                agent if agent.is_empty() => meta.agent.clone(),
+                agent => agent,
+            };
+            let installed = desk.installed();
+            ensure!(
+                installed.contains(&agent),
+                "{agent} is not installed. There are: {}.",
+                installed.join(", ")
+            );
+            // Otherwise it would work with fewer questions than its parent.
+            if matches!(meta.mode, Mode::Ask | Mode::Plan) {
+                let setup = desk.agents().iter().find(|known| known.id == agent);
+                let backend = setup.context("This agent is not known here.")?.backend;
+                ensure!(
+                    supported_modes(backend).contains(&meta.mode),
+                    "{agent} cannot work in the mode of this session."
+                );
+            }
+            let new = NewSession {
+                dir: meta.cwd.clone(),
+                extra: meta.folders().into_iter().skip(1).collect(),
+                model: Some(text("model")).filter(|model| !model.is_empty()),
+                mode: meta.mode,
+                parent: Some(session.into()),
+                place: match args["worktree"] == true {
+                    true => Place::NewWorktree,
+                    false => Place::Local,
+                },
+                agent,
+                ..NewSession::default()
+            };
+            let prompt = Prompt::from(task.as_str());
+            let id = desk
+                .order(What::Ask(Ask::Create(Box::new(new), prompt)))
+                .await?;
+            answer_of(desk, &id, args).await
+        }
+        "send" => {
+            let id = text("session");
+            own(&id)?;
+            let prompt = Prompt::from(text("task").as_str());
+            ensure!(!prompt.is_empty(), "Say what to send.");
+            let submit = Do::Submit {
+                prompt,
+                when: When::Next,
+                terminal: None,
+            };
+            desk.order(What::Ask(Ask::To(id.clone(), submit))).await?;
+            answer_of(desk, &id, args).await
+        }
+        "read" => {
+            let id = text("session");
+            own(&id)?;
+            Ok(desk.last_answer(&id))
+        }
+        "stop" => {
+            let id = text("session");
+            own(&id)?;
+            desk.order(What::Ask(Ask::To(id, Do::StopAll))).await?;
+            Ok("It was told to stop.".into())
+        }
+        "list" => {
+            let all = desk.metas().into_iter();
+            let all = all.filter(|meta| meta.parent.as_deref() == Some(session));
+            let all: Vec<String> = all
+                .map(|meta| {
+                    let state = if meta.in_turn { "works" } else { "done" };
+                    format!("{} {} {state}: {}", meta.id, meta.agent, meta.title)
+                })
+                .collect();
+            Ok(match all.is_empty() {
+                true => "You have started none.".into(),
+                false => all.join("\n"),
+            })
+        }
+        _ => bail!("`action` is start, send, read, stop or list."),
+    }
+}
+
+async fn answer_of(desk: &Desk, id: &str, args: &Value) -> Result<String> {
+    if args["wait"] == false {
+        return Ok(format!(
+            "It works in session {id}. “read” gives its answer later."
+        ));
+    }
+    let done = tokio::time::timeout(LONGEST, desk.turn_ends(id)).await;
+    let answer = desk.last_answer(id);
+    Ok(match done {
+        Ok(()) => format!("Session {id}:\n\n{answer}"),
+        Err(_) => format!("Session {id} still works. Ask again with “read”.\n\n{answer}"),
+    })
+}
