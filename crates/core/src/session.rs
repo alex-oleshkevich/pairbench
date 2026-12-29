@@ -1202,6 +1202,7 @@ impl Session {
                 self.commands = None;
                 self.requests.clear();
                 self.tasks.clear();
+                self.close_open_tools(ToolStatus::Stopped);
                 if self.meta.in_turn {
                     let end = match error {
                         _ if self.interrupting => TurnEnd::Interrupted,

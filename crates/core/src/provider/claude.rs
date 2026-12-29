@@ -20,6 +20,7 @@ part (writing code you have specified, running builds and tests) to the sidekick
 Tell it exactly what to do and which files matter, then review the result.";
 const RULES_HOOK: &str = "rules";
 const EDITS_HOOK: &str = "edits";
+const NO_BYPASS: &str = "Claude does not offer this mode here. It works by itself and asks only about what looks risky.";
 const NO_SUCH_MODE: &str = "Claude does not offer this mode here. It edits files by itself and asks about everything else.";
 
 fn changes_files(subject: &Subject) -> bool {
@@ -570,6 +571,7 @@ impl Claude {
         self.restart = false;
         self.tasks.clear();
         self.tell_tasks();
+        self.stop_tools();
         self.spent = self.usage.cost.unwrap_or(0.);
         initialize(&mut self.process).await.map(drop)
     }
@@ -736,6 +738,20 @@ impl Claude {
                 self.control(json!({ "subtype": "set_permission_mode", "mode": mode }));
                 self.io.send(Event::ModeChanged { mode: Mode::Code });
                 self.io.send(Event::notice(Level::Warning, NO_SUCH_MODE));
+            }
+            // Settings can forbid the mode, and a newer Claude then takes one of these by itself.
+            Some(mode @ (Mode::Smart | Mode::Code))
+                if self.spec.mode == Mode::Bypass && self.changing.is_none() =>
+            {
+                self.spec.mode = mode;
+                self.io.send(Event::ModeChanged { mode });
+                self.io.send(Event::notice(
+                    Level::Warning,
+                    match mode {
+                        Mode::Smart => NO_BYPASS,
+                        _ => NO_SUCH_MODE,
+                    },
+                ));
             }
             // Also what Claude falls back to when it may not use the mode it was given. It
             // asks before every change then, which is not what our Ask mode is.
@@ -1036,6 +1052,17 @@ impl Claude {
                 detail: serde_json::to_string_pretty(input).unwrap_or_default(),
             },
         };
+        // The card was written before Claude's last edit of the plan.
+        if let RequestKind::Plan { text } = &kind
+            && let Some(of) = request["tool_use_id"].as_str()
+            && let Some((parent, tool)) = self.tools.get_mut(of)
+            && tool.input["plan"] != **text
+        {
+            tool.input["plan"] = text.as_str().into();
+            let body = Body::Tool(tool.clone());
+            self.io
+                .send(Event::Item(Item::new(of, parent.clone(), body)));
+        }
         let title = match &kind {
             RequestKind::Command { .. } | RequestKind::Outside { .. } => "Run this command?".into(),
             RequestKind::Edit { .. } => format!(
@@ -1230,15 +1257,9 @@ impl Claude {
             self.usage.window = window;
         }
         self.io.send(Event::Usage(self.usage));
-        for (id, (parent, mut tool)) in std::mem::take(&mut self.tools) {
-            // Background work outlives the turn; its result arrives later.
-            if self.interrupting {
-                tool.status = ToolStatus::Stopped;
-                self.io
-                    .send(Event::Item(Item::new(id, parent, Body::Tool(tool))));
-            } else {
-                self.tools.insert(id, (parent, tool));
-            }
+        // Background work outlives the turn; its result arrives later.
+        if self.interrupting {
+            self.stop_tools();
         }
         // The main agent waits for nothing any more. What is open belongs to one in the background.
         if self.interrupting {
@@ -1261,6 +1282,22 @@ impl Claude {
         self.tasks.retain(|(_, behind)| *behind);
         self.tell_tasks();
         self.io.send(Event::TurnEnded { end });
+        // The end of a turn closes every card, also of what goes on behind it.
+        if !self.tasks.is_empty() {
+            for (id, (parent, tool)) in &self.tools {
+                let body = Body::Tool(tool.clone());
+                self.io
+                    .send(Event::Item(Item::new(id, parent.clone(), body)));
+            }
+        }
+    }
+
+    fn stop_tools(&mut self) {
+        for (id, (parent, mut tool)) in std::mem::take(&mut self.tools) {
+            tool.status = ToolStatus::Stopped;
+            self.io
+                .send(Event::Item(Item::new(id, parent, Body::Tool(tool))));
+        }
     }
 }
 

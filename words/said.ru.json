@@ -36,6 +36,7 @@
 ["Choose an agent first.", "Сначала выберите агента."],
 ["Claude does not allow {0} mode here and asks before every change", "Claude не разрешает здесь режим {0} и спрашивает перед каждым изменением"],
 ["Claude does not offer this mode here. It edits files by itself and asks about everything else.", "Claude не даёт здесь этот режим. Файлы он правит сам, об остальном спрашивает."],
+["Claude does not offer this mode here. It works by itself and asks only about what looks risky.", "Claude не даёт здесь этот режим. Он работает сам и спрашивает только о рискованном."],
 ["Claude has a question", "У Claude вопрос"],
 ["Claude refused a change: {0}", "Claude отклонил изменение: {0}"],
 ["Claude with your own CLI login", "Claude под вашим входом в CLI"],

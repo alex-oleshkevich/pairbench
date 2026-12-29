@@ -189,6 +189,9 @@ impl Desk {
             Some(step) => drop(self.happened.send(Happened::Step(Arc::new(step)))),
             None => log::error!("the copy of {id} has missed something"),
         }
+        if copy.head.as_ref().is_some_and(|head| head.meta.in_turn) {
+            state.told.remove(&id);
+        }
     }
 
     pub(crate) fn meta(&self, id: &str) -> Option<SessionMeta> {
