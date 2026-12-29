@@ -325,7 +325,11 @@ impl Hub {
     fn take(&self, worker: &str, step: Step) -> Option<ToWorker> {
         let id = step.update.session.clone();
         let mut state = self.state();
-        let known = state.sessions.get_mut(&id).filter(|s| s.worker == worker);
+        let known = state.sessions.get_mut(&id);
+        if let Some(session) = known.as_ref().filter(|s| s.worker != worker) {
+            log::warn!("{worker} sent session {id} of {}", session.worker);
+            return None;
+        }
         let mut new = None;
         let session = match known {
             Some(session) => session,

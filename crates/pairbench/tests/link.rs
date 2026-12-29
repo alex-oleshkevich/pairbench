@@ -1,10 +1,10 @@
 use debil_core::config::{Agent, Backend};
 use debil_core::event::{Body, Mode};
 use debil_core::server::{Ask, Do, NewSession, Setup};
-use debil_core::session::When;
+use debil_core::session::{Update, When};
 use futures_util::{SinkExt as _, StreamExt as _};
-use pairbench::feed::{Copy, Place};
-use pairbench::wire::{Answer, FromClient, ToClient, What};
+use pairbench::feed::{Copy, Place, Step};
+use pairbench::wire::{Answer, FromClient, FromWorker, ToClient, What, WorkerInfo};
 use pairbench::{host, worker};
 use std::collections::HashMap;
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
@@ -554,6 +554,54 @@ async fn the_host_may_go_and_come_back() {
     let all = [answered("Скажи 400", 400), answered("Потом 50", 50)].concat();
     phone.until("the whole conversation", has(&id, &all)).await;
     drop(host);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_cannot_take_the_session_of_another() {
+    let world = world().await;
+    let phone = Phone::of(&world);
+    phone.until("the worker", |s| s.online.then_some(())).await;
+    let id = phone.create(&world.dir, "Скажи 30").await;
+    let first = answered("Скажи 30", 30);
+    phone.until("the answer", has(&id, &first)).await;
+    let head = phone
+        .until("the head", |s| s.copies[&id].0.0.head.clone())
+        .await;
+
+    let hello = FromWorker::Hello {
+        token: TOKEN.into(),
+        worker: WorkerInfo {
+            name: "thief".into(),
+            ..WorkerInfo::default()
+        },
+    };
+    let update = Update {
+        session: id.clone(),
+        head: Some(head),
+        items: vec![],
+        all: true,
+    };
+    let step = FromWorker::Step(Step {
+        epoch: "thief".into(),
+        from: 0,
+        to: 1,
+        update,
+    });
+    let url = format!("ws://{}/ws/worker", world.address);
+    let (mut thief, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+    for message in [hello, step] {
+        let line = serde_json::to_string(&message).unwrap();
+        thief.send(Message::text(line)).await.unwrap();
+    }
+    thief.send(Message::Close(None)).await.unwrap();
+    while let Some(Ok(_)) = thief.next().await {}
+
+    let other = Phone::of(&world);
+    other.watch(&id);
+    other.until("the conversation", has(&id, &first)).await;
+    other.submit(&id, "Теперь 10");
+    let all = [first, answered("Теперь 10", 10)].concat();
+    other.until("the rest", has(&id, &all)).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
