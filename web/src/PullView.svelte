@@ -57,7 +57,7 @@
     const at = row;
     logs.set(key, { open: true });
     try {
-      const text = await askSession(at, "pull_log", $state.snapshot(check));
+      const text = await askSession(at, "pull_log", $state.snapshot(check), panel.dir);
       logs.set(key, { open: logs.get(key)?.open ?? true, text });
       return text;
     } catch (error) {
@@ -85,20 +85,20 @@
     fixing = keyOf(check);
     const log = logs.get(fixing)?.text ?? (await logOf(check));
     fixing = "";
-    tell(session, fixText(number, check.name, log));
+    tell(session, fixText(number, check.name, log, panel.dir));
   }
 
   function merge() {
     const at = row;
     const what = { number: pull.number, how, commit: pull.commit };
     sure = "";
-    void panel.act("merge", at, () => askSession(at, "merge_pull", what));
+    void panel.act("merge", at, () => askSession(at, "merge_pull", what, panel.dir));
   }
 
   function ready() {
     const at = row;
     const number = pull.number;
-    void panel.act("ready", at, () => askSession(at, "change_pull", { number, what: "ready" }));
+    void panel.act("ready", at, () => askSession(at, "change_pull", { number, what: "ready" }, panel.dir));
   }
 
   let watched = $state<boolean | null>(null);
@@ -135,14 +135,14 @@
     const at = row;
     const what = { pull: $state.snapshot(pull), thread: $state.snapshot(thread), text, resolve };
     void panel.act(`reply ${thread.id}`, at, async () => {
-      await askSession(at, "reply", what);
+      await askSession(at, "reply", what, panel.dir);
       if (text) delete answers[thread.id];
     });
   }
 
   function push() {
     const at = row;
-    void panel.act("push", at, () => askSession(at, "push", null));
+    void panel.act("push", at, () => askSession(at, "push", null, panel.dir));
   }
 </script>
 
@@ -166,7 +166,7 @@
   {@render failed("push")}
 {/if}
 
-{#if live}
+{#if live && !panel.dir}
   <div>
     <label class="watch"><input type="checkbox" role="switch" checked={watched === true} disabled={watched === null} onchange={(e) => watch(e.currentTarget.checked)} />Агент следит за PR</label>
     <p class="mu sm">Сообщу агенту об упавшей проверке или конфликте</p>
@@ -213,7 +213,7 @@
       <b>{r.author}</b>
       {#if r.place}
         {const [path, line] = $derived(r.place)}
-        <button class="place" onclick={() => view.openFile(path, line ?? undefined)}>{path}{line ? `:${line}` : ""}</button>
+        <button class="place" onclick={() => view.openFile(panel.dir ? `${panel.dir}/${path}` : path, line ?? undefined)}>{path}{line ? `:${line}` : ""}</button>
       {/if}
     </div>
     <p class="said">{r.text}</p>
@@ -245,7 +245,7 @@
       <ul class="card">
         {#each unresolved as r, n (n)}{@render remark(r)}{/each}
       </ul>
-      <div class="do"><button class="btn2" onclick={() => tell(row.id, remarksText(pull))}>Отправить агенту все нерешённые</button></div>
+      <div class="do"><button class="btn2" onclick={() => tell(row.id, remarksText(pull, panel.dir))}>Отправить агенту все нерешённые</button></div>
     {/if}
     {#if resolved.length}
       <details>

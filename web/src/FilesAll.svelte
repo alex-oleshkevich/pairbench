@@ -7,8 +7,8 @@
   import { bytes } from "./text.svelte";
   import type { Row } from "./wire";
 
-  interface Props { row: Row; version: number; target: { path: string; line?: number } | null }
-  let { row, version, target = $bindable() }: Props = $props();
+  interface Props { row: Row; dir: string | undefined; version: number; target: { path: string; line?: number } | null }
+  let { row, dir, version, target = $bindable() }: Props = $props();
 
   const MOST = 2 * 1024 * 1024;
   const PART = 200;
@@ -41,7 +41,7 @@
 
   async function list() {
     try {
-      names = await askSession(row, "files", null);
+      names = await askSession(row, "files", null, dir);
       listFailed = null;
     } catch (e) {
       listFailed = (e as Error).message;
@@ -58,7 +58,7 @@
       const type = IMAGES[of.split(".").pop()!.toLowerCase()];
       let from = 0, size = 0;
       do {
-        const part = await askSession(row, "read", { path: of, from });
+        const part = await askSession(row, "read", { path: of, from }, dir);
         if (mine !== asked) return;
         const data = Uint8Array.from(atob(part.data), (c) => c.charCodeAt(0));
         got.push(data);
@@ -117,12 +117,15 @@
     tick().then(() => box?.querySelector(`[data-line="${marked}"]`)?.scrollIntoView({ block: "center" }));
   });
 
+  // The host's ticket knows nothing of folders.
+  const whole = (of: string) => (dir && !of.startsWith("/") ? `${dir}/${of}` : of);
+
   async function link() {
     const of = path!;
     said = null;
     let address: string;
     try {
-      const ticket = await askHost("ticket", { worker: row.worker, session: row.id, path: of, shared: true });
+      const ticket = await askHost("ticket", { worker: row.worker, session: row.id, path: whole(of), shared: true });
       address = location.origin + ticket.path;
     } catch (e) {
       if (of === path) said = { text: (e as Error).message, bad: true };
@@ -139,7 +142,7 @@
 
   async function save() {
     try {
-      await download(row, path!);
+      await download(row, whole(path!));
     } catch (e) {
       said = { text: (e as Error).message, bad: true };
     }

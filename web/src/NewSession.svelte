@@ -183,6 +183,9 @@
   @media (width < 720px) {
     .new, section { padding: 12px; }
   }
-  .old { justify-self: start; }
+  .old { justify-self: start; height: auto; min-height: 26px; padding-block: 3px; white-space: normal; }
   .also { padding: 2px 9px; }
+  @media (pointer: coarse) {
+    .old { min-height: 44px; }
+  }
 </style>

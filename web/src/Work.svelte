@@ -11,6 +11,8 @@
   interface Props { row: Row; copy: Copy }
   let { row, copy }: Props = $props();
 
+  const dir = $derived(view.folder(row.id, copy.head?.meta));
+
   const TABS: [Tab, string][] = [["files", "Файлы"], ["terminal", "Терминал"], ["browser", "Браузер"], ["device", "Эмулятор"], ["pull", "PR"]];
 </script>
 
@@ -21,7 +23,7 @@
     {/each}
   </div>
   {#if view.tab === "files"}
-    <Files {row} {copy} />
+    {#key dir}<Files {row} {copy} {dir} />{/key}
   {:else if view.tab === "terminal"}
     <Terminal {row} />
   {:else if view.tab === "browser"}
@@ -29,7 +31,7 @@
   {:else if view.tab === "device"}
     <Device {row} />
   {:else}
-    <Pull {row} />
+    {#key dir}<Pull {row} {dir} />{/key}
   {/if}
 </section>
 

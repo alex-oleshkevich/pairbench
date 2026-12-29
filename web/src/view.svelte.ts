@@ -1,6 +1,6 @@
 import type { Component } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
-import type { Row, Sources } from "./wire";
+import type { Head, Row, Sources } from "./wire";
 
 export type Tab = "files" | "terminal" | "browser" | "device" | "pull";
 export type Screen = "reviews" | "issues" | "docs" | "flows";
@@ -22,6 +22,9 @@ class View {
   tab = $state<Tab>("files");
   /** On a phone only one part has room. */
   part = $state<"agent" | "work">("agent");
+  /** The extra folder that the files and the PR of a session are about. */
+  dirs = new SvelteMap<string, string>();
+  listing = $state<"changed" | "all">("changed");
   settings = $state<string | null>(null);
   palette = $state(false);
   screen = $state<Screen | null>(null);
@@ -49,6 +52,11 @@ class View {
     this.work = true;
     this.part = "work";
     this.keep("work");
+  }
+
+  folder(session: string, meta: Head["meta"] | undefined) {
+    const chosen = this.dirs.get(session);
+    return meta?.id === session && meta.extra.some((e) => e.dir === chosen) ? chosen : undefined;
   }
 
   openFile(path: string, line?: number) {

@@ -19,12 +19,17 @@ class Panel {
     message: null as string | null,
   });
   #asked = 0;
+  readonly dir: string | undefined;
+
+  constructor(dir: string | undefined) {
+    this.dir = dir;
+  }
 
   async load(row: Row) {
     const asked = ++this.#asked;
     this.loading = true;
     try {
-      const info = await askSession(row, "pull", null);
+      const info = await askSession(row, "pull", null, this.dir);
       if (asked !== this.#asked) return;
       this.info = info;
       this.lost = "";
@@ -53,8 +58,9 @@ export type { Panel };
 
 const panels = new Map<string, Panel>();
 
-export function panelOf(session: string): Panel {
-  let panel = panels.get(session);
-  if (!panel) panels.set(session, (panel = new Panel()));
+export function panelOf(session: string, dir: string | undefined): Panel {
+  const key = dir ? `${session}:${dir}` : session;
+  let panel = panels.get(key);
+  if (!panel) panels.set(key, (panel = new Panel(dir)));
   return panel;
 }

@@ -5,20 +5,20 @@
   import { parse, type DiffFile } from "./DiffParse";
   import DiffView, { place, type Draft, type Note } from "./DiffView.svelte";
   import FilesAll from "./FilesAll.svelte";
+  import FolderMenu from "./FolderMenu.svelte";
   import Icon from "./Icon.svelte";
   import { link } from "./link.svelte";
   import Menu from "./Menu.svelte";
-  import { folderName, many } from "./text.svelte";
+  import { many } from "./text.svelte";
   import { view } from "./view.svelte";
   import type { Commit, Row, Span } from "./wire";
 
-  interface Props { row: Row; copy: Copy }
-  let { row, copy }: Props = $props();
+  interface Props { row: Row; copy: Copy; dir: string | undefined }
+  let { row, copy, dir }: Props = $props();
 
   const EVERY = 2000;
-  const NOTES = untrack(() => `pairbench.notes.${row.id}`);
+  const NOTES = untrack(() => `pairbench.notes.${row.id}${dir ? `:${dir}` : ""}`);
 
-  let mode = $state<"changed" | "all">("changed");
   let span = $state.raw<Span | "last">("all");
   let spaces = $state(true);
   let columns = $state(localStorage.getItem("pairbench.diff") === "split");
@@ -40,8 +40,9 @@
   const narrow = $derived(width < 520);
   const split = $derived(columns && !narrow && screen >= 720);
 
+  const snapshots = $derived(dir ? copy.head?.meta.extra.find((e) => e.dir === dir)?.snapshots : copy.head?.meta.snapshots);
   const turns = $derived(
-    copy.entries.flatMap(({ item }) => (item.kind === "user" && copy.head?.meta.snapshots[item.id] ? [{ id: item.id, text: item.text }] : [])).reverse(),
+    copy.entries.flatMap(({ item }) => (item.kind === "user" && snapshots?.[item.id] ? [{ id: item.id, text: item.text }] : [])).reverse(),
   );
   const short = (text: string) => (text.length > 40 ? `${text.slice(0, 40).trimEnd()}…` : text);
   const spanName = $derived.by(() => {
@@ -84,7 +85,7 @@
     const text = notes
       .map((n) => {
         const fence = "`".repeat(Math.max(3, ...[...n.code.matchAll(/`+/g)].map((m) => m[0].length + 1)));
-        return `${n.path}:${place(n)}\n${fence}diff\n${n.code}\n${fence}\n${n.text}`;
+        return `${dir ? `${dir}/` : ""}${n.path}:${place(n)}\n${fence}diff\n${n.code}\n${fence}\n${n.text}`;
       })
       .join("\n\n");
     link.to(row.id, { submit: { prompt: { text }, when: "next", terminal: null } });
@@ -108,13 +109,13 @@
       query = now;
     }
     const wanted: Span | null = span === "last" ? (turns[0] ? { turn: turns[0].id } : null) : span;
-    askSession(row, "commits", null).then(
+    askSession(row, "commits", null, dir).then(
       (all) => (commits = all),
       () => {},
     );
     if (!wanted) return void (changes = { files: [], generated: new Set(), text: "" });
     try {
-      const got = await askSession(row, "changes", { span: wanted, spaces });
+      const got = await askSession(row, "changes", { span: wanted, spaces }, dir);
       if (mine !== asked) return;
       failed = null;
       const generated = new Set(got.generated);
@@ -147,9 +148,15 @@
   $effect(() => {
     const at = view.file;
     if (!at) return;
-    const cwd = copy.head?.meta.cwd;
-    target = { path: cwd && at.path.startsWith(`${cwd}/`) ? at.path.slice(cwd.length + 1) : at.path, line: at.line };
-    mode = "all";
+    const meta = copy.head?.meta;
+    const full = meta && !at.path.startsWith("/") ? `${meta.cwd}/${at.path}` : at.path;
+    const roots = meta ? [meta.cwd, ...meta.extra.map((e) => e.dir)] : [];
+    const root = roots.filter((r) => full.startsWith(`${r}/`)).sort((a, b) => b.length - a.length)[0];
+    const other = root === meta?.cwd ? undefined : root;
+    // Another folder remounts this panel, which then takes the file.
+    if (root && other !== dir) return void (other ? view.dirs.set(row.id, other) : view.dirs.delete(row.id));
+    target = { path: root ? full.slice(root.length + 1) : at.path, line: at.line };
+    view.listing = "all";
     view.file = null;
   });
 
@@ -183,11 +190,12 @@
 
 <div class="files" bind:clientWidth={width} {@attach seen}>
   <div class="bar top">
+    <FolderMenu session={row.id} {dir} />
     <div class="seg" role="group" aria-label="Какие файлы">
-      <button aria-pressed={mode === "changed"} onclick={() => (mode = "changed")}>Изменённые{changes ? ` ${files.length}` : ""}</button>
-      <button aria-pressed={mode === "all"} onclick={() => (mode = "all")}>Все</button>
+      <button aria-pressed={view.listing === "changed"} onclick={() => (view.listing = "changed")}>Изменённые{changes ? ` ${files.length}` : ""}</button>
+      <button aria-pressed={view.listing === "all"} onclick={() => (view.listing = "all")}>Все</button>
     </div>
-    {#if mode === "changed"}
+    {#if view.listing === "changed"}
       <Menu label="Что показать: {spanName}" class="acc span">
         {#snippet button()}<span class="el">{spanName}</span><Icon name="chevd" size={12} />{/snippet}
         {#snippet children(close)}
@@ -228,12 +236,8 @@
     {/if}
   </div>
 
-  {#if copy.head?.meta.extra.length}
-    <p class="only mu sm">Показана основная папка. Файлы и изменения в {copy.head.meta.extra.map((e) => folderName(e.dir)).join(", ")} здесь пока не видны.</p>
-  {/if}
-
-  {#if mode === "all"}
-    <FilesAll {row} {version} bind:target />
+  {#if view.listing === "all"}
+    <FilesAll {row} {dir} {version} bind:target />
   {:else}
     {#if failed}
       <div class="failed" role="alert"><span class="er">{failed}</span> <button class="btn2" onclick={load}>Повторить</button></div>
@@ -290,7 +294,6 @@
   .seg button { white-space: nowrap; }
   .top :global(.span) { min-width: 0; max-width: 210px; white-space: nowrap; }
   .head { padding: 2px 9px; }
-  .only { flex: none; padding: 3px 12px; border-bottom: 1px solid var(--ln); }
   .failed { flex: none; padding: 4px 8px 4px 12px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--ln); overflow-wrap: anywhere; }
   .changed { flex: 1; min-height: 0; display: flex; }
   .list { width: 188px; flex: none; overflow: auto; padding: 6px; border-right: 1px solid var(--ln); }

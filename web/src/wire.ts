@@ -63,7 +63,7 @@ export interface Head {
     agent: string;
     cwd: string;
     worktree: { path: string; branch: string | null; origin: string } | null;
-    extra: { dir: string }[];
+    extra: { dir: string; snapshots?: Record<string, string> }[];
     tuning: Tuning;
     goal: string | null;
     snapshots: Record<string, string>;

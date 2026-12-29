@@ -31,8 +31,8 @@ export function askWorker<K extends keyof Query>(worker: string, name: K, about:
   return post(`/api/worker/${encodeURIComponent(worker)}`, named(name, about), link.key);
 }
 
-export function askSession<K extends keyof Of>(row: Row, name: K, about: Of[K][0]): Promise<Of[K][1]> {
-  const of = { session: row.id, what: named(name, about) };
+export function askSession<K extends keyof Of>(row: Row, name: K, about: Of[K][0], dir?: string): Promise<Of[K][1]> {
+  const of = { session: row.id, dir, what: named(name, about) };
   return post(`/api/worker/${encodeURIComponent(row.worker)}`, { of }, link.key);
 }
 

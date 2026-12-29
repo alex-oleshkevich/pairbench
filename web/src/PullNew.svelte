@@ -23,13 +23,13 @@
     const commit = commits ? message.trim() : null;
     const made = { title: title.trim(), body: draft.body, base: base.trim(), branch: branch.trim(), from: info.branch, draft: draft.draft };
     void to.act("create", at, async () => {
-      if (commit !== null) await askSession(at, "commit", commit);
-      await askSession(at, "create_pull", made);
+      if (commit !== null) await askSession(at, "commit", commit, to.dir);
+      await askSession(at, "create_pull", made, to.dir);
     });
   }
 
   function agent() {
-    view.insert = { session: row.id, text: "Подготовь pull request: закоммить изменения, напиши заголовок и описание и создай PR через gh." };
+    view.insert = { session: row.id, text: `Подготовь pull request${panel.dir ? ` в папке ${panel.dir}` : ""}: закоммить изменения, напиши заголовок и описание и создай PR через gh.` };
     view.part = "agent";
   }
 </script>

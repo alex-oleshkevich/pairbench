@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { askSession } from "./api";
+  import FolderMenu from "./FolderMenu.svelte";
   import Icon from "./Icon.svelte";
   import Menu from "./Menu.svelte";
   import { panelOf } from "./PullData.svelte";
@@ -8,10 +9,10 @@
   import PullView from "./PullView.svelte";
   import type { Row } from "./wire";
 
-  interface Props { row: Row }
-  let { row }: Props = $props();
+  interface Props { row: Row; dir: string | undefined }
+  let { row, dir }: Props = $props();
 
-  const panel = $derived(panelOf(row.id));
+  const panel = $derived(panelOf(row.id, dir));
   const info = $derived(panel.info);
   const pull = $derived(info?.pull);
   const live = $derived(pull?.state === "open" || pull?.state === "draft");
@@ -34,12 +35,13 @@
   function change(what: "close" | "reopen") {
     const at = row;
     const number = pull!.number;
-    void panel.act(what, at, () => askSession(at, "change_pull", { number, what }));
+    void panel.act(what, at, () => askSession(at, "change_pull", { number, what }, panel.dir));
   }
 </script>
 
 <div class="pull" bind:this={box}>
   <div class="bar">
+    <FolderMenu session={row.id} {dir} />
     {#if pull}
       <a class="name grow" href={pull.url} target="_blank" rel="noreferrer" title={pull.title}>
         <span class="mu">#{pull.number}</span><span class="el">{pull.title}</span><Icon name="ext" size={13} />
