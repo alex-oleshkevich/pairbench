@@ -74,7 +74,7 @@
 </script>
 
 {#if sure}
-  <p class="sure">{t("Удалить сессию и разговор? Коммиты останутся в ветке.")}</p>
+  <p class="sure">{t("Удалить сессию, разговор и артефакты? Коммиты останутся в ветке.")}</p>
   {#if dirty}<p class="sure wa" role="status">{t("Не закоммичено файлов: {0}. Они останутся в папке сессии: {1}", dirty.count, dirty.path)}</p>{/if}
   <button class="mi bad" onclick={() => run(() => link.to(row.id, "delete"))}>{t("Удалить")}</button>
   <button class="mi" onclick={() => (sure = false)}>{t("Отмена")}</button>

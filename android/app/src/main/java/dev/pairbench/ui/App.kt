@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import dev.pairbench.R
 import dev.pairbench.Row
 import dev.pairbench.Status
+import dev.pairbench.cards
 import dev.pairbench.titled
 import kotlinx.coroutines.CancellationException
 
@@ -115,6 +116,7 @@ fun Workspace(state: State) {
 /** Agent and working area side by side; the border between them is dragged. */
 @Composable
 private fun Split(state: State, row: Row, modifier: Modifier) {
+    LoadArtifacts(state, row)
     var panel by remember { mutableStateOf(true) }
     BoxWithConstraints(modifier) {
         val total = constraints.maxWidth.toFloat()
@@ -142,9 +144,18 @@ private fun Split(state: State, row: Row, modifier: Modifier) {
     }
 }
 
+@Composable
+private fun LoadArtifacts(state: State, row: Row) {
+    val link = state.link
+    val copy = link.copy
+    val given by remember(copy) { derivedStateOf { cards(copy.entries) } }
+    LaunchedEffect(row.id, given, copy.head?.meta?.inTurn, link.status) { if (link.status == Status.Open) state.loadArtifacts(row.id) }
+}
+
 /** One of the two parts at a time. */
 @Composable
 private fun Single(state: State, row: Row, back: (() -> Unit)?, modifier: Modifier) {
+    LoadArtifacts(state, row)
     Column(modifier) {
         AgentHeader(state, row, back ?: if (state.work) ({ state.work = false }) else null, state.work) { state.work = !state.work }
         if (state.work) Work(state, row, Modifier.weight(1f)) else Agent(state, row, Modifier.weight(1f))

@@ -25,7 +25,7 @@ class View {
   part = $state<"agent" | "work">("agent");
   /** The extra folder that the files and the PR of a session are about. */
   dirs = new SvelteMap<string, string>();
-  listing = $state<"changed" | "all">("changed");
+  listing = $state<"changed" | "all" | "artifacts">("changed");
   settings = $state<string | null>(null);
   palette = $state(false);
   composing = $state(false);

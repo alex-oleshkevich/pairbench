@@ -1,8 +1,11 @@
+import { handed } from "./handed";
 import type { Head, Item, Place, Step } from "./wire";
 
 /** One item, so that a word more in an answer only redraws that answer. */
 export class Entry {
   item: Item = $state.raw()!;
+  /** Stays the same while an answer grows, so that nobody walks the conversation for it. */
+  handed = $derived(handed(this.item));
 
   constructor(item: Item) {
     this.item = item;

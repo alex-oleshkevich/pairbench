@@ -39,7 +39,7 @@
     <string name="duplicate">Make a copy</string>
     <string name="finish">Finish</string>
     <string name="undone">Back to work</string>
-    <string name="delete_sure">Delete the session and the conversation? The commits stay on the branch.</string>
+    <string name="delete_sure">Delete the session, the conversation and the artifacts? The commits stay on the branch.</string>
     <string name="session_title">Session name</string>
     <string name="session_menu">Session actions</string>
     <string name="work_area">Work area</string>
@@ -160,6 +160,12 @@
     <string name="link_copied">Link copied, it works for 24 hours</string>
     <string name="download_started">Downloading to Downloads</string>
     <string name="only_start">Showing the start of the file: the first 2 MB.</string>
+    <string name="artifacts">Artifacts</string>
+    <string name="artifact_missing">The file is not here</string>
+    <string name="artifact_deleted">The agent deleted this file.</string>
+    <string name="no_artifacts">The agent has not handed over anything yet.</string>
+    <string name="time_ago">%1$s ago</string>
+    <string name="download_named">Download %1$s</string>
     <string name="new_pull">New PR</string>
     <string name="pull_title">Title</string>
     <string name="pull_body">Description</string>
@@ -438,7 +444,7 @@
     <string name="moved">The session moved to %1$s. Finish the old one on %2$s?</string>
     <string name="free">Free</string>
     <string name="no_other_workers">No other workers are online.</string>
-    <string name="move_about">Commits, uncommitted edits and the conversation. Files that Git does not see stay behind.</string>
+    <string name="move_about">Commits, uncommitted edits, the conversation and the artifacts. Files that Git does not see stay behind.</string>
     <string name="move_working">The agent is working. Wait for the turn to end or stop it, then the session can be moved.</string>
     <string name="finish_old">Finish the old one</string>
     <string name="leave_as_is">Leave</string>

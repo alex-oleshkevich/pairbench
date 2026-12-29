@@ -61,12 +61,12 @@ fun under(entries: List<Entry>): Map<String, List<Entry>> {
 
 private fun card(entry: Entry, under: Map<String, List<Entry>>) = entry.kind == "tool" && !entry.page && (entry.agent || entry.id in under)
 
-fun parts(entries: List<Entry>, under: Map<String, List<Entry>> = under(entries)): List<Part> {
+fun parts(entries: List<Entry>, under: Map<String, List<Entry>> = under(entries), cards: Map<String, String> = emptyMap()): List<Part> {
     val parts = mutableListOf<Part>()
     var deeds = mutableListOf<Entry>()
     for ((index, entry) in entries.withIndex()) {
         if (entry.parent in under) continue
-        if (entry.kind == "thought" || entry.kind == "tool" && !entry.page && !card(entry, under)) {
+        if (entry.kind == "thought" || entry.kind == "tool" && !entry.page && entry.id !in cards && !card(entry, under)) {
             if (deeds.isEmpty()) {
                 deeds = mutableListOf(entry)
                 parts += Part("${entry.id}/$index", deeds, true)
@@ -83,7 +83,9 @@ fun parts(entries: List<Entry>, under: Map<String, List<Entry>> = under(entries)
 fun Feed(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) {
     val link = state.link
     val head = copy.head
-    val arranged by remember(copy) { derivedStateOf { under(copy.entries).let { it to parts(copy.entries, it).asReversed() } } }
+    // A side chat begins with a copy of the conversation, but has no artifacts.
+    val named by remember(copy, row.beside) { derivedStateOf { if (row.beside == null) cards(copy.entries) else emptyMap() } }
+    val arranged by remember(copy, row.beside) { derivedStateOf { under(copy.entries).let { it to parts(copy.entries, it, named).asReversed() } } }
     val (under, blocks) = arranged
     val sending = link.commands.filter { it.session == row.id && it.message != null }
     val list = rememberLazyListState()
@@ -166,6 +168,7 @@ fun Feed(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) {
                     val first = part.entries[0]
                     when {
                         part.deeds -> Deeds(state, part.entries, part.entries.find { it.id in found }?.id)
+                        first.id in named -> ArtifactCard(state, row, named.getValue(first.id))
                         card(first, under) -> Subagent(state, row, copy, first, under, found)
                         else -> FeedItem(state, row, copy, first)
                     }
@@ -238,6 +241,20 @@ private fun FeedItem(state: State, row: Row, copy: Copy, entry: Entry) {
             Text(LocalContext.current.said(item.text), color = when (item.level) { "error" -> colors.er; "warning" -> colors.wa; else -> colors.mu }, style = MaterialTheme.typography.bodySmall)
         }
         else -> Unit
+    }
+}
+
+@Composable
+private fun ArtifactCard(state: State, row: Row, name: String) {
+    val list = state.artifacts(row.id)
+    val found = list?.find { it.name == name }
+    Card {
+        if (found != null) ArtifactLine(state, row, found, bytes(found.size))
+        else Row(Modifier.heightIn(min = 56.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Mark(Glyph.File, 18.dp, colors.mu)
+            Muted(name, Modifier.weight(1f).padding(horizontal = 12.dp), lines = 1)
+            if (list != null) Muted(stringResource(R.string.artifact_missing))
+        }
     }
 }
 

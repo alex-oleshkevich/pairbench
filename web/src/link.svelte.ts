@@ -120,6 +120,7 @@ class Link {
     if (id !== this.current) {
       this.beside = null;
       view.news.clear();
+      if (view.listing === "artifacts") view.listing = "changed";
       if (id) view.recall(id);
     }
     const row = id ? this.rows.get(id) : undefined;

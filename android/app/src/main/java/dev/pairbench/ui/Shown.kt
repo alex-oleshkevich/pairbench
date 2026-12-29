@@ -23,7 +23,7 @@ import dev.pairbench.sealed
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun Web(html: String, name: String, modifier: Modifier, tall: (Float) -> Unit = {}) {
+fun Web(html: String, name: String, modifier: Modifier, tall: (Float) -> Unit = {}) {
     AndroidView(
         { context ->
             WebView(context).apply {

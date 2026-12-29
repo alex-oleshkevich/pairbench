@@ -244,6 +244,9 @@ export interface Changes { text: string; generated: string[]; tree: string | nul
 export interface Commit { hash: string; time: number; subject: string }
 
 /** What a worker is asked about one session, and what it answers. */
+/** The path is another one for each version. */
+export interface Artifact { name: string; path: string; size: number; time: number }
+
 export interface Of {
   changes: [{ span: Span; spaces: boolean }, Changes];
   commits: [null, Commit[]];
@@ -331,6 +334,8 @@ export interface HostQuery {
   set_secret: [[string, Secret & { value: string }], null];
   drop: [["tool" | "skill" | "secret", string], null];
   search: [string, { session: string; hits: { item: string; text: string }[] }[]];
+  /** What the agent of a session handed over, the newest first. The host has them, without the worker too. */
+  artifacts: [string, Artifact[]];
   /** Copies a session to another worker. Answers with the id of the new one. */
   move: [{ session: string; to: string }, string];
 }

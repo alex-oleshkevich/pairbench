@@ -191,7 +191,7 @@ pub fn delete(hub: Entity<Hub>, id: String, window: &mut Window, cx: &mut App) {
     window.open_alert_dialog(cx, move |dialog, _, _| {
         let (hub, id) = (hub.clone(), id.clone());
         dialog
-            .title(t("Удалить сессию и разговор?"))
+            .title(t("Удалить сессию, разговор и артефакты?"))
             .description(t("Коммиты останутся в ветке."))
             .ok_text(t("Удалить"))
             .ok_variant(ButtonVariant::Danger)
