@@ -66,14 +66,15 @@ private fun OneProject(state: State, worker: String, dir: String, held: Held) {
                 }
             }
             if (error.isNotEmpty()) Problem(error)
-            TextButton({
-                state.run { attempt { state.api.worker<JsonElement>(worker, "drop_project", dir) }.onFailure { error = it.message.orEmpty() } }
-            }) { Text(stringResource(R.string.drop_project), color = colors.er) }
-            Muted(stringResource(R.string.folder_stays))
             Rule()
             SourcesForm(state, worker, dir)
             Rule()
             ProjectServers(state, dir, held)
+            Rule()
+            TextButton({
+                state.run { attempt { state.api.worker<JsonElement>(worker, "drop_project", dir) }.onFailure { error = it.message.orEmpty() } }
+            }) { Text(stringResource(R.string.drop_project), color = colors.er) }
+            Muted(stringResource(R.string.folder_stays))
             Rule()
             when {
                 got == null -> if (error.isEmpty()) Muted(stringResource(R.string.loading))

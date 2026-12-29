@@ -278,6 +278,7 @@ impl Render for Project {
             rows.push(line().child(ui::problem(self.error.clone(), cx)));
         }
         rows.push(line().child(self.sources.clone()));
+        rows.push(servers::list(&self.pool, &self.dir, cx));
         rows.push(
             line()
                 .child(muted(t("Папка на диске останется"), cx).flex_1())
@@ -287,7 +288,6 @@ impl Render for Project {
                         .on_click(cx.listener(|this, _, _, cx| this.drop_it(cx))),
                 ),
         );
-        rows.push(servers::list(&self.pool, &self.dir, cx));
         match &self.known {
             Some(known) => {
                 let about = &known.about;
