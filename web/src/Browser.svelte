@@ -3,7 +3,7 @@
   import { askHost, askSession } from "./api";
   import Icon from "./Icon.svelte";
   import { arrows } from "./rules";
-  import { fit, scale, Screen, typing } from "./screen.svelte";
+  import { fit, scale, Screen, typing } from "./remote.svelte";
   import { view } from "./view.svelte";
   import type { BrowserAbout, BrowserInput, BrowserRecord, Room, Row, View } from "./wire";
   import { t } from "./words";

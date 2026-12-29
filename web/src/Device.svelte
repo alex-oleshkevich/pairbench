@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import Icon from "./Icon.svelte";
   import Menu from "./Menu.svelte";
-  import { fit, scale, Screen, typing } from "./screen.svelte";
+  import { fit, scale, Screen, typing } from "./remote.svelte";
   import type { DeviceAbout, Room, Row, View } from "./wire";
   import { said, t } from "./words";
 
