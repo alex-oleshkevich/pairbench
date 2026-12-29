@@ -2,11 +2,13 @@ package dev.pairbench.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,25 +23,33 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.pairbench.Do
+import dev.pairbench.Tree
+import dev.pairbench.moment
+import dev.pairbench.projectName
 import dev.pairbench.R
 import dev.pairbench.Row
 import dev.pairbench.language
+import dev.pairbench.mentioned
 import dev.pairbench.titled
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-data class Groups(val pinned: List<Row>, val projects: List<Pair<String, List<Row>>>, val later: List<Row>, val done: List<Row>, val depth: Map<String, Int>)
+data class Groups(val pinned: List<Row>, val projects: List<Pair<Pair<String, String>, List<Row>>>, val later: List<Row>, val done: List<Row>, val depth: Map<String, Int>)
 
 fun isLater(row: Row, now: Long) =
-    row.folder?.startsWith("later:") == true && (row.folder.drop(6).toLongOrNull() ?: 0) > now && row.state != "waiting"
+    laterUntil(row)?.let { it > now } == true && row.state != "waiting"
+
+private fun laterUntil(row: Row) = row.folder?.takeIf { it.startsWith("later:") }?.drop(6)?.toLongOrNull()
 
 fun groups(rows: Collection<Row>, now: Long): Groups {
     val all = rows.filter { it.beside == null }
         .sortedByDescending { it.updated }
-    val open = all.filter { !it.archived }
+    val open = all.filter { !it.archived || it.state == "waiting" }
     val depth = HashMap<String, Int>()
     fun nested(list: List<Row>): List<Row> {
         val ids = list.mapTo(HashSet()) { it.id }
@@ -53,9 +63,9 @@ fun groups(rows: Collection<Row>, now: Long): Groups {
     }
     return Groups(
         nested(open.filter { it.folder == "pinned" }),
-        open.filter { it.folder != "pinned" && !isLater(it, now) }.groupBy { it.project }.map { it.key to nested(it.value) },
+        open.filter { it.folder != "pinned" && !isLater(it, now) }.groupBy { it.worker to it.project }.map { it.key to nested(it.value) },
         nested(open.filter { it.folder != "pinned" && isLater(it, now) }),
-        nested(all.filter { it.archived }),
+        nested(all.filter { it.archived && it.state != "waiting" }),
         depth,
     )
 }
@@ -86,7 +96,7 @@ fun SessionList(state: State, modifier: Modifier = Modifier) {
 
     Column(modifier.fillMaxSize()) {
         Header(stringResource(R.string.sessions)) {
-            Tap(Glyph.Search, stringResource(R.string.search)) { state.palette = true }
+            Tap(Glyph.Search, stringResource(R.string.search_commands)) { state.palette = true }
             Tap(Glyph.Gear, stringResource(R.string.settings)) { state.settings = "" }
             Tap(Glyph.Plus, stringResource(R.string.new_session)) { state.open(null); state.creating = true }
         }
@@ -98,8 +108,9 @@ fun SessionList(state: State, modifier: Modifier = Modifier) {
                 item("h-pinned") { Group(stringResource(R.string.pinned)) }
                 items(groups.pinned, { it.id }) { row(it) }
             }
-            for ((project, rows) in groups.projects) {
-                item("h-$project") { Group(folderName(project)) }
+            for ((place, rows) in groups.projects) {
+                val (worker, project) = place
+                item("h-$worker-$project") { Group(projectName(project, worker, link.workers.values)) }
                 items(rows, { it.id }) { row(it) }
             }
             if (link.rows.isEmpty()) item("empty") {
@@ -173,12 +184,13 @@ private fun SessionRow(state: State, row: Row, now: Long, depth: Int, rename: ()
                         "running" -> CircularProgressIndicator(Modifier.size(10.dp), colors.ac, 1.5.dp)
                         "waiting" -> Dot(colors.wa)
                         "failed" -> Dot(colors.er)
-                        else -> if (row.unread) Dot(colors.ac)
+                        else -> if (row.commands > 0) Box(Modifier.size(8.dp).border(1.5.dp, colors.ac, CircleShape))
+                        else if (row.unread) Dot(colors.ac)
                     }
                 }
                 Column(Modifier.weight(1f)) {
                     Text(
-                        LocalContext.current.titled(row.title).ifEmpty { stringResource(R.string.new_session) },
+                        mentioned(LocalContext.current.titled(row.title), state.link.rows).ifEmpty { stringResource(R.string.new_session) },
                         style = MaterialTheme.typography.bodyLarge, fontWeight = if (row.unread) FontWeight.SemiBold else FontWeight.Medium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
@@ -186,13 +198,14 @@ private fun SessionRow(state: State, row: Row, now: Long, depth: Int, rename: ()
                         "waiting" -> stringResource(R.string.state_waiting) to colors.wa
                         "failed" -> stringResource(R.string.state_failed) to colors.er
                         "running" -> stringResource(R.string.state_running) to colors.mu
-                        else -> stringResource(R.string.state_ready) to colors.mu
+                        else -> stringResource(if (row.commands > 0) R.string.state_background else R.string.state_ready) to colors.mu
                     }
                     val place = row.branch ?: folderName(row.project)
                     Text("$word, $place", color = color, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.width(8.dp))
-                Muted(ago(row.updated, now))
+                val until = laterUntil(row)
+                Muted(if (until != null && isLater(row, now)) stringResource(R.string.until_time, moment(until, now)) else ago(row.updated, now))
             }
             SessionMenu(state, row, menu, { menu = false }, rename)
         }
@@ -226,6 +239,28 @@ fun SessionMenu(state: State, row: Row, open: Boolean, close: () -> Unit, rename
     DropdownMenu(open, close) {
         if (sure) {
             Muted(stringResource(R.string.delete_sure), Modifier.widthIn(max = 260.dp).padding(horizontal = 12.dp, vertical = 8.dp), MaterialTheme.typography.bodyMedium)
+            var dirty by remember { mutableStateOf<Int?>(null) }
+            var path by remember { mutableStateOf(row.project) }
+            var unknown by remember { mutableStateOf(false) }
+            LaunchedEffect(row.id) {
+                attempt { state.api.session<Int>(row, "dirty") }.onSuccess { count ->
+                    if (count > 0) {
+                        val own = ((meta?.worktree as? JsonObject)?.get("path") as? JsonPrimitive)?.content ?: meta?.cwd?.ifEmpty { null }
+                        val tree = if (own != null || row.branch == null) null
+                        else attempt { state.api.worker<List<Tree>>(row.worker, "trees") }.getOrNull()?.find { row.id in it.sessions }
+                        path = own ?: tree?.path ?: row.project
+                    }
+                    dirty = count
+                }.onFailure { unknown = true }
+            }
+            val count = dirty
+            val warning = when {
+                unknown -> stringResource(R.string.dirty_unknown)
+                count == null -> stringResource(R.string.dirty_checking)
+                count > 0 -> stringResource(R.string.dirty_kept, count, path)
+                else -> null
+            }
+            warning?.let { Text(it, Modifier.widthIn(max = 260.dp).padding(horizontal = 12.dp, vertical = 8.dp), colors.wa, style = MaterialTheme.typography.bodyMedium) }
             Choice(stringResource(R.string.delete), color = colors.er) { run { link.to(row.id, Do.delete) } }
             Choice(stringResource(R.string.cancel)) { sure = false }
         } else if (adding) {
@@ -247,7 +282,7 @@ fun SessionMenu(state: State, row: Row, open: Boolean, close: () -> Unit, rename
                 Choice(stringResource(R.string.later_tomorrow)) { run { link.to(row.id, Do.folder("later:${later(0)}")) } }
             }
             Choice(stringResource(R.string.mark_unread)) { run { link.to(row.id, Do.unread(true)) } }
-            Choice(stringResource(R.string.duplicate)) { run { state.duplicate(row.id) } }
+            Choice(stringResource(R.string.duplicate), stringResource(R.string.duplicate_about)) { run { state.duplicate(row.id) } }
             if (meta != null) {
                 Choice(stringResource(R.string.add_folder), enabled = !working) { adding = true }
                 for (dir in extra) Choice(stringResource(R.string.drop_folder, folderName(dir)), dir, enabled = !working) { run { link.to(row.id, Do.dropFolder(dir)) } }
@@ -255,7 +290,7 @@ fun SessionMenu(state: State, row: Row, open: Boolean, close: () -> Unit, rename
             }
             val movable = link.workers[row.worker]?.online == true && link.workers.values.any { it.online && it.name != row.worker }
             if (movable) Choice(stringResource(R.string.move_menu)) { run { state.moving = row } }
-            Choice(stringResource(if (row.archived) R.string.undone else R.string.finish)) { run { link.to(row.id, Do.done(!row.archived)) } }
+            Choice(stringResource(if (row.archived) R.string.undone else if (working) R.string.stop_finish else R.string.finish)) { run { link.to(row.id, Do.done(!row.archived)) } }
             Rule()
             Choice(stringResource(R.string.delete), color = colors.er) { sure = true }
         }

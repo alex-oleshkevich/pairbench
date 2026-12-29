@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -96,18 +97,19 @@ fun Issues(state: State, spot: Spot, phone: Boolean) {
                 if (error.isEmpty()) Muted(stringResource(R.string.loading))
                 return@Body
             }
+            val context = LocalContext.current
             Text(shown.title, style = MaterialTheme.typography.titleMedium)
             val word = if (closed(shown.state)) stringResource(R.string.issue_closed) else if (shown.state.uppercase() == "OPEN") stringResource(R.string.pull_open) else shown.state
             val who = if (shown.assignees.isEmpty()) "" else ". " + stringResource(R.string.assignees, shown.assignees.joinToString())
             Muted((listOfNotNull(word, shown.author) + shown.labels).filter { it.isNotEmpty() }.joinToString(", ") + who)
             if (shown.text.isNullOrEmpty()) Muted(stringResource(R.string.no_description))
-            else Markdown(shown.text, { _, _ -> })
+            else Markdown(unpictured(shown.text) { picture(it).text(context) }, { _, _ -> })
             Text(stringResource(R.string.comments), style = MaterialTheme.typography.titleSmall)
             if (shown.comments.isEmpty()) Muted(stringResource(R.string.no_comments))
             for (c in shown.comments) Column {
                 val time = runCatching { Instant.parse(c.time).epochSecond }.getOrNull()
                 Muted((c.author ?: stringResource(R.string.somebody)) + (time?.let { ", " + ago(it, now) } ?: ""))
-                Markdown(c.text, { _, _ -> })
+                Markdown(unpictured(c.text) { picture(it).text(context) }, { _, _ -> })
             }
             Field(comment, { comment = it; state.store.put(draft, it.ifEmpty { null }) }, stringResource(R.string.comment_in, service), lines = 3)
             Secondary(stringResource(if (busy == "comment") R.string.sending_review else R.string.send), enabled = busy.isEmpty() && comment.isNotBlank()) {

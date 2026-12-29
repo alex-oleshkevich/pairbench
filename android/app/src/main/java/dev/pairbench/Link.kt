@@ -54,6 +54,8 @@ class Link(private val scope: CoroutineScope, private val client: WebSocket.Fact
     var commands by mutableStateOf(load())
         private set
     var problem by mutableStateOf<String?>(null)
+    var version by mutableStateOf("")
+        private set
     var visible = false
         set(value) {
             field = value
@@ -68,6 +70,7 @@ class Link(private val scope: CoroutineScope, private val client: WebSocket.Fact
     var word: (String) -> String = { it }
     var onRow: (Row?, Row) -> Unit = { _, _ -> }
     var onRequests: (String, List<Request>) -> Unit = { _, _ -> }
+    var onFlow: (String) -> Unit = {}
 
     /** Counts what was put back into a draft, so that the message box reads it again. */
     val returned = mutableStateMapOf<String, Int>()
@@ -202,23 +205,23 @@ class Link(private val scope: CoroutineScope, private val client: WebSocket.Fact
         for (id in listOfNotNull(current, beside)) if (visible && rows[id]?.unread == true) to(id, Do.unread(false))
     }
 
-    fun to(session: String, what: JsonElement, worker: String? = rows[session]?.worker) {
+    fun to(session: String, what: JsonElement, worker: String? = rows[session]?.worker, secret: Boolean = false) {
         if (worker == null) return
         val submit = (what as? JsonObject)?.get("submit")
         val message = submit?.jsonObject?.get("prompt")?.jsonObject?.get("text")?.jsonPrimitive?.content
-        command(worker, Out.to(session, what), session.takeIf { message != null }, message)
+        command(worker, Out.to(session, what), session.takeIf { message != null }, message, secret)
         // There may be another request behind the answered one.
         if ((what as? JsonObject)?.containsKey("answer") == true && heard.remove(session)) watch()
     }
 
-    fun switchTo(session: String, agent: String, model: String? = null) {
+    fun switchTo(session: String, agent: String, model: String? = null, effort: String? = null) {
         val worker = rows[session]?.worker ?: return
-        command(worker, Out.switch(session, agent, model))
+        command(worker, Out.switch(session, agent, model, effort))
     }
 
-    fun rewind(session: String, item: String, files: Boolean) {
-        val worker = rows[session]?.worker ?: return
-        command(worker, Out.rewind(session, item, files))
+    suspend fun rewound(session: String, item: String, files: Boolean) {
+        val worker = rows[session]?.worker ?: error(say(R.string.session_gone))
+        answer(command(worker, Out.rewind(session, item, files)))
     }
 
     suspend fun create(worker: String, session: JsonObject, prompt: JsonObject): String =
@@ -237,8 +240,8 @@ class Link(private val scope: CoroutineScope, private val client: WebSocket.Fact
 
     private suspend fun answer(id: String): String = CompletableDeferred<String>().also { answers[id] = it }.await()
 
-    private fun command(worker: String, what: JsonElement, session: String? = null, message: String? = null): String {
-        val command = Command(UUID.randomUUID().toString(), worker, what, session, message)
+    private fun command(worker: String, what: JsonElement, session: String? = null, message: String? = null, secret: Boolean = false): String {
+        val command = Command(UUID.randomUUID().toString(), worker, what, session, message, secret = secret)
         keep(commands + command)
         prompt(what)?.let { mine += it.text }
         if (status == Status.Open) send(Out.command(command))
@@ -252,7 +255,8 @@ class Link(private val scope: CoroutineScope, private val client: WebSocket.Fact
 
     private fun keep(next: List<Command>) {
         commands = next
-        store.put("outbox", JSON.encodeToString(ListSerializer(Command.serializer()), next))
+        // An answer to a secret question is kept in memory only.
+        store.put("outbox", JSON.encodeToString(ListSerializer(Command.serializer()), next.filterNot { it.secret }))
     }
 
     private fun send(message: JsonElement) {
@@ -277,7 +281,6 @@ class Link(private val scope: CoroutineScope, private val client: WebSocket.Fact
         val listener = object : WebSocketListener() {
             val pieces = okio.Buffer()
 
-            override fun onOpen(webSocket: WebSocket, response: Response) = on(webSocket) { send(Out.hello(key)) }
             override fun onMessage(webSocket: WebSocket, text: String) = take(webSocket, Result.success(text))
             // Unpacked on the socket's own thread, so the order is the one of arrival.
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
@@ -292,7 +295,8 @@ class Link(private val scope: CoroutineScope, private val client: WebSocket.Fact
                 lost()
             }
         }
-        socket = client.newWebSocket(okhttp3.Request.Builder().url(url).build(), listener)
+        // Queued before anything else can be: the host refuses a socket that opens with another message.
+        socket = client.newWebSocket(okhttp3.Request.Builder().url(url).build(), listener).apply { send(Out.hello(key).toString()) }
         listen()
     }
 
@@ -335,6 +339,8 @@ class Link(private val scope: CoroutineScope, private val client: WebSocket.Fact
                 val first = status != Status.Open
                 status = Status.Open
                 val list = body.jsonObject
+                list["version"]?.jsonPrimitive?.content?.let { version = it }
+                if (first && problem?.contains(say(R.string.no_link_to_host)) == true) problem = null
                 val sessions = JSON.decodeFromJsonElement(ListSerializer(Row.serializer()), list.getValue("sessions"))
                 val ids = sessions.map { it.id }.toSet()
                 rows.keys.filter { it !in ids }.forEach(::forget)
@@ -375,7 +381,8 @@ class Link(private val scope: CoroutineScope, private val client: WebSocket.Fact
                 val news = body.jsonObject["news"] as? JsonObject
                 val said = news?.get("message") as? JsonArray
                 if (said != null && said[0].jsonPrimitive.content != "info") problem = word(said[1].jsonPrimitive.content)
-                val back = (news?.get("unsent") ?: news?.get("refused")) as? JsonArray
+                // A refused message stays in the conversation, so only an unsent one goes back to the box.
+                val back = news?.get("unsent") as? JsonArray
                 val prompt = back?.getOrNull(1)?.let(::words)
                 // Every client hears of it, only the one that sent it takes it back.
                 if (prompt != null && mine.remove(prompt.text)) giveBack(back[0].jsonPrimitive.content, prompt)
@@ -391,7 +398,9 @@ class Link(private val scope: CoroutineScope, private val client: WebSocket.Fact
 
     private fun worker(body: JsonElement) {
         val worker = JSON.decodeFromJsonElement<Worker>(body)
-        workers[worker.name] = worker
+        val old = workers.put(worker.name, worker)
+        if (old != null && worker.failed > old.failed) onFlow("failed")
+        else if (old != null && worker.waiting > old.waiting) onFlow("waiting")
     }
 
     private fun took(row: Row) {

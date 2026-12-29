@@ -60,14 +60,20 @@ private fun Entry(name: String, about: String, edit: () -> Unit, remove: () -> U
 
 @Composable
 private fun ProjectBoxes(state: State, chosen: List<String>, change: (List<String>) -> Unit) {
-    Muted(stringResource(R.string.projects_none_all))
+    Muted(stringResource(if (chosen.isEmpty()) R.string.in_all_projects else R.string.in_chosen_projects))
     Boxes(state, chosen, change)
 }
 
 @Composable
 private fun Boxes(state: State, chosen: List<String>, change: (List<String>) -> Unit) {
-    val all = (state.link.workers.values.flatMap { it.projects } + chosen).distinct()
-    Column { for (dir in all) Tick(folderName(dir), dir in chosen) { change(if (it) chosen + dir else chosen - dir) } }
+    val workers = state.link.workers.values
+    val all = (workers.flatMap { it.projects } + chosen).distinct()
+    Column {
+        for (dir in all) {
+            val name = workers.sortedBy { it.name }.find { dir in it.projects }?.let { projectName(dir, it.name, workers) } ?: folderName(dir)
+            Tick(name, dir in chosen) { change(if (it) chosen + dir else chosen - dir) }
+        }
+    }
 }
 
 @Composable

@@ -14,6 +14,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -49,7 +50,7 @@ fun Doing(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) {
             val agents = tasks.count { it.agent }
             val count = listOfNotNull(
                 if (agents > 0) stringResource(R.string.tasks_agents, agents) else null,
-                if (tasks.size > agents) stringResource(R.string.tasks_commands, tasks.size - agents) else null,
+                if (tasks.size > agents) pluralStringResource(R.plurals.background_commands, tasks.size - agents, tasks.size - agents) else null,
             ).joinToString(", ").replaceFirstChar(Char::uppercase)
             Summary(count, listed) { listed = !listed }
             if (listed) Tasks(state, row, copy, tasks)

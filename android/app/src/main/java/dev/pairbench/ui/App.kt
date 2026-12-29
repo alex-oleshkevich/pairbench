@@ -16,6 +16,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.pairbench.R
+import dev.pairbench.PullInfo
+import dev.pairbench.projectName
+import dev.pairbench.mentioned
 import dev.pairbench.Row
 import dev.pairbench.Status
 import dev.pairbench.cards
@@ -166,8 +169,11 @@ private fun Single(state: State, row: Row, back: (() -> Unit)?, modifier: Modifi
 private fun AgentHeader(state: State, row: Row, back: (() -> Unit)?, on: Boolean, toggle: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
-    Header(androidx.compose.ui.platform.LocalContext.current.titled(row.title).ifEmpty { stringResource(R.string.new_session) }, back, listOfNotNull(folderName(row.project), row.branch).joinToString(", ")) {
-        Tap(Glyph.Search, stringResource(R.string.search)) { state.palette = true }
+    val meta = state.link.copy.head?.meta?.takeIf { it.id == row.id }
+    val own = if (meta != null && meta.worktree == null) stringResource(R.string.project_folder) else null
+    val place = listOfNotNull(projectName(row.project, row.worker, state.link.workers.values), own, row.branch).joinToString(", ")
+    Header(mentioned(androidx.compose.ui.platform.LocalContext.current.titled(row.title), state.link.rows).ifEmpty { stringResource(R.string.new_session) }, back, place) {
+        Tap(Glyph.Search, stringResource(R.string.search_commands)) { state.palette = true }
         Tap(Glyph.Panel, stringResource(R.string.work_area), tint = if (on) colors.ac else colors.ink, onClick = toggle)
         Box {
             Tap(Glyph.More, stringResource(R.string.session_menu)) { menu = true }
@@ -203,16 +209,27 @@ private fun Agent(state: State, row: Row, modifier: Modifier) {
 
 @Composable
 fun Work(state: State, row: Row, modifier: Modifier = Modifier) {
+    var info by remember(row.id, state.folder) { mutableStateOf<PullInfo?>(null) }
+    val turn = state.link.copy.head?.meta?.inTurn
+    LaunchedEffect(row.id, state.folder, state.link.status, turn) {
+        attempt { state.api.session<PullInfo?>(row, "pull", dir = otherFolder(state)) }.onSuccess { info = it }
+    }
+    val local = info?.takeIf { !it.remote }
+    val android = state.link.workers[row.worker]?.android?.contains(row.project) == true
+    val tab = if (state.tab == "pull" && local != null) "files" else state.tab
     Column(modifier.fillMaxSize()) {
         Tabs(
-            listOf(
-                "files" to stringResource(R.string.tab_files), "terminal" to stringResource(R.string.tab_terminal), "pull" to "PR",
-                "browser" to stringResource(R.string.tab_browser), "device" to stringResource(R.string.tab_device),
+            listOfNotNull(
+                "files" to stringResource(R.string.tab_files), "terminal" to stringResource(R.string.tab_terminal),
+                ("pull" to "PR").takeIf { local == null },
+                "browser" to stringResource(R.string.tab_browser),
+                ("device" to stringResource(R.string.tab_device)).takeIf { android || tab == "device" },
             ),
-            state.tab,
+            tab,
         ) { state.tab = it }
-        if (state.tab == "files" || state.tab == "pull") FolderPick(state)
-        when (state.tab) {
+        if (tab == "files" || tab == "pull") FolderPick(state)
+        if (tab == "files" && local != null) LocalWork(state, row, local)
+        when (tab) {
             "terminal" -> Terminals(state, row)
             "pull" -> PullPanel(state, row)
             "browser" -> Remote(state, row, false)
@@ -234,5 +251,16 @@ private fun FolderPick(state: State) {
             state.file = null
             close()
         }
+    }
+}
+
+@Composable
+private fun LocalWork(state: State, row: Row, info: PullInfo) {
+    val commit = stringResource(R.string.ask_commit)
+    val target = info.base?.ifEmpty { null } ?: stringResource(R.string.main_branch)
+    val merge = stringResource(R.string.ask_merge, target, row.project)
+    androidx.compose.foundation.layout.Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp)) {
+        if (info.dirty > 0) Secondary(stringResource(R.string.commit_work)) { state.tell(row.id, commit) }
+        if (row.branch != null) Secondary(stringResource(R.string.merge_into, target)) { state.tell(row.id, merge) }
     }
 }

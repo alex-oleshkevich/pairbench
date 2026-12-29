@@ -14,6 +14,7 @@ import androidx.compose.runtime.LaunchedEffect
 import dev.pairbench.ui.App
 import dev.pairbench.ui.State
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
 class Prefs(context: Context) : Store {
@@ -25,10 +26,20 @@ class Prefs(context: Context) : Store {
 class Pairbench : Application() {
     lateinit var state: State
         private set
+    lateinit var notices: Notices
+        private set
+    private lateinit var push: Push
+    private val scope = MainScope()
+
+    fun registerPush() {
+        scope.launch {
+            state.woken = push.register()
+            if (state.woken) Watch.stop(this@Pairbench)
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
-        val scope = MainScope()
         val client = OkHttpClient()
         val store = Prefs(this)
         val link = Link(scope, client, store, ::getString)
@@ -36,9 +47,11 @@ class Pairbench : Application() {
         link.word = ::said
         api.word = ::said
         state = State(link, api, store, client, scope)
-        val notices = Notices(this, link)
+        notices = Notices(this, link)
+        push = Push(this, api, store)
         link.onRow = notices::row
         link.onRequests = notices::requests
+        link.onFlow = notices::flow
         link.notify = true
         state.onBackground = { if (it) Watch.start(this) else Watch.stop(this) }
         link.start()
@@ -59,6 +72,7 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(bars, bars)
             }
             LaunchedEffect(state.link.status) {
+                if (state.link.status == Status.Open) (application as Pairbench).registerPush()
                 if (state.link.status == Status.Open && Build.VERSION.SDK_INT >= 33 && state.store.get("asked") == null) {
                     state.store.put("asked", "true")
                     requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 0)
@@ -84,7 +98,7 @@ class MainActivity : ComponentActivity() {
         state.link.visible = true
         state.link.hurry()
         // A service may not be started from the background, so it is brought back here.
-        if (state.background) Watch.start(this)
+        if (state.background && !state.woken) Watch.start(this)
     }
 
     override fun onStop() {
@@ -104,6 +118,11 @@ class MainActivity : ComponentActivity() {
             else -> null
         }
         if (said != null) entrance(said)?.takeIf { it.code != null }?.let { state.entrance = it }
-        intent.getStringExtra(SESSION)?.let(state::open)
+        intent.getStringExtra(SESSION)?.let {
+            if (it == FLOW) {
+                state.open(null)
+                state.screen = "flows"
+            } else state.open(it)
+        }
     }
 }
