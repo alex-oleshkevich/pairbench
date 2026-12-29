@@ -135,7 +135,7 @@ impl Session {
         // Who wrote what is left, and who goes on with it.
         let mut handoffs = self.items[from..].iter().filter_map(names_of);
         let handoff = handoffs.next().map(|(left, to)| {
-            let to = handoffs.last().map_or(to, |(_, to)| to);
+            let to = handoffs.next_back().map_or(to, |(_, to)| to);
             (left.to_owned(), to.to_owned())
         });
         let cut = Event::Cut { id: gone[0].clone() };
