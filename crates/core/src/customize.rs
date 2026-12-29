@@ -454,7 +454,7 @@ impl Customizations {
 
     /// Whether a file belongs to a rule, a skill or a plugin, so the agent may read it.
     pub fn brings(&self, file: &Path) -> bool {
-        let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.into());
+        let real = |path: &Path| crate::rules::resolve(path, path);
         let file = real(file);
         let skills = self.skills.iter().map(|s| match s.is_workflow() {
             true => real(&s.path),

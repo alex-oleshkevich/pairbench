@@ -54,6 +54,15 @@ impl Drop for SessionGuard {
     }
 }
 
+#[cfg(target_os = "linux")]
+use libc::ptsname_r;
+
+// macOS has it, the libc crate does not say so.
+#[cfg(target_os = "macos")]
+unsafe extern "C" {
+    fn ptsname_r(fd: libc::c_int, name: *mut libc::c_char, size: libc::size_t) -> libc::c_int;
+}
+
 fn open(size: Size) -> std::io::Result<(File, File)> {
     let failed = std::io::Error::last_os_error;
     // Another program that starts at the same moment must not inherit this end.
@@ -73,7 +82,7 @@ fn open(size: Size) -> std::io::Result<(File, File)> {
             && libc::fcntl(fd, libc::F_SETFL, libc::O_RDWR | libc::O_NONBLOCK) == 0
             && libc::grantpt(fd) == 0
             && libc::unlockpt(fd) == 0
-            && libc::ptsname_r(fd, name.as_mut_ptr(), name.len()) == 0
+            && ptsname_r(fd, name.as_mut_ptr(), name.len()) == 0
     };
     if !ready {
         return Err(failed());

@@ -261,6 +261,9 @@ fn runs_what_is_typed(words: &[String]) -> bool {
     let name = name.rsplit('/').next().unwrap_or(name).trim_start_matches('-');
     // `tmux: client` is the name it gives itself.
     let name = name.split([':', ' ']).next().unwrap_or(name);
+    // On macOS the program of `python3` is `Python`.
+    let name = name.to_ascii_lowercase();
+    let name = name.as_str();
     let shell = matches!(
         name,
         "sh" | "bash" | "dash" | "ash" | "zsh" | "fish" | "ksh" | "mksh" | "tcsh" | "csh" | "nu" | "pwsh" | "elvish"

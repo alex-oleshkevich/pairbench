@@ -730,7 +730,6 @@ fn a_crash_shows_stderr() {
     );
 }
 
-#[cfg(target_os = "linux")]
 fn quitting_leaves_no_agents() {
     let mut run = start(agent(Backend::Claude, "claude"), |_| {});
     run.prompt("grandchild");
@@ -742,17 +741,15 @@ fn quitting_leaves_no_agents() {
         .collect();
     assert_eq!(pids.len(), 2);
     let alive = |pid: &u32| {
-        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
-        !stat.is_empty() && !stat.contains(") Z ")
+        let told = std::process::Command::new("ps").args(["-o", "stat=", "-p", &pid.to_string()]).output();
+        let stat = String::from_utf8(told.unwrap().stdout).unwrap();
+        !stat.trim().is_empty() && !stat.trim().starts_with('Z')
     };
     assert!(pids.iter().all(alive));
     run.runtime.shutdown();
     std::thread::sleep(Duration::from_millis(100));
     assert!(!pids.iter().any(alive), "agent or its child survived");
 }
-
-#[cfg(not(target_os = "linux"))]
-fn quitting_leaves_no_agents() {}
 
 /// Two of them run. The one that is stopped goes, and the other stays after the turn.
 fn one_subagent_can_be_stopped() {
@@ -1356,7 +1353,7 @@ fn openai_terminal_app_in_the_sandbox() {
 fn openai_terminal_app_in_smart_mode() {
     let app = |args: &str| call(debil_core::tui::NAME, args);
     for level in [sandbox::Level::Off, sandbox::Level::Offline] {
-        if level != sandbox::Level::Off && sandbox::problem(level).is_some() {
+        if level != sandbox::Level::Off && !sandbox::blocks_all() {
             continue;
         }
         let (mut agent, _bodies) = server(vec![
@@ -1667,7 +1664,7 @@ fn openai_tool_loop() {
 }
 
 fn openai_commands_in_a_sandbox() {
-    if sandbox::problem(sandbox::Level::Offline).is_some() {
+    if !sandbox::blocks_all() {
         return;
     }
     let (mut agent, bodies) = server(vec![

@@ -18,6 +18,7 @@ pub const SILENCE: Duration = Duration::from_secs(25);
 const PACKED: usize = 64 * 1024;
 const PIECE: usize = 32 * 1024;
 /// What the system may hold back per connection; more would delay everything that comes after it.
+#[cfg(target_os = "linux")]
 const UNSENT: u32 = 64 * 1024;
 /// Of a message once it is unpacked.
 pub const LARGEST: usize = 256 * 1024 * 1024;

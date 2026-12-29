@@ -948,10 +948,10 @@ mod tests {
     #[test]
     fn reads_servers_and_rules_for_every_project() {
         let w = Path::new("/w");
-        let read = Subject::Read("/etc/hosts".into());
-        let rules = [rule(Effect::Allow, "Read(/etc/*)")];
+        let read = Subject::Read("/data/hosts".into());
+        let rules = [rule(Effect::Allow, "Read(/data/*)")];
         assert_eq!(decide(&rules, &read, w, w), Some(Effect::Allow));
-        assert_eq!(read.patterns(w), ["Read(/etc/hosts)"]);
+        assert_eq!(read.patterns(w), ["Read(/data/hosts)"]);
         let keys = [rule(Effect::Deny, "Read(~/.ssh/**)")];
         let key = Subject::Read(crate::config::home().join(".ssh/id_x"));
         assert_eq!(decide(&keys, &key, w, w), Some(Effect::Deny));

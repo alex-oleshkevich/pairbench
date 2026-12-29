@@ -1537,7 +1537,9 @@ pub fn remove_worktree(repo: &Path, path: &Path) -> Result<Removed> {
     }
     let list = git(repo, &["worktree", "list", "--porcelain"])?;
     let known = list.lines().filter_map(|l| l.strip_prefix("worktree "));
-    if !known.skip(1).any(|p| Path::new(p) == path) {
+    // Git tells the path behind a link, such as /var on macOS.
+    let real = crate::rules::resolve(repo, path);
+    if !known.skip(1).any(|p| Path::new(p) == path || Path::new(p) == real) {
         bail!("git worktree: {} is not one", path.display());
     }
     if !path.exists() {

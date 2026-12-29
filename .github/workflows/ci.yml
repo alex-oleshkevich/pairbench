@@ -1,0 +1,111 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest Ubuntu there is: a program does not start on a glibc older than the one it was built on.
+          - os: ubuntu-24.04
+            target: x86_64-linux
+          - os: macos-latest
+            target: arm64-macos
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci && npm run check && node --test 'tests/*.test.ts' && npm run build
+        working-directory: web
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libwayland-dev libx11-dev libx11-xcb-dev \
+            libxcb1-dev libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev libfontconfig-dev \
+            libfreetype-dev libvulkan1 mesa-vulkan-drivers
+      - run: |
+          rustup toolchain install 1.100 --profile minimal --component clippy
+          rustup default 1.100
+      # What is published is built without a cache.
+      - if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      # For trying a branch by hand. Without the overrides the icons are read from the disk of the runner.
+      - if: ${{ !cancelled() && runner.os == 'Linux' && github.event_name == 'push' && github.ref_type == 'branch' }}
+        run: |
+          cargo build --locked -p pairbench -p pairbench-desktop --features pairbench-desktop/driver \
+            --config 'profile.dev.package.gpui-kit-assets.debug-assertions=false' \
+            --config 'profile.dev.package.rust-embed.debug-assertions=false'
+          mkdir -p pairbench/bin pairbench/share/pairbench
+          cp target/debug/pairbench target/debug/pairbench-desktop pairbench/bin
+          cp -r web/dist pairbench/share/pairbench/web
+          tar -czf pairbench-linux.tar.gz pairbench
+      - if: ${{ !cancelled() && runner.os == 'Linux' && github.event_name == 'push' && github.ref_type == 'branch' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: pairbench-linux
+          path: pairbench-linux.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+      - if: ${{ !cancelled() }}
+        run: cargo test --workspace --locked --no-fail-fast
+
+      - if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          NAME: pairbench-${{ github.ref_name }}-${{ matrix.target }}
+        run: |
+          cargo build --release --locked -p pairbench -p pairbench-desktop
+          mkdir -p "$NAME/bin" "$NAME/share/pairbench"
+          cp target/release/pairbench target/release/pairbench-desktop "$NAME/bin"
+          cp -r web/dist "$NAME/share/pairbench/web"
+          cp README.md "$NAME"
+          if [ "$RUNNER_OS" = Linux ]; then cp install.sh "$NAME"; fi
+          tar -czf "$NAME.tar.gz" "$NAME"
+      - if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.target }}
+          path: pairbench-*.tar.gz
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - uses: actions/attest@v4
+        with:
+          subject-path: pairbench-*.tar.gz
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          case $TAG in *-*) pre=--prerelease ;; *) pre= ;; esac
+          gh release create "$TAG" pairbench-*.tar.gz --verify-tag --generate-notes $pre

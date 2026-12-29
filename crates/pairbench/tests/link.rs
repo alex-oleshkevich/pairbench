@@ -565,6 +565,12 @@ async fn the_conversation_outlives_the_worker() {
     phone
         .until("the answer", has(&id, &answered("Скажи 30", 30)))
         .await;
+    phone
+        .until("the end of the turn", |s| {
+            let head = s.copies[&id].0.0.head.as_ref()?;
+            (!head.meta.in_turn).then_some(())
+        })
+        .await;
     world.worker.stop();
     phone
         .until("the worker to go", |s| (!s.online).then_some(()))
