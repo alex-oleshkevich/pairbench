@@ -1,0 +1,503 @@
+use crate::theme::palette;
+use crate::words::{fill, is_english, t};
+use chrono::{DateTime, Datelike as _, Local};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
+use gpui_kit::component::text::TextView;
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{Icon, Selectable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::LazyLock;
+
+pub const BAR: Pixels = px(34.);
+pub const STATUS: Pixels = px(26.);
+pub const SIDE: Pixels = px(226.);
+pub const SMALL: Pixels = px(12.);
+
+/// The main button of a place. There is one at most.
+pub fn solid(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
+    Button::new(id).primary().small().label(label)
+}
+
+pub fn plain(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
+    Button::new(id).outline().small().label(label)
+}
+
+/// Grey text or an icon with a background only under the pointer.
+pub fn quiet(id: impl Into<ElementId>, cx: &App) -> Button {
+    let p = palette(cx);
+    let look = ButtonCustomVariant::new(cx)
+        .color(transparent_black())
+        .foreground(p.muted)
+        .hover(p.hover)
+        .hover_foreground(p.ink)
+        .active(p.line);
+    Button::new(id).small().compact().custom(look)
+}
+
+/// `name` is read aloud and shown under the pointer.
+pub fn icon(id: impl Into<ElementId>, icon: IconName, name: &'static str, cx: &App) -> Button {
+    quiet(id, cx)
+        .icon(icon)
+        .accessibility_label(name)
+        .tooltip(name)
+}
+
+pub fn muted(text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .text_size(SMALL)
+        .text_color(palette(cx).muted)
+        .child(text.into())
+}
+
+pub fn heading(text: impl Into<SharedString>) -> Div {
+    div()
+        .text_size(px(17.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(text.into())
+}
+
+pub fn title(text: impl Into<SharedString>) -> Div {
+    div().font_weight(FontWeight::SEMIBOLD).child(text.into())
+}
+
+pub fn problem(text: impl Into<SharedString>, cx: &App) -> Div {
+    div().text_color(palette(cx).danger).child(text.into())
+}
+
+/// Rows with lines between them inside a border.
+pub fn card(cx: &App) -> Div {
+    let p = palette(cx);
+    v_flex()
+        .w_full()
+        .border_1()
+        .border_color(p.line)
+        .rounded(px(7.))
+        .bg(p.surface)
+}
+
+/// Something that waits for the person.
+pub fn asking(cx: &App) -> Div {
+    let p = palette(cx);
+    v_flex()
+        .w_full()
+        .gap(px(8.))
+        .px(px(12.))
+        .py(px(11.))
+        .border_1()
+        .border_color(p.warning)
+        .rounded(px(7.))
+        .bg(p.warning_soft)
+}
+
+/// The words in the middle of a place with nothing in it.
+pub fn blank(text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .p(px(24.))
+        .text_center()
+        .text_color(palette(cx).muted)
+        .child(text.into())
+}
+
+/// A bar above a list or a page.
+pub fn bar(cx: &App) -> Div {
+    h_flex()
+        .h(BAR)
+        .flex_none()
+        .w_full()
+        .px(px(10.))
+        .gap(px(6.))
+        .border_b_1()
+        .border_color(palette(cx).line)
+}
+
+/// One of a few choices next to each other.
+pub fn choice(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    on: bool,
+    cx: &App,
+) -> Button {
+    let p = palette(cx);
+    quiet(id, cx)
+        .label(label)
+        .selected(on)
+        .when(on, |this| this.bg(p.chosen).text_color(p.ink))
+}
+
+pub fn row(id: impl Into<ElementId>, on: bool, cx: &App) -> Stateful<Div> {
+    let p = palette(cx);
+    h_flex()
+        .id(id)
+        .min_h(px(26.))
+        .px(px(8.))
+        .gap(px(7.))
+        .rounded(px(4.))
+        .cursor_pointer()
+        .when(on, |this| this.bg(p.chosen))
+        .when(!on, |this| this.hover(|style| style.bg(p.hover)))
+}
+
+pub fn symbol(icon: IconName, cx: &App) -> Icon {
+    Icon::new(icon).size(px(14.)).text_color(palette(cx).muted)
+}
+
+pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let text = text.into();
+    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
+}
+
+/// Shows characters that could hide a part of a command.
+pub fn visible(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        let hidden = matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}' | '\u{00ad}');
+        if hidden || (c.is_control() && c != '\n' && c != '\t') {
+            out.push_str(&format!("⟨U+{:04X}⟩", c as u32));
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+pub fn is_web_link(url: &str) -> bool {
+    let lower = url.trim().to_ascii_lowercase();
+    lower.starts_with("https://") || lower.starts_with("http://")
+}
+
+/// What an agent or another person wrote. It can repeat anything, so pictures are not loaded
+/// and only links to the web open.
+pub fn document(id: impl Into<ElementId>, text: impl Into<SharedString>) -> TextView {
+    TextView::markdown(id, text)
+        .selectable(true)
+        .image_source(|_| ImageSource::from("icons/image-off.svg"))
+        .on_link_click(|url, click, _, cx| {
+            if is_web_link(url) && !click.is_right_click() {
+                cx.open_url(url);
+            }
+        })
+        .link_tooltip(|url, window, cx| Tooltip::new(visible(url)).build(window, cx))
+}
+
+/// The same for a chat, where a new line is meant as one.
+pub fn markdown(id: impl Into<ElementId>, text: &str) -> TextView {
+    document(id, hard_breaks(text))
+}
+
+// The kit parses only the last block again while the result grows at its end.
+fn hard_breaks(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 16);
+    let mut fence: Option<&str> = None;
+    let mut lines = text.split('\n').peekable();
+    while let Some(line) = lines.next() {
+        out.push_str(line);
+        let start = line.trim_start();
+        let marker = ["```", "~~~"].into_iter().find(|m| start.starts_with(m));
+        match (fence, marker) {
+            (None, Some(marker)) => fence = Some(marker),
+            (Some(open), Some(marker)) if open == marker => fence = None,
+            (None, None) if !start.is_empty() && lines.peek().is_some() => out.push_str("  "),
+            _ => {}
+        }
+        if lines.peek().is_some() {
+            out.push('\n');
+        }
+    }
+    out
+}
+
+pub fn folder_name(path: &Path) -> String {
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    name.to_string_lossy().into_owned()
+}
+
+pub fn session_name(row: &pairbench::wire::Row) -> String {
+    match row.title.as_str() {
+        "" => t("Новая сессия").into(),
+        title => said_title(title),
+    }
+}
+
+pub use crate::words::many;
+
+fn month(at: u32) -> &'static str {
+    [
+        t("янв."),
+        t("февр."),
+        t("мар."),
+        t("апр."),
+        t("мая"),
+        t("июн."),
+        t("июл."),
+        t("авг."),
+        t("сент."),
+        t("окт."),
+        t("нояб."),
+        t("дек."),
+    ][at as usize]
+}
+
+fn weekday(time: DateTime<Local>) -> &'static str {
+    let days = [
+        t("пн"),
+        t("вт"),
+        t("ср"),
+        t("чт"),
+        t("пт"),
+        t("сб"),
+        t("вс"),
+    ];
+    days[time.weekday().num_days_from_monday() as usize]
+}
+
+fn local(second: u64) -> DateTime<Local> {
+    let time = DateTime::from_timestamp(second as i64, 0).unwrap_or_default();
+    time.with_timezone(&Local)
+}
+
+/// How long ago a second of Unix time was.
+pub fn ago(second: u64) -> String {
+    match debil_core::store::now().saturating_sub(second) {
+        0..60 => t("сейчас").into(),
+        s @ 60..3600 => fill("{0} мин", &[&(s / 60)]),
+        s @ 3600..86_400 => fill("{0} ч", &[&(s / 3600)]),
+        86_400..172_800 => t("вчера").into(),
+        172_800..604_800 => weekday(local(second)).into(),
+        _ => day(second),
+    }
+}
+
+fn day(second: u64) -> String {
+    let time = local(second);
+    let month = month(time.month0());
+    match is_english() {
+        true => format!("{month} {}", time.day()),
+        false => format!("{} {month}", time.day()),
+    }
+}
+
+/// The time of day, with the date unless it is today.
+pub fn moment(second: u64) -> String {
+    let time = local(second);
+    let clock = time.format("%H:%M");
+    if time.date_naive() == Local::now().date_naive() {
+        clock.to_string()
+    } else {
+        format!("{}, {clock}", day(second))
+    }
+}
+
+pub fn bytes(count: u64) -> String {
+    let (mut size, mut at) = (count as f64, 0);
+    let units = [t("Б"), t("КБ"), t("МБ"), t("ГБ")];
+    while size >= 1000. && at < units.len() - 1 {
+        size /= 1000.;
+        at += 1;
+    }
+    if size >= 10. || at == 0 {
+        format!("{size:.0} {}", units[at])
+    } else {
+        format!("{size:.1} {}", units[at])
+    }
+}
+
+/// A second to come; the date is left out for today unless `full`.
+pub fn when(second: u64, full: bool) -> String {
+    let time = local(second);
+    let clock = time.format("%H:%M");
+    if !full && time.date_naive() == Local::now().date_naive() {
+        clock.to_string()
+    } else if second > debil_core::store::now() + 6 * 86_400 {
+        format!("{}, {clock}", day(second))
+    } else {
+        format!("{}, {clock}", weekday(time))
+    }
+}
+
+/// The description of a pull request; a long one shows its beginning until asked for more.
+pub fn description(id: String, body: &str, window: &mut Window, cx: &mut App) -> Div {
+    let key = SharedString::from(id);
+    let open = window.use_keyed_state(key.clone(), cx, |_, _| false);
+    let shown = *open.read(cx);
+    let long = body.lines().count() > 12 || body.chars().count() > 900;
+    let toggle = long.then(|| {
+        let label = if shown {
+            t("Свернуть")
+        } else {
+            t("Показать полностью")
+        };
+        quiet(SharedString::from(format!("more-{key}")), cx)
+            .label(label)
+            .on_click(move |_, _, cx| {
+                open.update(cx, |open, cx| {
+                    *open = !*open;
+                    cx.notify();
+                })
+            })
+    });
+    v_flex()
+        .w_full()
+        .gap(px(4.))
+        .items_start()
+        .child(
+            div()
+                .w_full()
+                .when(long && !shown, |this| {
+                    this.max_h(px(240.)).overflow_hidden()
+                })
+                .child(document(key, body.to_owned())),
+        )
+        .children(toggle)
+}
+
+/// A text with places: what stands around them, and their numbers.
+fn shape(text: &str) -> (Vec<String>, Vec<usize>) {
+    let (mut pieces, mut places, mut rest) = (vec![String::new()], Vec::new(), text);
+    while let Some(at) = rest.find('{') {
+        let after = &rest[at + 1..];
+        let place = after.split_once('}');
+        match place.and_then(|(n, left)| Some((n.parse::<usize>().ok()?, left))) {
+            Some((n, left)) => {
+                pieces[places.len()].push_str(&rest[..at]);
+                places.push(n);
+                pieces.push(String::new());
+                rest = left;
+            }
+            None => {
+                pieces[places.len()].push_str(&rest[..=at]);
+                rest = after;
+            }
+        }
+    }
+    pieces[places.len()].push_str(rest);
+    (pieces, places)
+}
+
+struct Shaped {
+    english: (Vec<String>, Vec<usize>),
+    russian: (Vec<String>, Vec<usize>),
+}
+
+impl Shaped {
+    fn say(&self, text: &str) -> Option<String> {
+        let (pieces, places) = &self.english;
+        let (first, rest) = pieces.split_first()?;
+        let (last, middle) = rest.split_last()?;
+        let mut rest = text.strip_prefix(first.as_str())?;
+        rest = rest.strip_suffix(last.as_str())?;
+        let mut found = Vec::new();
+        for piece in middle {
+            let (value, left) = rest.split_once(piece.as_str())?;
+            found.push(value);
+            rest = left;
+        }
+        found.push(rest);
+        let (around, order) = &self.russian;
+        let mut out = around[0].clone();
+        for (n, piece) in order.iter().zip(&around[1..]) {
+            let at = places.iter().position(|own| own == n);
+            out.push_str(at.and_then(|at| found.get(at)).copied().unwrap_or(""));
+            out.push_str(piece);
+        }
+        Some(out)
+    }
+}
+
+struct Dictionary {
+    exact: HashMap<String, String>,
+    shaped: Vec<Shaped>,
+}
+
+impl Dictionary {
+    fn new(entries: Vec<(String, String)>) -> Self {
+        let (mut exact, mut shaped) = (HashMap::new(), Vec::new());
+        for (english, russian) in entries {
+            let own = shape(&english);
+            if own.1.is_empty() {
+                exact.insert(english, russian);
+            } else {
+                shaped.push(Shaped {
+                    english: own,
+                    russian: shape(&russian),
+                });
+            }
+        }
+        // The one that says the most itself is tried first.
+        shaped.sort_by_key(|one| std::cmp::Reverse(one.english.0.concat().len()));
+        Self { exact, shaped }
+    }
+
+    fn say(&self, text: &str) -> String {
+        let exact = self.exact.get(text).cloned();
+        let found = exact.or_else(|| self.shaped.iter().find_map(|one| one.say(text)));
+        found.unwrap_or_else(|| text.to_owned())
+    }
+}
+
+static SAID: LazyLock<Dictionary> = LazyLock::new(|| {
+    let words = include_str!("../../../words/said.ru.json");
+    Dictionary::new(serde_json::from_str(words).unwrap_or_default())
+});
+
+/// What the server says in English, in Russian.
+pub fn said(text: &str) -> String {
+    match is_english() {
+        true => text.to_owned(),
+        false => SAID.say(text),
+    }
+}
+
+/// A title is the words of a person, unless the server made it.
+pub fn said_title(title: &str) -> String {
+    match title.ends_with(" (copy)") || title.starts_with("Side chat: ") {
+        true => said(title),
+        false => title.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[::core::prelude::v1::test]
+    fn the_server_is_said_in_russian() {
+        let words = [
+            ("Stopped", "Остановлено"),
+            ("{0} (copy)", "{0} (копия)"),
+            ("{0} took {1}.", "{1} взял {0}."),
+        ];
+        let words = words.map(|(a, b)| (a.to_owned(), b.to_owned()));
+        let dictionary = Dictionary::new(words.into());
+        assert_eq!(dictionary.say("Stopped"), "Остановлено");
+        assert_eq!(dictionary.say("Вход (copy)"), "Вход (копия)");
+        assert_eq!(dictionary.say("Box took 2 {x}."), "2 {x} взял Box.");
+        assert_eq!(dictionary.say("Stopped now"), "Stopped now");
+    }
+
+    #[::core::prelude::v1::test]
+    fn streamed_text_only_grows_at_its_end() {
+        let text = "a\nb\n\n- c\n- d\n```\ne\n```\nf";
+        for (end, _) in text.char_indices() {
+            assert!(hard_breaks(text).starts_with(&hard_breaks(&text[..end])));
+        }
+    }
+
+    #[::core::prelude::v1::test]
+    fn words_follow_numbers() {
+        let files = |n| many(n, "файл", "файла", "файлов");
+        assert_eq!(files(1), "1 файл");
+        assert_eq!(files(3), "3 файла");
+        assert_eq!(files(11), "11 файлов");
+        assert_eq!(files(112), "112 файлов");
+        assert_eq!(files(121), "121 файл");
+        assert_eq!(bytes(1500), "1.5 КБ");
+    }
+}
