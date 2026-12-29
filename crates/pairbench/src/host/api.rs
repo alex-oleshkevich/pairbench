@@ -440,7 +440,13 @@ impl Hub {
             let rest = Query::Move(Move::Drop(session.clone()));
             let _ = self.ask_worker(worker, rest).await;
         }
+        let own = |new: &str| {
+            let state = self.state();
+            let known = state.sessions.get(new);
+            known.is_none_or(|session| session.worker == to)
+        };
         if let Ok(Value::String(new)) = &moved
+            && own(new)
             && let Err(error) = block_in_place(|| self.artifacts.copy(&session, new))
         {
             log::error!("the artifacts of a moved session stayed behind: {error:#}");

@@ -57,6 +57,7 @@ impl Artifacts {
     }
 
     fn folder(&self, session: &str) -> Result<PathBuf> {
+        ensure!(!session.starts_with('.'), "This is not a session.");
         Ok(self.dir.join(file_name(session)?))
     }
 
@@ -257,6 +258,8 @@ mod tests {
         }
         let (part, path) = all.part("a.txt").unwrap();
         std::fs::write(&path, "half").unwrap();
+        all.forget(".part");
+        assert!(path.exists() && all.list(".part").is_err());
         assert!(all.settle("s", "a.txt", &part, || false).is_err());
         drop(part);
         assert!(!path.exists());
