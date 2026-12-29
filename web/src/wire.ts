@@ -20,6 +20,7 @@ export interface Question {
   text: string;
   options: [string, string][];
   multiple: boolean;
+  secret: boolean;
 }
 
 export type RequestKind =

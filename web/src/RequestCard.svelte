@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { askHost } from "./api";
   import Icon from "./Icon.svelte";
   import { link } from "./link.svelte";
@@ -9,10 +10,20 @@
   interface Props { request: Request; session: string }
   let { request, session }: Props = $props();
 
-  // svelte-ignore state_referenced_locally
-  const picked = `pairbench.answers.${session}.${request.id}`;
-  let answers: string[][] = $state(JSON.parse(sessionStorage.getItem(picked) ?? "[]"));
-  $effect(() => sessionStorage.setItem(picked, JSON.stringify(answers)));
+  // An agent may use the number of a request again, so the choice belongs to all of it.
+  const picked = $derived(`pairbench.answers.${session}.${request.id}`);
+  const whole = $derived(JSON.stringify(request));
+  const hidden = $derived(request.kind.kind === "questions" && request.kind.questions.some((q) => q.secret));
+  let answers: string[][] = $state(
+    untrack(() => {
+      const [of, kept] = JSON.parse(sessionStorage.getItem(picked) ?? "[]");
+      return of === whole ? kept : [];
+    }),
+  );
+  $effect(() => {
+    if (answers.length && !hidden && !answered) sessionStorage.setItem(picked, JSON.stringify([whole, answers]));
+    else sessionStorage.removeItem(picked);
+  });
   const kind = $derived(request.kind);
   let value = $state("");
   let instead = $state("");
@@ -132,7 +143,7 @@
         {#each question.options as [label, about] (label)}
           <button class="btn2 option" aria-pressed={answers[n]?.includes(label) ?? false} onclick={() => choose(n, label, question.multiple)}><span>{#if answers[n]?.includes(label)}<Icon name="check" size={12} /> {/if}{plain(label)}</span>{#if about}<span class="mu sm">{plain(about)}</span>{/if}</button>
         {/each}
-        <input class="field" aria-label={t("Свой ответ")} placeholder={t("Свой ответ")} value={answers[n]?.find((v) => !question.options.some(([label]) => label === v)) ?? ""} oninput={(e) => own(n, question, e.currentTarget.value.trim())} />
+        <input class="field" type={question.secret ? "password" : "text"} autocomplete="off" aria-label={t("Свой ответ")} placeholder={t("Свой ответ")} value={answers[n]?.find((v) => !question.options.some(([label]) => label === v)) ?? ""} oninput={(e) => own(n, question, e.currentTarget.value.trim())} />
       </fieldset>
     {/each}
     <div class="row">
