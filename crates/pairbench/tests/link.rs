@@ -617,6 +617,62 @@ async fn a_message_sent_twice_is_carried_out_once() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn artifacts_stay_at_the_host_as_long_as_their_session() {
+    let mut world = world().await;
+    let phone = Phone::of(&world);
+    phone.until("the worker", |s| s.online.then_some(())).await;
+    let session = phone.create(&world.dir, "say 3").await;
+    phone
+        .until("the answer", has(&session, &answered("say 3", 3)))
+        .await;
+    let client = reqwest::Client::new();
+    let base = format!("http://{}", world.address);
+    let own = format!("{base}/api/artifacts/{session}/отчёт 1.html");
+    let put = |key: &str, text: &str| client.put(&own).bearer_auth(key).body(text.to_owned());
+    let status = put("wrong", "x").send().await.unwrap().status();
+    assert_eq!(status, 422);
+    // More than what the server takes for a usual request.
+    for text in ["old".to_owned(), "new".repeat(1_000_000)] {
+        let sent = put(TOKEN, &text).send().await.unwrap();
+        assert_eq!(sent.status(), 200);
+    }
+    world.worker.stop();
+    let ask = |path: &str, body: serde_json::Value| {
+        let request = client.post(format!("{base}{path}")).bearer_auth(TOKEN);
+        async move {
+            let answer = request.json(&body).send().await.unwrap();
+            answer.json::<serde_json::Value>().await.unwrap()["Ok"].clone()
+        }
+    };
+    let list = || ask("/api/host", serde_json::json!({ "artifacts": session }));
+    let all = list().await;
+    assert_eq!(all.as_array().unwrap().len(), 1, "{all}");
+    assert_eq!(all[0]["name"], "отчёт 1.html");
+    let read = serde_json::json!({ "read": { "path": all[0]["path"], "from": 2_999_997 } });
+    let read = serde_json::json!({ "of": { "session": session, "what": read } });
+    assert_eq!(ask("/api/worker/w", read).await["data"], "bmV3");
+    let ticket = serde_json::json!({ "ticket": {
+        "worker": "w", "session": session, "path": all[0]["path"], "shared": true
+    } });
+    let ticket = ask("/api/host", ticket).await;
+    let file = format!("{base}{}", ticket["path"].as_str().unwrap());
+    let file = client.get(file).send().await.unwrap();
+    assert_eq!(file.bytes().await.unwrap().len(), 3_000_000);
+
+    world.worker = start_worker(world.root.path(), &world.to_worker.url, &world.model);
+    let deleted = phone.command(Ask::To(session.clone(), Do::Delete));
+    phone
+        .until("the end of it", |seen| seen.answers.get(&deleted).cloned())
+        .await
+        .unwrap();
+    let start = Instant::now();
+    while list().await != serde_json::json!([]) {
+        assert!(start.elapsed() < PATIENCE);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn strangers_stay_outside() {
     let world = world().await;
     let address = world.address;

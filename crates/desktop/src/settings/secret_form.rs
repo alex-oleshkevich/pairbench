@@ -23,12 +23,7 @@ pub fn in_projects(projects: &[PathBuf]) -> String {
     }
 }
 
-pub fn project_boxes<V: 'static>(
-    chosen: &[PathBuf],
-    hub: &Entity<Hub>,
-    own: fn(&mut V) -> &mut Vec<PathBuf>,
-    cx: &Context<V>,
-) -> Div {
+fn known(chosen: &[PathBuf], hub: &Entity<Hub>, cx: &App) -> Vec<PathBuf> {
     let workers = hub.read(cx).workers.values();
     let mut all: Vec<PathBuf> = Vec::new();
     for dir in workers.flat_map(|w| &w.projects).chain(chosen) {
@@ -36,9 +31,16 @@ pub fn project_boxes<V: 'static>(
             all.push(dir.clone());
         }
     }
-    let only = !chosen.is_empty();
-    let first = all.first().cloned();
-    let boxes = all.into_iter().map(|dir| {
+    all
+}
+
+pub fn boxes<V: 'static>(
+    chosen: &[PathBuf],
+    hub: &Entity<Hub>,
+    own: fn(&mut V) -> &mut Vec<PathBuf>,
+    cx: &Context<V>,
+) -> Div {
+    let boxes = known(chosen, hub, cx).into_iter().map(|dir| {
         let full = dir.display().to_string();
         let mut owners = hub.read(cx).workers.values();
         let worker = owners.find(|w| w.projects.contains(&dir));
@@ -57,6 +59,17 @@ pub fn project_boxes<V: 'static>(
                 cx.notify();
             }))
     });
+    h_flex().flex_wrap().gap(px(14.)).children(boxes)
+}
+
+pub fn project_boxes<V: 'static>(
+    chosen: &[PathBuf],
+    hub: &Entity<Hub>,
+    own: fn(&mut V) -> &mut Vec<PathBuf>,
+    cx: &Context<V>,
+) -> Div {
+    let only = !chosen.is_empty();
+    let first = known(chosen, hub, cx).into_iter().next();
     v_flex()
         .gap(px(4.))
         .child(div().font_weight(FontWeight::MEDIUM).child(t("Проекты")))
@@ -82,13 +95,7 @@ pub fn project_boxes<V: 'static>(
                 })),
         )
         .when(only, |this| {
-            this.child(
-                h_flex()
-                    .flex_wrap()
-                    .gap(px(14.))
-                    .pl(px(24.))
-                    .children(boxes),
-            )
+            this.child(boxes(chosen, hub, own, cx).pl(px(24.)))
         })
 }
 

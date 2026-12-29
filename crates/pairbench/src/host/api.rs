@@ -25,7 +25,7 @@ use std::time::Duration;
 use tokio::net::TcpListener;
 use tokio::sync::mpsc::unbounded_channel;
 use tokio::sync::oneshot;
-use tokio::task::{AbortHandle, JoinSet};
+use tokio::task::{AbortHandle, JoinSet, block_in_place};
 use tokio::time::timeout;
 
 const PATIENCE: Duration = Duration::from_secs(10 * 60);
@@ -101,11 +101,13 @@ pub enum Ask {
     },
     Vault,
     SetTool(String, Tool),
+    Assign(String, PathBuf, bool),
     SetSkill(String, Skill),
     SetSecret(String, Secret),
     Drop(Kept, String),
     Search(String),
     Forget(String),
+    Artifacts(String),
     Move {
         session: String,
         to: String,
@@ -180,7 +182,7 @@ fn svg(text: &str) -> Option<String> {
     ))
 }
 
-fn answer(said: Said) -> Response {
+pub(super) fn answer(said: Said) -> Response {
     let status = match &said {
         Ok(_) => StatusCode::OK,
         Err(_) => StatusCode::UNPROCESSABLE_ENTITY,
@@ -190,6 +192,11 @@ fn answer(said: Said) -> Response {
         Err(error) => json!({ "Err": error }),
     };
     (status, Json(body)).into_response()
+}
+
+pub(super) fn bearer(headers: &HeaderMap) -> Option<&str> {
+    let value = headers.get(header::AUTHORIZATION)?;
+    value.to_str().ok()?.strip_prefix("Bearer ")
 }
 
 impl Hub {
@@ -218,10 +225,7 @@ impl Hub {
     }
 
     fn may(&self, headers: &HeaderMap) -> Option<Key> {
-        let key = headers
-            .get(header::AUTHORIZATION)
-            .and_then(|value| value.to_str().ok()?.strip_prefix("Bearer "));
-        let key = key.filter(|_| is_own_page(self, headers))?;
+        let key = bearer(headers).filter(|_| is_own_page(self, headers))?;
         self.enter(key, Kind::Client)
     }
 
@@ -241,6 +245,20 @@ impl Hub {
             Ok(Ok(said)) => said,
             Ok(Err(_)) => Err("The connection to the worker was lost.".into()),
             Err(_) => Err("The worker took too long.".into()),
+        }
+    }
+
+    /// Artifacts are here, whether the worker is or not.
+    async fn look(&self, worker: &str, query: Query) -> Said {
+        let here = match &query {
+            Query::Of { session, what, .. } => {
+                block_in_place(|| self.artifacts.look(session, what))
+            }
+            _ => None,
+        };
+        match here {
+            Some(said) => said.map_err(|error| format!("{error:#}")),
+            None => self.ask_worker(worker, query).await,
         }
     }
 
@@ -396,6 +414,12 @@ impl Hub {
     }
 
     async fn keep(&self, kind: Kept, name: String, value: Value) -> Said {
+        self.put(kind, name, value).await?;
+        self.programs.renew();
+        Ok(Value::Null)
+    }
+
+    async fn put(&self, kind: Kept, name: String, value: Value) -> Said {
         let good = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
         if name.is_empty() || !name.chars().all(good) {
             return Err("A name has letters, digits, _ and - only.".into());
@@ -404,9 +428,15 @@ impl Hub {
         let kept = self.db.put(kind.name(), name.clone(), value.clone()).await;
         kept.and_then(|()| self.state().vault.put(kind.name(), name, &value))
             .map_err(|error| format!("{error:#}"))?;
-        self.programs.renew();
         self.tell_catalog();
         Ok(Value::Null)
+    }
+
+    async fn assign(&self, name: String, project: PathBuf, on: bool) -> Said {
+        let tool = self.state().vault.tools.get(&name).cloned();
+        let mut tool = tool.ok_or("This server is no longer there.")?;
+        tool.assign(project, on);
+        self.put(Kept::Tool, name, json!(tool)).await
     }
 
     async fn move_session(&self, session: String, to: &str) -> Said {
@@ -422,6 +452,17 @@ impl Hub {
         for worker in [&*from, to] {
             let rest = Query::Move(Move::Drop(session.clone()));
             let _ = self.ask_worker(worker, rest).await;
+        }
+        let own = |new: &str| {
+            let state = self.state();
+            let known = state.sessions.get(new);
+            known.is_none_or(|session| session.worker == to)
+        };
+        if let Ok(Value::String(new)) = &moved
+            && own(new)
+            && let Err(error) = block_in_place(|| self.artifacts.copy(&session, new))
+        {
+            log::error!("the artifacts of a moved session stayed behind: {error:#}");
         }
         moved
     }
@@ -534,7 +575,7 @@ impl Hub {
             dir: None,
             what,
         };
-        let about = self.ask_worker(&worker, query).await?;
+        let about = self.look(&worker, query).await?;
         let path = PathBuf::from(about["path"].as_str().unwrap_or_default());
         let until = now() + if shared { SHARE } else { TICKET };
         let (code, size) = (random(), about["size"].clone());
@@ -620,6 +661,7 @@ pub(super) async fn host(
             }))
         }
         Ask::SetTool(name, tool) => hub.keep(Kept::Tool, name, json!(tool)).await,
+        Ask::Assign(name, project, on) => hub.assign(name, project, on).await,
         Ask::SetSkill(name, skill) => hub.keep(Kept::Skill, name, json!(skill)).await,
         Ask::SetSecret(name, mut secret) => {
             // The value never comes back to a client, so one that changes the rest leaves it out.
@@ -645,7 +687,12 @@ pub(super) async fn host(
             gone.map(|()| Value::Null)
                 .map_err(|error| format!("{error:#}"))
         }
-        Ask::Search(text) => Ok(tokio::task::block_in_place(|| hub.search(&text))),
+        Ask::Search(text) => Ok(block_in_place(|| hub.search(&text))),
+        Ask::Artifacts(session) => {
+            let all = block_in_place(|| hub.artifacts.list(&session));
+            all.map(|all| json!(all))
+                .map_err(|error| format!("{error:#}"))
+        }
         Ask::Forget(worker) => hub.forget_worker(&worker).await,
         Ask::Move { session, to } => hub.move_session(session, &to).await,
         Ask::Port { worker, port } => hub.port(worker, port, person(from, &headers)).await,
@@ -672,7 +719,7 @@ pub(super) async fn worker(
     if hub.may(&headers).is_none() {
         return StatusCode::FORBIDDEN.into_response();
     }
-    answer(hub.ask_worker(&name, query).await)
+    answer(hub.look(&name, query).await)
 }
 
 fn range(headers: &HeaderMap, size: u64) -> Option<(u64, u64)> {
@@ -704,7 +751,7 @@ pub(super) async fn file(
         what,
     };
     let size = match hub
-        .ask_worker(&ticket.worker, of(Of::Size(ticket.path.clone())))
+        .look(&ticket.worker, of(Of::Size(ticket.path.clone())))
         .await
     {
         Ok(about) => about["size"].as_u64().unwrap_or_default(),
@@ -730,7 +777,7 @@ pub(super) async fn file(
             dir: None,
             what,
         };
-        let said = hub.ask_worker(&ticket.worker, query).await;
+        let said = hub.look(&ticket.worker, query).await;
         let said = said.map_err(std::io::Error::other)?;
         let data = STANDARD.decode(said["data"].as_str().unwrap_or_default());
         let mut data = data.map_err(std::io::Error::other)?;

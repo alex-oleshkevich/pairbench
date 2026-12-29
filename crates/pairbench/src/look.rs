@@ -7,6 +7,7 @@ use debil_core::store::{SessionMeta, Turn};
 use debil_core::{git, pull};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::ffi::OsStr;
 use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
@@ -344,7 +345,7 @@ fn files(meta: &SessionMeta) -> Result<Value> {
     Ok(json!(names))
 }
 
-fn read(path: &Path, from: u64) -> Result<Value> {
+pub(crate) fn read(path: &Path, from: u64) -> Result<Value> {
     let mut file = std::fs::File::open(path)?;
     let size = file.metadata()?.len();
     file.seek(SeekFrom::Start(from))?;
@@ -353,11 +354,16 @@ fn read(path: &Path, from: u64) -> Result<Value> {
     Ok(json!({ "size": size, "data": STANDARD.encode(part) }))
 }
 
-fn keep(own: &Path, name: &str, from: u64, data: &str) -> Result<Value> {
+pub fn file_name(name: &str) -> Result<&OsStr> {
     let mut parts = Path::new(name).components();
-    let (Some(Component::Normal(name)), None) = (parts.next(), parts.next()) else {
-        bail!("This is not the name of a file.")
-    };
+    match (parts.next(), parts.next()) {
+        (Some(Component::Normal(own)), None) if own == name => Ok(own),
+        _ => bail!("This is not the name of a file."),
+    }
+}
+
+fn keep(own: &Path, name: &str, from: u64, data: &str) -> Result<Value> {
+    let name = file_name(name)?;
     let data = STANDARD.decode(data)?;
     ensure!(
         from + data.len() as u64 <= MAX_UPLOAD,

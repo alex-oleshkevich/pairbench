@@ -1,5 +1,6 @@
 <script lang="ts">
   import { getContext } from "svelte";
+  import ArtifactCard from "./ArtifactCard.svelte";
   import { carried, names } from "./attach";
   import type { FeedContext } from "./Feed.svelte";
   import FeedItem from "./FeedItem.svelte";
@@ -119,6 +120,8 @@
   {/if}
 {:else if page}
   <Shown {...page} />
+{:else if feed.cards.has(item.id)}
+  <ArtifactCard id={item.id} name={feed.cards.get(item.id)!} session={feed.session} />
 {:else if asked}
   {#if item.kind === "tool" && item.status !== "running"}
     <p class="item mu sm" data-item={item.id}>{#each asked as [, question, answer], n (n)}<span class="qa">{question} <b>{answer}</b></span>{:else}{t("Вопрос остался без ответа")}{/each}</p>

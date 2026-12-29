@@ -3,6 +3,8 @@ package dev.pairbench
 import android.app.Application
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.pairbench.ui.App
 import dev.pairbench.ui.State
@@ -35,6 +37,13 @@ private val TALK = """{"step":{"epoch":"e","from":0,"to":1,"update":{"session":"
 [3,{"whole":{"id":"i2","kind":"assistant","text":"Причина в `retry.rs`: каждая попытка создавала **новый** ключ, и шлюз считал её отдельным платежом.\n\n- Ключ берётся из заказа\n- Повтор возвращает уже созданный платёж\n\n```rust\nlet key = order.payment_key();\n```\n\n| Проверка | Итог |\n|---|---|\n| Тесты | 48 прошли |\n| Линтер | без замечаний |"}}],
 [4,{"whole":{"id":"i4","kind":"user","text":"Добавь тест на двойное нажатие"}}],
 [5,{"whole":{"id":"i5","kind":"assistant","text":"Добавил тест, все 48 тестов проходят."}}]]}}}"""
+
+private val HANDED = """{"step":{"epoch":"e","from":0,"to":1,"update":{"session":"s0","all":true,"head":{$META},"items":[
+[0,{"whole":{"id":"i0","kind":"user","text":"Поправь отступ в корзине и собери APK."}}],
+[1,{"whole":{"id":"t1","kind":"tool","name":"Bash","title":"./gradlew assembleDebug","tool":"execute","status":"done","output":"ok"}}],
+[2,{"whole":{"id":"a1","kind":"tool","name":"pairbench · artifact","tool":"other","status":"done","input":{"action":"put","path":"out/shop-debug.apk"}}}],
+[3,{"whole":{"id":"a2","kind":"tool","name":"pairbench · artifact","tool":"other","status":"done","input":{"action":"put","path":"lost.zip"}}}],
+[4,{"whole":{"id":"i2","kind":"assistant","text":"Собрал отладочную версию."}}]]}}}"""
 
 private val ASK = """{"step":{"epoch":"e","from":0,"to":1,"update":{"session":"s1","all":true,"head":{"meta":{"id":"s1","mode":"smart","in_turn":true},"models":[{"id":"opus","name":"Opus 5.6"}],"current_model":"opus",
 "requests":[{"id":"r","title":"Выполнить команду?","reason":"Она изменит базу db.staging.local.","kind":{"kind":"command","command":"sqlx migrate run"}}]},
@@ -84,7 +93,9 @@ private class Canned(client: OkHttpClient, link: Link) : Api(client, link, { "" 
             "\"pull_diff\"" in asked -> json(DIFF)
             "\"pulls\"" in asked -> JSON.parseToJsonElement("""[{"number":7,"title":"Один ключ на заказ","author":"anna"},{"number":8,"title":"Черновик выгрузки","author":"ivan","draft":true}]""")
             "\"flows\"" in asked -> JSON.parseToJsonElement("""{"flows":[{"project":"/p/orders-api","file":"triage.yaml","trusted":true,"text":"name: Разбор задач","flow":{"name":"Разбор задач","steps":[{"agent":"Прочитай задачи"},{"ask":"Начать работу?"}]}}],"runs":[{"id":"r","project":"/p/orders-api","file":"triage.yaml","state":"waiting","started":$NOW,"flow":{"name":"Разбор задач","steps":[{"agent":"Прочитай задачи"},{"ask":"Начать работу?"}]},"done":[{"output":"ok","from":1,"to":90}]}]}""")
-            "\"vault\"" in asked -> JSON.parseToJsonElement("""{"tools":{"sentry":{"url":"https://mcp.sentry.dev/mcp"}},"skills":{"release":{"about":"Выпуск версии.","text":"x"}},"secrets":{"SENTRY_TOKEN":{"sites":["sentry.io"]}},"uses":[]}""")
+            "\"project\"" in asked -> JSON.parseToJsonElement("""{"trusted":true,"about":{}}""")
+            "\"vault\"" in asked -> JSON.parseToJsonElement("""{"tools":{"sentry":{"url":"https://mcp.sentry.dev/mcp"},"docs":{"command":"npx docs-mcp","projects":["/p/orders-api"]},"figma":{"url":"https://mcp.figma.com/mcp","unassigned":true}},"skills":{"release":{"about":"Выпуск версии.","text":"x"}},"secrets":{"SENTRY_TOKEN":{"sites":["sentry.io"]}},"uses":[]}""")
+            "\"artifacts\"" in asked -> JSON.parseToJsonElement("""[{"name":"shop-debug.apk","path":"/h/artifacts/s0/1/shop-debug.apk","size":24100000,"time":${NOW - 130}},{"name":"очень длинное имя отчёта о покрытии тестами за декабрь.html","path":"/h/artifacts/s0/2/очень длинное имя отчёта о покрытии тестами за декабрь.html","size":86000,"time":$NOW}]""")
             else -> json(null)
         }
     }
@@ -108,7 +119,7 @@ class ShotsTest(private val name: String, private val qualifiers: String, privat
 
     @get:Rule val compose = createComposeRule()
 
-    private fun shot(screen: String, key: String? = "k", prepare: (State) -> Unit) {
+    private fun shot(screen: String, key: String? = "k", act: () -> Unit = {}, prepare: (State) -> Unit) {
         RuntimeEnvironment.setQualifiers(qualifiers)
         val context = RuntimeEnvironment.getApplication()
         val store = Memory().apply {
@@ -124,6 +135,8 @@ class ShotsTest(private val name: String, private val qualifiers: String, privat
         compose.mainClock.autoAdvance = false
         compose.setContent { App(state) }
         repeat(10) { compose.mainClock.advanceTimeBy(300) }
+        act()
+        repeat(3) { compose.mainClock.advanceTimeBy(300) }
         compose.onAllNodes(androidx.compose.ui.test.isRoot()).onLast().captureRoboImage("${System.getProperty("roborazzi.output.dir")}/$name-$theme-$screen.png")
     }
 
@@ -146,5 +159,9 @@ class ShotsTest(private val name: String, private val qualifiers: String, privat
     @Test fun palette() = shot("11-palette") { it.talk("s0", TALK); it.palette = true }
     @Test fun side() = shot("12-side") { it.talk("s0", TALK); it.link.openBeside("s2") }
     @Test fun secrets() = shot("13-secrets") { it.settings = "secrets" }
+    @Test fun projects() = shot("15-projects") { it.settings = "projects" }
+    @Test fun tools() = shot("16-tools") { it.settings = "tools" }
+    @Test fun card() = shot("17-card") { it.talk("s0", HANDED) }
+    @Test fun artifacts() = shot("18-artifacts", act = { compose.onNodeWithText("Артефакты 2").performClick() }) { it.talk("s0", HANDED); it.work = true }
     @Test fun secret() = shot("14-secret") { it.talk("s1", SECRET) }
 }

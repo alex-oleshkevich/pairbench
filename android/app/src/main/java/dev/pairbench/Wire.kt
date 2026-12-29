@@ -196,6 +196,8 @@ val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
 @Serializable data class PullInfo(val remote: Boolean = false, val branch: String? = null, val base: String? = null, val dirty: Int = 0, val pull: Pull? = null)
 @Serializable data class DeviceKey(val id: String, val kind: String = "client", val name: String = "", val created: Long = 0, val seen: Long = 0, val own: Boolean = false)
 @Serializable data class Offer(val pin: String, val code: String, val until: Long, val url: String, val link: String)
+/** The path is another one for each version. */
+@Serializable data class Artifact(val name: String, val path: String, val size: Long = 0, val time: Long = 0)
 @Serializable data class Ticket(val path: String)
 @Serializable data class Folders(val dir: String, val git: Boolean = false, val folders: List<JsonArray> = emptyList())
 @Serializable data class Live(val id: String, val command: String? = null)
@@ -254,7 +256,10 @@ val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
     val env: Map<String, String> = emptyMap(),
     val headers: Map<String, String> = emptyMap(),
     val projects: List<String> = emptyList(),
-)
+    val unassigned: Boolean = false,
+) {
+    val everywhere get() = !unassigned && projects.isEmpty()
+}
 @Serializable data class Skill(val about: String = "", val text: String = "", val projects: List<String> = emptyList())
 @Serializable data class Secret(val sites: List<String> = emptyList(), val header: String = "", val give: Boolean = false, val projects: List<String> = emptyList())
 @Serializable data class Use(val secret: String, val by: String = "", val time: Long = 0, val title: String? = null)

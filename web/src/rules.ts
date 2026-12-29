@@ -22,7 +22,7 @@ export function localOnly(url: string): { port: string } | null {
 export const answered = (field: string, sent: string, found: string) => (field === sent ? found : field);
 
 export function asksOnly(name: string, about: unknown): boolean {
-  if (["folders", "models", "terminals", "trees", "project", "talks", "flows", "keys", "vault", "search", "changes", "commits", "files", "size", "read", "dirty", "pull", "pull_log", "pull_diff", "pull_of"].includes(name)) return true;
+  if (["folders", "models", "terminals", "trees", "project", "talks", "flows", "keys", "vault", "search", "artifacts", "changes", "commits", "files", "size", "read", "dirty", "pull", "pull_log", "pull_diff", "pull_of"].includes(name)) return true;
   if (name === "rules") return about === null;
   if (name === "later") return (about as { what: unknown }).what === null;
   if (name === "watch") return (about as { on: unknown }).on === null;

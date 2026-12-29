@@ -172,7 +172,7 @@ impl Bench {
                 pairing::replace(self.hub.read(cx).api.clone(), window, cx);
             }
             Told::List | Told::Head(_) => cx.notify(),
-            Told::Items { .. } | Told::Back(_) => {}
+            Told::Items { .. } | Told::Artifacts | Told::Back(_) => {}
         }
     }
 

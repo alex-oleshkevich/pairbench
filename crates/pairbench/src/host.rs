@@ -14,7 +14,7 @@ use axum::extract::State as Of;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::serve::ListenerExt as _;
 use debil_core::event::TurnEnd;
 use debil_core::session::Head;
@@ -35,6 +35,9 @@ use tokio::sync::{Notify, Semaphore, broadcast, oneshot};
 use tokio::time::timeout;
 
 pub mod api;
+pub mod artifacts;
+
+use artifacts::Artifacts;
 
 const SAVE_EVERY: Duration = Duration::from_millis(500);
 const DAY: u64 = 24 * 60 * 60;
@@ -103,6 +106,7 @@ struct Hub {
     ip: IpAddr,
     pipes: Pipes,
     programs: Programs,
+    artifacts: Artifacts,
     push: Option<Arc<Push>>,
 }
 
@@ -137,6 +141,7 @@ pub async fn serve(
         ip: address.ip(),
         pipes: Pipes::default(),
         programs: Programs::default(),
+        artifacts: Artifacts::new(&config.data),
         push: Push::load(&config.data.join("push.json"))
             .context("push.json")?
             .map(Arc::new),
@@ -152,6 +157,11 @@ pub async fn serve(
         .route("/hook/{worker}/{code}", post(api::hook))
         .route("/api/host", post(api::host))
         .route("/api/worker/{name}", post(api::worker))
+        .route("/api/artifacts/{session}", get(artifacts::hand))
+        .route(
+            "/api/artifacts/{session}/{name}",
+            put(artifacts::hand).delete(artifacts::hand),
+        )
         .fallback_service(tower_http::services::ServeDir::new(config.web))
         .layer(tower_http::compression::CompressionLayer::new())
         .layer(axum::middleware::map_response(guarded))
@@ -389,11 +399,12 @@ impl Hub {
                 state.sessions.remove(&id);
                 self.programs.end(&id);
                 self.tell_all(ToClient::Gone(id.clone()));
-                self.db.forget(id)
+                (id.clone(), self.db.forget(id))
             };
             ids.into_iter().map(forget).collect()
         };
-        for done in forgotten {
+        for (id, done) in forgotten {
+            tokio::task::block_in_place(|| self.artifacts.forget(&id));
             if let Err(error) = done.await {
                 log::error!("a deleted session is still in the database: {error:#}");
             }

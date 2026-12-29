@@ -10,7 +10,7 @@ use crate::watch::{Watch, submit};
 use crate::wire::{
     self, Answer, BEAT, Frame, FromWorker, Outbox, SILENCE, ToWorker, What, WorkerInfo,
 };
-use anyhow::{Context as _, Result, bail, ensure};
+use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use debil_core::config::{Agent, Backend};
 use debil_core::event::{Body, Item, Level, ModelInfo, TurnEnd};
 use debil_core::project;
@@ -23,12 +23,14 @@ use debil_core::store::{SessionMeta, Space, Store, WorktreeInfo, now, read_json,
 use futures_util::future::BoxFuture;
 use futures_util::stream::FuturesUnordered;
 use futures_util::{FutureExt as _, SinkExt as _, StreamExt as _};
+use reqwest::{Method, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
+use tokio::fs::File;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::sync::{broadcast, oneshot};
@@ -69,6 +71,7 @@ struct Last {
     number: u64,
 }
 
+type Answered = Result<Value, String>;
 type Order = (What, Option<oneshot::Sender<Answer>>);
 
 struct Work {
@@ -226,6 +229,37 @@ impl Desk {
         let state = self.state();
         let found = state.found.as_ref();
         found.is_some_and(|found| found.send(message).is_ok())
+    }
+
+    /// Not over the link, so that a large file holds up nothing else.
+    pub(crate) async fn hand(
+        &self,
+        method: Method,
+        place: &[&str],
+        file: Option<File>,
+    ) -> Result<Value> {
+        let host = self.config.host.replacen("ws", "http", 1);
+        let mut url = Url::parse(&host).context("The address of the host is not right.")?;
+        if let Ok(mut path) = url.path_segments_mut() {
+            path.pop_if_empty()
+                .extend(["api", "artifacts"])
+                .extend(place);
+        }
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .connect_timeout(SILENCE);
+        let mut request = client.build()?.request(method, url);
+        request = request.bearer_auth(&self.config.token);
+        if let Some(file) = file {
+            request = request.body(file);
+        }
+        let answer = request.send().await;
+        let answer = answer.map_err(reqwest::Error::without_url);
+        let answer = answer.context("The host could not be reached")?;
+        let status = answer.status();
+        let said = answer.json::<Answered>().await;
+        let said = said.map_err(|_| anyhow!("The host answered {status}."))?;
+        said.map_err(anyhow::Error::msg)
     }
 
     pub(crate) fn tell_waiting(&self) {

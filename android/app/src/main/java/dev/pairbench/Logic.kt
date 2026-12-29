@@ -254,6 +254,24 @@ fun shownPage(item: Item): Page? {
     return Page((about["title"] as? JsonPrimitive)?.contentOrNull.orEmpty(), html)
 }
 
+/** What this did to an artifact: whether it was put or deleted, and its name. */
+fun handed(item: Item): Pair<Boolean, String>? {
+    if (item.kind != "tool" || item.name != "pairbench · artifact" || item.status != "done" || item.parent != null) return null
+    val input = item.input as? JsonObject ?: return null
+    val about = input["arguments"] as? JsonObject ?: input
+    fun text(key: String) = (about[key] as? JsonPrimitive)?.contentOrNull.orEmpty().trim()
+    val name = text("name").ifEmpty { text("path").trimEnd('/').substringAfterLast('/') }
+    val put = when (text("action")) { "put" -> true; "delete" -> false; else -> return null }
+    return if (name.isEmpty()) null else put to name
+}
+
+/** The names of the artifacts by the entry that shows each: the last one that put it there. */
+fun cards(entries: List<Entry>): Map<String, String> {
+    val last = HashMap<String, String>()
+    for (entry in entries) entry.handed?.let { (put, name) -> if (put) last[name] = entry.id else last.remove(name) }
+    return last.entries.associate { (name, id) -> id to name }
+}
+
 private const val CSP = """<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:">"""
 
 fun sealed(html: String, dark: Boolean) =
