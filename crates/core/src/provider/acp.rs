@@ -1112,7 +1112,7 @@ impl Acp {
             "compaction_update" => {
                 let id = update["compactionId"].as_str().unwrap_or_default();
                 let (level, text) = match update["status"].as_str() {
-                    Some("completed") => (Level::Info, "Conversation compacted".to_owned()),
+                    Some("completed") => (Level::Info, COMPACTED.to_owned()),
                     Some("cancelled") => (Level::Info, "Compacting was stopped".into()),
                     Some("failed") => {
                         let error = update["error"].as_str().unwrap_or("no reason given");

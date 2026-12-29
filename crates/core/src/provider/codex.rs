@@ -306,14 +306,15 @@ async fn open_thread(
     }
     let mut changes = serde_json::Map::new();
     let limits = tool_limits(&spec.rules.for_project(&spec.project));
-    let mut names: Vec<String> = Vec::new();
-    if spec.clean || spec.short || !limits.servers.is_empty() {
-        let config = rpc
-            .call("config/read", json!({ "cwd": spec.cwd }), START)
-            .await?;
-        let servers = config["config"]["mcp_servers"].as_object();
-        names.extend(servers.into_iter().flatten().map(|(name, _)| name.clone()));
-    }
+    let config = rpc
+        .call("config/read", json!({ "cwd": spec.cwd }), START)
+        .await?;
+    let known = config["config"]["mcp_servers"].as_object();
+    let names: Vec<String> = known
+        .into_iter()
+        .flatten()
+        .map(|(name, _)| name.clone())
+        .collect();
     if spec.clean || spec.short {
         let off = names.iter();
         changes.extend(off.map(|name| (format!("mcp_servers.{name}.enabled"), json!(false))));
@@ -325,6 +326,10 @@ async fn open_thread(
         }
     }
     for server in spec.servers().0 {
+        // Codex merges a server into its own of the same name and then refuses the mixture.
+        if names.contains(&server.name) {
+            continue;
+        }
         let c = server.config;
         if c.sse {
             let text = format!(
@@ -900,7 +905,7 @@ impl Codex {
             },
             "contextCompaction" => Body::Notice {
                 level: Level::Info,
-                text: "Conversation compacted".into(),
+                text: COMPACTED.into(),
             },
             kind => match tool(kind, item, &self.spec.cwd, done) {
                 Some(tool) => {

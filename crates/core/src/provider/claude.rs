@@ -557,9 +557,7 @@ impl Claude {
                 self.task(frame);
                 self.tell_tasks();
             }
-            "compact_boundary" => self
-                .io
-                .send(Event::notice(Level::Info, "Conversation compacted")),
+            "compact_boundary" => self.io.send(Event::notice(Level::Info, COMPACTED)),
             _ => {}
         }
     }
@@ -1138,7 +1136,7 @@ fn result_error(frame: &Value) -> String {
     }
 }
 
-pub(super) fn content_text(content: &Value) -> String {
+pub(crate) fn content_text(content: &Value) -> String {
     match content {
         Value::String(text) => text.clone(),
         Value::Array(blocks) => blocks

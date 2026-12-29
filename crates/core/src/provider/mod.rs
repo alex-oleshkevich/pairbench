@@ -105,15 +105,23 @@ impl SessionSpec {
         folder.is_some_and(|dir| crate::tools::kept_back(&dir, &path))
     }
 
+    // Files in the home folder for other agents would cost tokens that the plain program does not use.
+    fn reads_home(&self) -> bool {
+        matches!(self.agent.backend, Backend::Claude | Backend::Codex)
+    }
+
     /// What the files for agents say, for an agent that does not know them by itself.
     fn guide(&self, own: impl Fn(&Path, &Scope) -> bool) -> (String, Customizations) {
         if self.clean || self.short {
             return Default::default();
         }
         let mut custom = crate::customize::load_all(&self.cwd, &self.extra, self.trusted);
-        custom.rules.retain(|r| !own(&r.path, &r.scope));
-        custom.skills.retain(|s| !own(&s.path, &s.scope));
-        custom.subagents.retain(|s| !own(&s.path, &s.scope));
+        let foreign = |path: &Path, scope: &Scope| {
+            !own(path, scope) && !(self.reads_home() && *scope == Scope::User)
+        };
+        custom.rules.retain(|r| foreign(&r.path, &r.scope));
+        custom.skills.retain(|s| foreign(&s.path, &s.scope));
+        custom.subagents.retain(|s| foreign(&s.path, &s.scope));
         (custom.guide(), custom)
     }
 
@@ -123,10 +131,9 @@ impl SessionSpec {
         let mut problems = Vec::new();
         if !self.clean && !self.short {
             for mut server in crate::customize::load(&self.cwd, self.trusted).servers {
-                let claude = self.agent.backend == Backend::Claude;
-                if server.config.disabled
-                    || claude && crate::customize::known_to_claude(&server, &self.cwd)
-                {
+                let own = server.scope == Scope::User
+                    || crate::customize::known_to_claude(&server, &self.cwd);
+                if server.config.disabled || self.reads_home() && own {
                     continue;
                 }
                 match server.config.ready(&self.cwd) {
@@ -151,7 +158,9 @@ impl SessionSpec {
     fn concerns(&self, problem: &str) -> bool {
         let file = problem.split(": ").next().unwrap_or_default();
         // Claude Code reads these itself and may know more than we do.
-        if self.agent.backend == Backend::Claude && file.contains(".claude/") {
+        if self.agent.backend == Backend::Claude && file.contains(".claude/")
+            || self.reads_home() && file.starts_with('~')
+        {
             return false;
         }
         // A skill or rule for every project, which this one may not need. A hook may guard something.
