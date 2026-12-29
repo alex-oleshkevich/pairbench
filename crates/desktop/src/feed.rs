@@ -1111,7 +1111,7 @@ impl Feed {
                     && let Some(plan) = tool.input["plan"].as_str()
                 {
                     self.plan(item, tool, plan, cx).into_any_element()
-                } else if is_card(item, &self.under, &self.cards) {
+                } else if tool.tool == ToolKind::Agent || self.under.contains_key(&item.id) {
                     self.subagent(item, tool, items, cx).into_any_element()
                 } else {
                     self.tool(item, tool, cx).into_any_element()
