@@ -477,6 +477,10 @@ pub enum Event {
     },
     /// Inserts an item or replaces the one with the same id.
     Item(Item),
+    /// Drops the item with this id and all after it.
+    Cut {
+        id: String,
+    },
     /// Appends to an assistant, thought or tool-output item, creating text items on demand.
     Delta {
         id: String,
@@ -552,6 +556,8 @@ pub enum Channel {
     Thought,
     ToolOutput,
 }
+
+pub const COMPACTED: &str = "Conversation compacted";
 
 impl Event {
     pub fn notice(level: Level, text: impl Into<String>) -> Self {

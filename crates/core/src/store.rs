@@ -291,6 +291,9 @@ pub struct SessionMeta {
     pub preview: Option<String>,
     pub in_turn: bool,
     pub last_end: Option<TurnEnd>,
+    pub past: BTreeMap<String, crate::session::Past>,
+    pub switch: Option<crate::session::Switch>,
+    pub handoff: Option<usize>,
 }
 
 impl SessionMeta {
@@ -472,6 +475,9 @@ impl Default for SessionMeta {
             preview: None,
             in_turn: false,
             last_end: None,
+            past: BTreeMap::new(),
+            switch: None,
+            handoff: None,
         }
     }
 }
@@ -527,6 +533,10 @@ impl Store {
 
     pub fn session_dir(&self, id: &str) -> PathBuf {
         session_dir(&self.root, id)
+    }
+
+    pub fn history_file(&self, id: &str) -> PathBuf {
+        self.session_dir(id).join("history.md")
     }
 
     pub fn context_file(&self, id: &str) -> PathBuf {

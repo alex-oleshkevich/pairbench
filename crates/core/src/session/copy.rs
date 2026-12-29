@@ -7,22 +7,22 @@ use std::collections::BTreeMap;
 /// All of a session but its transcript.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Head {
-    meta: SessionMeta,
-    plan: Vec<PlanEntry>,
-    requests: Vec<Request>,
-    models: Vec<ModelInfo>,
-    current_model: Option<String>,
-    agent_modes: Vec<ModelInfo>,
-    tasks: Vec<Work>,
-    agent_options: Vec<AgentOption>,
-    status_line: String,
-    waiting: Option<u64>,
-    agent_commands: Vec<ModelInfo>,
-    servers: Vec<ServerState>,
-    interrupting: bool,
-    editing: Option<usize>,
-    live: bool,
-    loaded: bool,
+    pub meta: SessionMeta,
+    pub plan: Vec<PlanEntry>,
+    pub requests: Vec<Request>,
+    pub models: Vec<ModelInfo>,
+    pub current_model: Option<String>,
+    pub agent_modes: Vec<ModelInfo>,
+    pub tasks: Vec<Work>,
+    pub agent_options: Vec<AgentOption>,
+    pub status_line: String,
+    pub waiting: Option<u64>,
+    pub agent_commands: Vec<ModelInfo>,
+    pub servers: Vec<ServerState>,
+    pub interrupting: bool,
+    pub editing: Option<usize>,
+    pub live: bool,
+    pub loaded: bool,
 }
 
 /// What happened to one item of a transcript.
@@ -42,10 +42,10 @@ pub enum Change {
 pub struct Update {
     pub session: String,
     /// Left out if it is the same as before.
-    head: Option<Box<Head>>,
-    items: Vec<(usize, Change)>,
+    pub head: Option<Box<Head>>,
+    pub items: Vec<(usize, Change)>,
     /// The copy starts over with this.
-    all: bool,
+    pub all: bool,
 }
 
 /// What a copy does not have yet, by item.
@@ -53,9 +53,15 @@ pub struct Update {
 pub(super) struct Untold {
     items: BTreeMap<usize, Option<String>>,
     head: Option<Box<Head>>,
+    all: bool,
 }
 
 impl Untold {
+    pub(super) fn cut(&mut self) {
+        self.items.clear();
+        self.all = true;
+    }
+
     pub(super) fn changed(&mut self, index: usize) {
         self.items.insert(index, None);
     }
@@ -96,6 +102,11 @@ impl Session {
         // ponytail: compares the whole head for every update; note what changed if sessions
         // with thousands of snapshots ever show up in a profile.
         let head = Box::new(self.head());
+        if std::mem::take(&mut self.untold.all) {
+            self.untold.items.clear();
+            self.untold.head = Some(head);
+            return Some(self.everything());
+        }
         let same = self.untold.head.as_ref() == Some(&head);
         let items = std::mem::take(&mut self.untold.items);
         if same && items.is_empty() {

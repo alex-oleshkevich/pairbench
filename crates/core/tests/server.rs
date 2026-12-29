@@ -6,9 +6,10 @@ use debil_core::event::{Answer, Body, Level, Mode, TurnEnd};
 use debil_core::rules::RuleStore;
 use debil_core::runtime::Runtime;
 use debil_core::server::{
-    Ask, Back, Client, Do, NewSession, News, Parts, Place, Queued, Sessions, Setup, Tally, Told,
+    Ask, Back, Client, Do, NewSession, News, Own, Parts, Place, Queued, Sessions, Setup, Tally,
+    Told,
 };
-use debil_core::session::{Remember, Session, When};
+use debil_core::session::{Remember, Session, Switch, When};
 use debil_core::store::Store;
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
@@ -39,7 +40,12 @@ fn main() {
         ("a_question_is_answered_by_the_copy", a_question_is_answered_by_the_copy),
         ("copies_side_chats_and_the_end_of_them", copies_side_chats_and_the_end_of_them),
         ("a_worktree_comes_and_goes", a_worktree_comes_and_goes),
-        ("what_cannot_be_sent_comes_back", what_cannot_be_sent_comes_back),
+        (
+            "what_cannot_be_sent_comes_back",
+            what_cannot_be_sent_comes_back,
+        ),
+        ("another_agent_takes_over", another_agent_takes_over),
+        ("a_talk_goes_back", a_talk_goes_back),
     ];
     let runs = tests.iter().flat_map(|test| [(test, false), (test, true)]);
     let runs = runs.filter(|((name, _), _)| name.contains(&filter));
@@ -199,8 +205,17 @@ impl Desk {
             ..Agent::default()
         };
         self.client.tell(Ask::Setup(Setup {
-            agents: vec![agent],
-            keys: [("mock".to_string(), "secret".to_string())].into(),
+            agents: vec![
+                Agent {
+                    id: "other".into(),
+                    name: "Other".into(),
+                    ..agent.clone()
+                },
+                agent,
+            ],
+            keys: ["mock", "other"]
+                .map(|id| (id.to_string(), "secret".to_string()))
+                .into(),
             spend_limit: None,
             tell_edits: true,
         }));
@@ -497,6 +512,128 @@ fn what_cannot_be_sent_comes_back(mut desk: Desk) {
     let error = desk.ask(Ask::Create(Box::new(new), "x".into())).unwrap_err();
     assert!(error.contains("missing"), "{error}");
     assert_eq!(desk.order.len(), 1);
+}
+
+fn another_agent_takes_over(mut desk: Desk) {
+    let switch = |desk: &Desk, id: &str, agent: &str| {
+        let to = Switch {
+            agent: agent.into(),
+            model: None,
+        };
+        desk.client.own(Own::Switch {
+            session: id.into(),
+            to,
+        });
+    };
+    let asked = |desk: &Desk| desk.mock.asked.recv_timeout(PATIENCE).unwrap();
+    let id = desk.create("Mend the door");
+    desk.mock.say.send("The door is mended").unwrap();
+    desk.until("the end", |d| d.ended(&id) == 1);
+    assert!(!asked(&desk).contains("earlier_conversation"));
+
+    // It can be taken back, and a message that is on its way still goes to the old one.
+    switch(&desk, &id, "other");
+    desk.until("the wish", |d| d.sessions[&id].meta.switch.is_some());
+    switch(&desk, &id, "mock");
+    desk.until("the change of mind", |d| {
+        d.sessions[&id].meta.switch.is_none()
+    });
+    desk.submit(&id, "Paint it", When::Next);
+    desk.until("the turn", |d| d.sessions[&id].is_running());
+    switch(&desk, &id, "other");
+    desk.submit(&id, "Now the window", When::Now);
+    desk.until("the queue", |d| d.sessions[&id].meta.queue.len() == 1);
+    assert_eq!(desk.sessions[&id].meta.agent, "mock");
+    assert!(!asked(&desk).contains("earlier_conversation"));
+
+    desk.mock.say.send("Painted").unwrap();
+    let told = asked(&desk);
+    for kept in [
+        "earlier_conversation",
+        "Mend the door",
+        "The door is mended",
+        "Painted",
+        "Now the window",
+    ] {
+        assert!(told.contains(kept), "{kept}: {told}");
+    }
+    assert_eq!(told.matches("Now the window").count(), 1, "{told}");
+    desk.until("the new agent", |d| d.sessions[&id].meta.agent == "other");
+    assert!(desk.sessions[&id].meta.handoff.is_some());
+    desk.mock.say.send("The window too").unwrap();
+    desk.until("the end", |d| d.ended(&id) == 2);
+    let meta = &desk.sessions[&id].meta;
+    assert!(meta.handoff.is_none() && meta.switch.is_none() && meta.past.contains_key("mock"));
+    let notice = |i: &debil_core::event::Item| {
+        matches!(&i.body, Body::Notice { text, .. }
+        if text == "Mock handed over to Other")
+    };
+    assert!(desk.sessions[&id].items.iter().any(notice));
+    // The person sees what they wrote, without the history.
+    assert!(desk.said(&id).contains(&"> Now the window".to_owned()));
+
+    // Once it has answered, it is not told again.
+    desk.submit(&id, "Thanks", When::Next);
+    assert_eq!(asked(&desk).matches("<earlier_conversation>").count(), 1);
+}
+
+fn a_talk_goes_back(mut desk: Desk) {
+    let id = desk.create("Mend the door");
+    for (count, (answer, next)) in [("Mended", Some("Paint it crimson")), ("Painted", None)]
+        .into_iter()
+        .enumerate()
+    {
+        desk.mock.say.send(answer).unwrap();
+        desk.until("the end", |d| d.ended(&id) == count + 1);
+        if let Some(next) = next {
+            desk.submit(&id, next, When::Next);
+        }
+    }
+    let is_red = |i: &&debil_core::event::Item| matches!(&i.body, Body::User(p) if p.text == "Paint it crimson");
+    let red = desk.sessions[&id]
+        .items
+        .iter()
+        .find(is_red)
+        .unwrap()
+        .id
+        .clone();
+    while desk.mock.asked.try_recv().is_ok() {}
+    desk.client.own(Own::Rewind {
+        session: id.clone(),
+        item: red.clone(),
+        files: false,
+    });
+    desk.until("the way back", |d| {
+        !d.sessions[&id].items.iter().any(|i| i.id == red)
+    });
+    assert_eq!(
+        desk.sessions[&id]
+            .items
+            .iter()
+            .filter(|i| matches!(i.body, Body::User(_)))
+            .count(),
+        1
+    );
+
+    desk.submit(&id, "Paint it blue", When::Next);
+    let told = desk.mock.asked.recv_timeout(PATIENCE).unwrap();
+    for kept in [
+        "earlier_conversation",
+        "Mend the door",
+        "Mended",
+        "Paint it blue",
+    ] {
+        assert!(told.contains(kept), "{kept}: {told}");
+    }
+    assert!(
+        !told.contains("crimson") && !told.contains("Painted"),
+        "{told}"
+    );
+    desk.mock.say.send("Blue").unwrap();
+    desk.until("the end", |d| {
+        d.said(&id).iter().any(|line| line.contains("Blue"))
+    });
+    assert!(!desk.said(&id).iter().any(|line| line.contains("crimson")));
 }
 
 fn the_list_knows_who_is_where() {

@@ -17,7 +17,7 @@ use crate::doings::{Doing, Doings};
 use crate::event::{Answer, Level, Mode, ModelInfo, Prompt};
 use crate::rules::RuleStore;
 use crate::runtime::Runtime;
-use crate::session::{Remember, Session, Update, When, workspace_name};
+use crate::session::{Remember, Session, Switch, Update, When, workspace_name};
 use crate::store::{
     Arena, Checkpoint, SessionMeta, Space, Spans, Store, Team, Tuning, WorktreeInfo, now,
     read_or_keep, write_json,
@@ -237,6 +237,31 @@ pub enum Ask {
     Quit,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Own {
+    Switch {
+        session: String,
+        to: Switch,
+    },
+    Rewind {
+        session: String,
+        item: String,
+        files: bool,
+    },
+    Import {
+        session: String,
+        file: PathBuf,
+    },
+}
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+enum Order {
+    Ask(Ask),
+    Own(Own),
+}
+
 /// Something a person may want to know about.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -313,7 +338,7 @@ pub fn unseen(meta: &SessionMeta) -> Vec<(Option<String>, Option<Spans>, PathBuf
 
 /// The way to a server.
 pub struct Client {
-    asks: UnboundedSender<(u64, Ask)>,
+    asks: UnboundedSender<(u64, Order)>,
     next: Cell<u64>,
     waiting: RefCell<HashMap<u64, oneshot::Sender<Result<String, String>>>>,
     saved: std::sync::mpsc::Receiver<()>,
@@ -356,7 +381,11 @@ impl Client {
     }
 
     pub fn tell(&self, ask: Ask) {
-        let _ = self.asks.send((0, ask));
+        let _ = self.asks.send((0, Order::Ask(ask)));
+    }
+
+    pub fn own(&self, own: Own) {
+        let _ = self.asks.send((0, Order::Own(own)));
     }
 
     /// The answer comes after everything that led to it.
@@ -364,7 +393,7 @@ impl Client {
         let (tx, rx) = oneshot::channel();
         let number = self.next.replace(self.next.get() + 1);
         self.waiting.borrow_mut().insert(number, tx);
-        let _ = self.asks.send((number, ask));
+        let _ = self.asks.send((number, Order::Ask(ask)));
         rx
     }
 
@@ -468,7 +497,7 @@ impl Drop for Reply {
     }
 }
 
-async fn run(parts: Parts, mut asks: UnboundedReceiver<(u64, Ask)>, out: UnboundedSender<Told>) {
+async fn run(parts: Parts, mut asks: UnboundedReceiver<(u64, Order)>, out: UnboundedSender<Told>) {
     let server = Server::open(parts, out);
     let ticking = server.clone();
     spawn_local(async move {
@@ -480,8 +509,16 @@ async fn run(parts: Parts, mut asks: UnboundedReceiver<(u64, Ask)>, out: Unbound
             server.tell();
         }
     });
-    while let Some((number, ask)) = asks.recv().await {
+    while let Some((number, order)) = asks.recv().await {
         let mut server = server.borrow_mut();
+        let ask = match order {
+            Order::Ask(ask) => ask,
+            Order::Own(own) => {
+                server.hear_own(own);
+                server.tell();
+                continue;
+            }
+        };
         if ask == Ask::Quit {
             break;
         }
@@ -559,6 +596,51 @@ impl Server {
                 let mut server = server.borrow_mut();
                 then(&mut server, done);
                 server.tell();
+            }
+        });
+    }
+
+    fn hear_own(&mut self, own: Own) {
+        match own {
+            Own::Switch { session, to } => {
+                self.with(&session, |s, store| s.ask_switch(to, store));
+            }
+            Own::Rewind {
+                session,
+                item,
+                files,
+            } => self.rewind(session, item, files),
+            Own::Import { session, file } => {
+                let store = self.store.clone();
+                let home = crate::config::home();
+                let work = move || crate::session::import(session, &home, &file, &store);
+                self.later(work, |this, session| match session {
+                    Ok(mut session) => {
+                        let dir = session.meta.cwd.clone();
+                        session.meta.space = Some(this.space_for(&dir));
+                        session.save_meta(&this.store);
+                        this.insert(session);
+                    }
+                    Err(error) => {
+                        let text = format!("The conversation could not be imported: {error:#}");
+                        this.message(Level::Error, text);
+                    }
+                });
+            }
+        }
+    }
+
+    fn rewind(&mut self, id: String, item: String, files: bool) {
+        self.with(&id, |s, store| s.stop(store));
+        self.once_idle(vec![id.clone()], move |this| {
+            let Some(session) = this.sessions.find(&id).filter(|s| !s.is_running()) else {
+                return;
+            };
+            let trees = session.meta.before(&item).into_iter();
+            let trees: Vec<_> = trees.filter_map(|(dir, tree)| Some((dir, tree?))).collect();
+            this.with(&id, |s, store| s.rewind(&item, store));
+            if files && !trees.is_empty() {
+                this.put_back(&id, Back::Folders(trees));
             }
         });
     }

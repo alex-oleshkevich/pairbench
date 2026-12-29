@@ -99,6 +99,9 @@ impl Server {
         when: When,
         terminal: Option<String>,
     ) -> bool {
+        if !self.switch(id) {
+            return false;
+        }
         let Some(session) = self.sessions.find(id) else {
             return false;
         };
@@ -136,6 +139,35 @@ impl Server {
         let id = id.to_owned();
         self.later(read, move |this, known| {
             this.submit_known(&id, prompt, when, terminal, known, agent)
+        });
+        true
+    }
+
+    fn switch(&mut self, id: &str) -> bool {
+        let Some(session) = self.sessions.find(id).filter(|s| !s.is_running()) else {
+            return true;
+        };
+        let Some(to) = &session.meta.switch else {
+            return true;
+        };
+        let name = |id: &str| {
+            let agent = self.setup.agents.iter().find(|a| a.id == id);
+            agent.map(|a| (a.name.clone(), provider::supported_modes(a.backend)))
+        };
+        let Some((new, modes)) = name(&to.agent) else {
+            let text = format!(
+                "The agent “{}” is not set up. Add it in Settings.",
+                to.agent
+            );
+            self.message(Level::Error, text);
+            return false;
+        };
+        let old = name(&session.meta.agent).map_or(session.meta.agent.clone(), |(name, _)| name);
+        self.with(id, |s, store| {
+            s.switch((&old, &new), store);
+            if !modes.contains(&s.meta.mode) {
+                s.set_mode(Mode::Code, store);
+            }
         });
         true
     }
@@ -189,6 +221,11 @@ impl Server {
             return;
         };
         let begun = !session.meta.in_turn;
+        // It is for the other agent, so it does not join the turn of this one.
+        let when = match when {
+            When::Now if session.meta.switch.is_some() => When::Next,
+            when => when,
+        };
         let (store, rules, runtime) = (&self.store, &self.rules, &self.runtime);
         let events = session.submit(prompt, when, &agent, store, rules, runtime);
         let begun = begun && session.meta.in_turn;

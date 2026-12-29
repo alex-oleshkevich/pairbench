@@ -14,7 +14,12 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
 mod copy;
+mod handoff;
+mod import;
 pub use copy::{Change, Head, Update};
+pub use handoff::{Past, Switch, write_history};
+pub use import::{Talk, talks};
+pub(crate) use import::import;
 
 /// How often an agent is sent back to work for `/goal` before a person has to look.
 const MAX_GOAL_ROUNDS: u32 = 25;
@@ -129,6 +134,7 @@ pub struct Session {
     plan_dirty: bool,
     last_flush: Instant,
     loaded: bool,
+    compactions: u32,
 }
 
 impl Session {
@@ -171,6 +177,7 @@ impl Session {
             plan_dirty: false,
             last_flush: Instant::now(),
             loaded: true,
+            compactions: 0,
         }
     }
 
@@ -497,11 +504,16 @@ impl Session {
         self.interrupting = false;
         self.asks_plan = agent.backend == Backend::Claude;
         self.flush(store);
+        self.compactions = 0;
+        let mut full = prompt.full();
+        if let Some(preface) = self.preface(store) {
+            full.text.insert_str(0, &preface);
+        }
         if std::mem::take(&mut self.restart) {
             self.close();
         }
         if let Some(commands) = &self.commands
-            && commands.send(Command::Prompt(prompt.full())).is_ok()
+            && commands.send(Command::Prompt(full.clone())).is_ok()
         {
             return None;
         }
@@ -535,7 +547,7 @@ impl Session {
             Backend::Acp => Usage::default(),
         };
         let Handle { commands, events } = runtime.start(spec);
-        let _ = commands.send(Command::Prompt(prompt.full()));
+        let _ = commands.send(Command::Prompt(full));
         self.commands = Some(commands);
         Some(events)
     }
@@ -833,7 +845,7 @@ impl Session {
         if lasting {
             // It may settle what else is waiting.
             for request in std::mem::take(&mut self.requests) {
-                self.request(request, rules);
+                self.request(request, rules, store);
             }
         }
         self.note_waiting();
@@ -1048,6 +1060,15 @@ impl Session {
     /// Applies one event. Returns true if it deserves attention: a finished turn or a question.
     pub fn apply(&mut self, event: Event, store: &Store, rules: &RuleStore) -> bool {
         let mut notable = false;
+        if self.watch_compaction(&event) {
+            let text =
+                "Stopped: the agent keeps compacting the conversation without doing anything.";
+            self.push(Event::notice(Level::Warning, text));
+            self.stop(store);
+        }
+        if self.meta.handoff.is_some() && answers(&event) {
+            self.meta.handoff = None;
+        }
         match event {
             Event::TurnStarted => {
                 if !self.meta.in_turn {
@@ -1074,7 +1095,7 @@ impl Session {
                     self.asks_plan = true;
                     self.save_plan(text, store);
                 }
-                notable = self.request(request, rules);
+                notable = self.request(request, rules, store);
                 self.flush(store);
             }
             Event::RequestClosed { id } => {
@@ -1188,7 +1209,7 @@ impl Session {
     }
 
     /// Saved decisions answer first; the rest waits for a person.
-    fn request(&mut self, mut request: Request, rules: &RuleStore) -> bool {
+    fn request(&mut self, mut request: Request, rules: &RuleStore, store: &Store) -> bool {
         let read_only =
             matches!(self.meta.mode, Mode::Ask | Mode::Plan) && self.agent_modes.is_empty();
         let deny = |text: &str| Answer::Deny {
@@ -1210,11 +1231,17 @@ impl Session {
             rules.position(|rule| decide_in(std::iter::once(rule), s, &folders, project).is_some())
         });
         let effect = effect.or(granted.map(|n| self.granted.remove(n).effect));
+        // It was given to the agent to look things up in.
+        let own = std::fs::canonicalize(store.history_file(&self.meta.id)).ok();
+        let history = |path: &str| own.is_some() && std::fs::canonicalize(path).ok() == own;
         let answer = match (effect, &request.kind) {
             (_, RequestKind::Edit { .. }) if read_only => {
                 Some(deny("This session is read-only right now."))
             }
             (Some(Effect::Deny), _) => Some(deny("A rule set by the user forbids this.")),
+            (_, RequestKind::Read { path }) if history(path) => {
+                Some(Answer::Allow { command: None })
+            }
             (Some(Effect::Allow), _) if !read_only => Some(Answer::Allow { command: None }),
             _ => None,
         };
@@ -1378,6 +1405,18 @@ impl Session {
                 };
                 self.touch(index);
             }
+            Event::Cut { id } => {
+                let Some(from) = self.index.get(&id).copied() else {
+                    return;
+                };
+                self.items.truncate(from);
+                self.index.retain(|_, index| *index < from);
+                self.changed.retain(|index, _| *index < from);
+                self.dirty.split_off(&from);
+                self.untold.cut();
+                self.plan.clear();
+                self.plan_dirty = false;
+            }
             Event::Delta { id, channel, text } => {
                 let known = self.index.get(&id).copied();
                 let index = match known {
@@ -1476,8 +1515,16 @@ fn user_item(prompt: &Prompt) -> Event {
     )
 }
 
+fn answers(event: &Event) -> bool {
+    match event {
+        Event::Item(item) => matches!(item.body, Body::Assistant { .. } | Body::Tool(_)),
+        Event::Delta { channel, .. } => *channel == Channel::Assistant,
+        _ => false,
+    }
+}
+
 /// What an agent says bit by bit.
-fn add(body: &mut Body, more: &str) {
+pub fn add(body: &mut Body, more: &str) {
     match body {
         Body::Assistant { text } | Body::Thought { text } | Body::User(Prompt { text, .. }) => {
             text.push_str(more)
@@ -1638,6 +1685,52 @@ mod tests {
             },
             options: vec![],
         })
+    }
+
+    #[test]
+    fn only_its_own_history_is_read_without_asking() {
+        let mut f = fixture();
+        let own = f.store.history_file(&f.session.meta.id);
+        let dir = f._dir.path().to_owned();
+        let fake = dir.join("repo").join(&f.session.meta.id);
+        std::fs::create_dir_all(own.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(&fake).unwrap();
+        std::fs::write(&own, "").unwrap();
+        std::fs::write(dir.join("secret"), "").unwrap();
+        std::os::unix::fs::symlink(dir.join("secret"), fake.join("history.md")).unwrap();
+        let read = |id: &str, path: &std::path::Path| {
+            Event::Request(Request {
+                id: id.into(),
+                item: None,
+                title: "Read this file?".into(),
+                reason: String::new(),
+                kind: RequestKind::Read {
+                    path: path.display().to_string(),
+                },
+                options: vec![],
+            })
+        };
+        assert!(!f.apply(read("own", &own)));
+        assert!(f.apply(read("fake", &fake.join("history.md"))));
+        assert_eq!(f.session.requests.len(), 1);
+        let deny = Rule {
+            effect: Effect::Deny,
+            pattern: format!("Read({})", own.display()),
+        };
+        f.rules.add(f.session.meta.project(), deny).unwrap();
+        while f.sent.try_recv().is_ok() {}
+        assert!(!f.apply(read("denied", &own)));
+        let sent = f.sent.try_recv().unwrap();
+        assert!(
+            matches!(
+                sent,
+                Command::Answer {
+                    answer: Answer::Deny { .. },
+                    ..
+                }
+            ),
+            "{sent:?}"
+        );
     }
 
     #[test]
