@@ -504,7 +504,7 @@ export interface FlowRun {
   state: "running" | "waiting" | "interrupted" | "failed" | "done" | "stopped";
   seen?: boolean;
   /** Of the steps that are over. The step at `done.length` goes on now. */
-  done: { output: string; session: string | null; from: number; to: number; failed: boolean }[];
+  done: { output: string; session: string | null; from: number; to: number; failed: boolean; skipped?: boolean }[];
   session: string | null;
   since: number;
 }

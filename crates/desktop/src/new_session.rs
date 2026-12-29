@@ -6,7 +6,7 @@ use crate::theme::palette;
 use crate::ui::{self, folder_name, muted, plain, quiet, solid};
 use crate::words::{fill, t};
 use crate::{import, pull, settings};
-use debil_core::event::{Mode, Prompt};
+use debil_core::event::{Mode, ModelInfo, Prompt};
 use debil_core::server::{Ask, NewSession as Order, Place};
 use debil_core::store::Tuning;
 use gpui_kit::assets::IconName;
@@ -91,6 +91,12 @@ pub struct NewSession {
     connect: Option<Entity<Connect>>,
     from: Option<String>,
     _seen: [Subscription; 2],
+}
+
+/// What a session starts with if nobody chose is a model of its own in the list, or not known.
+fn shown<'a>(offered: &'a [ModelInfo], chosen: Option<&str>) -> Option<&'a ModelInfo> {
+    let id = chosen.unwrap_or("default");
+    offered.iter().find(|model| model.id == id)
 }
 
 impl NewSession {
@@ -270,7 +276,7 @@ impl NewSession {
         let model = model.filter(|id| offered.is_empty() || offered.iter().any(|m| m.id == *id));
         let effort = self.efforts.get(agent).cloned();
         let effort = effort.filter(|effort| {
-            let own = offered.iter().find(|m| Some(&m.id) == model.as_ref());
+            let own = shown(offered, model.as_deref());
             own.is_some_and(|m| m.efforts.contains(effort))
         });
         (model, effort)
@@ -449,11 +455,7 @@ impl NewSession {
         let models = self.hub.read(cx).offered(worker, agent).to_vec();
         let (chosen, effort) = self.chosen(worker, agent, cx);
         let usual = models.iter().any(|m| m.id == "default");
-        let own = models.iter().find(|m| Some(&m.id) == chosen.as_ref());
-        let model = own.or_else(|| {
-            let default = models.iter().find(|m| m.id == "default");
-            default.filter(|_| chosen.is_none())
-        });
+        let model = shown(&models, chosen.as_deref());
         let shown = model.map(|m| m.id.clone());
         let label = model.map_or_else(
             || chosen.clone().unwrap_or_else(|| t("Как у агента").into()),
@@ -502,15 +504,17 @@ impl NewSession {
     ) -> Option<impl IntoElement + use<>> {
         let (chosen, effort) = self.chosen(worker, agent, cx);
         let offered = self.hub.read(cx).offered(worker, agent);
-        let own = offered.iter().find(|m| Some(&m.id) == chosen.as_ref())?;
+        let own = shown(offered, chosen.as_deref())?;
         let efforts = own.efforts.clone();
         if efforts.is_empty() {
             return None;
         }
-        let name = effort.as_deref().map(|e| effort_name(e).to_owned());
-        let usual = t("как обычно").to_owned();
-        let spoken = fill("Рассуждения: {0}", &[name.as_ref().unwrap_or(&usual)]);
-        let label = name.unwrap_or_else(|| t("Рассуждения").to_owned());
+        let name = effort.as_deref().map(effort_name);
+        let spoken = fill("Рассуждения: {0}", &[&name.unwrap_or(t("как обычно"))]);
+        let label = match name {
+            Some(_) => spoken.clone(),
+            None => t("Рассуждения").to_owned(),
+        };
         let (this, agent) = (cx.weak_entity(), agent.to_owned());
         let button = quiet("effort", cx)
             .accessibility_label(spoken)

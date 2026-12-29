@@ -105,7 +105,7 @@ pub fn blank(text: impl Into<SharedString>, cx: &App) -> Div {
         .p(px(24.))
         .text_center()
         .text_color(palette(cx).muted)
-        .child(text.into())
+        .child(div().min_w_0().child(text.into()))
 }
 
 /// A bar above a list or a page.
@@ -145,6 +145,15 @@ pub fn row(id: impl Into<ElementId>, on: bool, cx: &App) -> Stateful<Div> {
         .cursor_pointer()
         .when(on, |this| this.bg(p.chosen))
         .when(!on, |this| this.hover(|style| style.bg(p.hover)))
+}
+
+/// Tab goes to it and Enter presses it.
+pub fn reachable(row: Stateful<Div>, cx: &App) -> Stateful<Div> {
+    let accent = palette(cx).accent;
+    row.tab_index(0)
+        .border_1()
+        .border_color(transparent_black())
+        .focus_visible(|style| style.border_color(accent))
 }
 
 pub fn symbol(icon: IconName, cx: &App) -> Icon {

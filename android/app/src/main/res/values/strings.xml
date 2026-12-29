@@ -230,6 +230,8 @@
     <string name="home">Домой</string>
     <string name="recents">Недавние</string>
     <string name="rotate">Повернуть</string>
+    <string name="quieter">Тише</string>
+    <string name="louder">Громче</string>
     <string name="release">Вернуть агенту</string>
     <string name="turn_off">Выключить</string>
     <string name="no_devices">Эмуляторов нет.</string>
@@ -416,6 +418,7 @@
     <string name="flow_yaml">YAML воркфлоу</string>
     <string name="run_at">%1$s, %2$s на %3$s</string>
     <string name="run_interrupted">Прерван</string>
+    <string name="step_skipped">Пропущен</string>
     <string name="run_stopped">Остановлен</string>
     <string name="go_on">Да, продолжить</string>
     <string name="run_broke">Запуск прервался, и шаг мог выполниться наполовину. Проверьте, что он успел сделать.</string>
@@ -546,6 +549,7 @@
     <string name="secret_put">Хост подставляет в запросы к %1$s</string>
     <string name="last_uses">Последние обращения</string>
     <string name="given_to_agent">выдан агенту</string>
+    <string name="given_again">воркеру после перезапуска, чтобы скрывать значение</string>
     <string name="used_for">для %1$s</string>
     <string name="session_deleted">Сессия удалена</string>
     <string name="in_projects">Проекты: %1$s</string>

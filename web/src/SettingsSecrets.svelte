@@ -73,7 +73,7 @@
         <li>
           <div class="grow">
             <p class="name">{used.secret}</p>
-            <p class="mu sm">{used.title === null ? t("Сессия удалена") : titled(used.title)}, {used.by === "agent" ? t("выдан агенту") : t("для {0}", used.by)}</p>
+            <p class="mu sm">{used.title === null ? t("Сессия удалена") : titled(used.title)}, {used.by === "agent" ? t("выдан агенту") : used.by === "restart" ? t("воркеру после перезапуска, чтобы скрывать значение") : t("для {0}", used.by)}</p>
           </div>
           <span class="mu sm">{ago(used.time)}</span>
         </li>

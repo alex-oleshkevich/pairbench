@@ -108,7 +108,7 @@
   const usual = $derived(offer?.list?.find((m) => m.id === "default"));
   const shownModel = $derived(model ?? (modelId ? undefined : usual));
   const modelLabel = $derived(shownModel ? modelName(shownModel) : (modelId ?? t("Как у агента")));
-  const effort = $derived((!offer?.list || model?.efforts.includes(kept("effort")) ? kept("effort") : "") || null);
+  const effort = $derived((!offer?.list || shownModel?.efforts.includes(kept("effort")) ? kept("effort") : "") || null);
 
   function keep() {
     if (text) localStorage.setItem(DRAFT, text);
@@ -217,11 +217,11 @@
             {#if offer?.problem}<p class="er sm also">{offer.problem}</p>{:else if !offer && worker?.online}<p class="mu sm also">{t("Загружаю…")}</p>{/if}
           {/snippet}
         </Menu>
-        {#if model?.efforts.length}
+        {#if shownModel?.efforts.length}
           <Menu label={t("Рассуждения: {0}", effort ? (EFFORTS[effort] ?? effort) : t("как обычно"))} title={t("Рассуждения")} class="acc">
-            {#snippet button()}<span>{effort ? (EFFORTS[effort] ?? effort) : t("Рассуждения")}</span><Icon name="chevd" size={12} />{/snippet}
+            {#snippet button()}<span>{effort ? t("Рассуждения: {0}", EFFORTS[effort] ?? effort) : t("Рассуждения")}</span><Icon name="chevd" size={12} />{/snippet}
             {#snippet children(close)}
-              {#each ["", ...model!.efforts] as value (value)}
+              {#each ["", ...shownModel!.efforts] as value (value)}
                 <button type="button" class={["mi", { on: value === (effort ?? "") }]} onclick={() => { tune("effort", value); close(); }}>{value ? (EFFORTS[value] ?? value) : t("как обычно")}</button>
               {/each}
             {/snippet}

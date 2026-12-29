@@ -693,7 +693,7 @@ impl Flows {
             let place = fill("{0} на {1}", &[&folder_name(&run.project), &worker]);
             let tip = format!("{}, {place}", state_words(run.state));
             let on = self.selected.as_ref() == Some(&next);
-            let row = ui::row(("going", at), on, cx)
+            let row = ui::reachable(ui::row(("going", at), on, cx), cx)
                 .w_full()
                 .flex_none()
                 .role(Role::Button)
@@ -884,6 +884,7 @@ impl Flows {
             };
             let session = session.filter(|id| self.hub.read(cx).rows.contains_key(id));
             let mark = match state {
+                Some(_) if done.is_some_and(|done| done.skipped) => None,
                 Some(State::Done) => Some(ui::symbol(IconName::Check, cx).into_any_element()),
                 Some(State::Failed) => {
                     let cross = ui::symbol(IconName::X, cx).text_color(p.danger);
@@ -893,8 +894,10 @@ impl Flows {
                 None => None,
             };
             let mut status = state.map_or_else(String::new, |state| state_words(state).into());
-            if let Some(done) = done {
-                status = format!("{status}, {}", took(done.from, done.to));
+            match done {
+                Some(done) if done.skipped => status = t("Пропущен").into(),
+                Some(done) => status = format!("{status}, {}", took(done.from, done.to)),
+                None => {}
             }
             let colour = match state {
                 Some(State::Failed) => p.danger,
@@ -1107,7 +1110,7 @@ impl Flows {
                     p.muted
                 };
                 let what = format!("{}, {}", state_words(run.state), cause(&run.cause));
-                ui::row(("past", at), false, cx)
+                ui::reachable(ui::row(("past", at), false, cx), cx)
                     .flex_col()
                     .items_start()
                     .gap(px(0.))

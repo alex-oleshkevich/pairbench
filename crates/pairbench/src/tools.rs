@@ -799,6 +799,10 @@ async fn artifact(desk: &Desk, session: &str, args: &Value) -> Result<String> {
                 name => name,
             };
             file_name(&name)?;
+            ensure!(
+                !cover_text(&mut name.clone(), &desk.tools.shared().hidden),
+                "The name holds a secret. Choose another `name`."
+            );
             let file = tokio::fs::File::open(&file).await;
             let file = file.with_context(|| place.to_string())?;
             desk.hand(Method::PUT, &[session, &name], Some(file))

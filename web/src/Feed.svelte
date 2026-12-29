@@ -205,7 +205,7 @@
       {#key JSON.stringify(request)}<RequestCard {request} {session} />{/key}
     {/each}
     {#if (head?.meta.in_turn || head?.meta.held) && !head.requests.length}
-      <p class="mu" role="status">{head.interrupting ? t("Останавливаю") : head.meta.held ? t("Ждёт свободного места на воркере") : head.status_line || t("Работает")}</p>
+      <p class="mu" role="status">{head.interrupting ? t("Останавливаю") : head.meta.held ? t("Ждёт свободного места на воркере") : said(head.status_line) || t("Работает")}</p>
     {/if}
     {#if failed !== null}
       <section class="ask" data-commands={t("Разговор")} aria-label={t("Ход не закончился")}>

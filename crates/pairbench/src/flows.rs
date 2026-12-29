@@ -104,6 +104,8 @@ pub struct Outcome {
     pub to: u64,
     #[serde(default)]
     pub failed: bool,
+    #[serde(default)]
+    pub skipped: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -390,7 +392,7 @@ impl Desk {
             "This run does not wait for that."
         );
         let session = run.session.as_deref();
-        let output = session.map_or_else(|| "Skipped.".into(), |id| self.last_answer(id));
+        let output = session.map_or_else(String::new, |id| self.last_answer(id));
         self.flows.change(id, |run| {
             // The step that failed has a result already.
             if failed && !skip {
@@ -402,6 +404,7 @@ impl Desk {
                     to: now(),
                     session: run.session.take(),
                     failed: false,
+                    skipped: true,
                 });
             }
             run.state = State::Running;
@@ -442,6 +445,7 @@ impl Desk {
                             to: now(),
                             session: run.session.take(),
                             failed: true,
+                            skipped: false,
                         });
                     });
                     State::Failed
@@ -491,6 +495,7 @@ impl Desk {
                     to: now(),
                     session: run.session.take(),
                     failed: false,
+                    skipped: false,
                 });
             });
         }
