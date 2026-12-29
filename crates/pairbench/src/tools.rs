@@ -22,6 +22,7 @@ use futures_util::{StreamExt as _, stream};
 use serde_json::{Value, json};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -207,6 +208,9 @@ impl Tools {
             let mut hidden = shared.hidden.clone();
             hidden.push(whole.into());
             hidden.sort_by_key(|secret| Reverse(secret.len()));
+            // A file that is replaced keeps who may read it.
+            let mut own = std::fs::OpenOptions::new();
+            own.create(true).append(true).mode(0o600).open(&self.kept)?;
             write_json(&self.kept, &hidden)?;
             shared.hidden = hidden;
         }
@@ -973,6 +977,7 @@ async fn answer_of(desk: &Desk, id: &str, args: &Value) -> Result<String> {
 mod tests {
     use super::*;
     use debil_core::event::{Body, Item};
+    use std::os::unix::fs::PermissionsExt as _;
 
     #[test]
     fn a_given_secret_is_covered_wherever_it_stands() {
@@ -1035,6 +1040,8 @@ mod tests {
             let tool = serde_json::from_value(tool).unwrap();
             Event::Item(Item::new("a", None, Body::Tool(tool)))
         };
+        let mode = file.metadata().unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
         let again = Tools::open(file);
         let said = tool("done", "first-1-and-more first-1 done");
         assert_eq!(
