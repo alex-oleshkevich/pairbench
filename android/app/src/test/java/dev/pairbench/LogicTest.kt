@@ -398,6 +398,10 @@ class SaidTest {
         assertTrue(stopped(tool.copy(status = "failed", output = "The user doesn't want to proceed with this tool use.")))
     }
 
+    @Test fun `a skipped step is not a finished one`() {
+        assertEquals("skipped", stateOf(FlowRun("r", "p", "f", done = listOf(StepDone(skipped = true))), 0))
+    }
+
     @Test fun `what Pairbench writes for the person is told apart`() {
         assertEquals("Continue." to false, written("Continue."))
         assertEquals("Pull request #3 needs work." to true, written("Pull request #3 needs work. It has conflicts."))

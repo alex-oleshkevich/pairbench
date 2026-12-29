@@ -162,7 +162,7 @@ fun about(step: FlowStep) = when {
 }
 
 fun stateOf(run: FlowRun, at: Int): String {
-    if (at < run.done.size) return if (run.done[at].failed) "failed" else "done"
+    if (at < run.done.size) return if (run.done[at].skipped) "skipped" else if (run.done[at].failed) "failed" else "done"
     return if (at == run.done.size && run.state != "done" && run.state != "failed") run.state else "pending"
 }
 
