@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { askHost, askSession } from "./api";
   import Icon from "./Icon.svelte";
+  import { arrows } from "./rules";
   import { fit, scale, Screen, typing } from "./screen.svelte";
   import { view } from "./view.svelte";
   import type { BrowserAbout, BrowserInput, BrowserRecord, Room, Row, View } from "./wire";
@@ -270,10 +271,11 @@
 <svelte:window onkeydown={(e) => e.key === "Escape" && (pick = null)} />
 
 {#if about && about.tabs.length > 1}
-  <div class="pages" role="tablist" aria-label={t("Страницы")}>
+  <!-- svelte-ignore a11y_interactive_supports_focus -->
+  <div class="pages" role="tablist" aria-label={t("Страницы")} onkeydown={arrows}>
     {#each about.tabs as page (page.id)}
       <span class={["page", { on: page.id === about.tab }]} role="presentation">
-        <button role="tab" class="el" aria-selected={page.id === about.tab} title={page.url} onclick={() => screen.send({ tab: page.id })}>
+        <button role="tab" class="el" aria-selected={page.id === about.tab} tabindex={page.id === about.tab ? 0 : -1} title={page.url} onclick={() => screen.send({ tab: page.id })}>
           {#if page.agent}<i title={t("Страница агента")}></i>{/if}{page.title || page.url || t("Новая страница")}
         </button>
         <button class="ib" aria-label={t("Закрыть {0}", page.title || page.url)} title={t("Закрыть")} onclick={() => screen.send({ close: page.id })}><Icon name="x" size={12} /></button>

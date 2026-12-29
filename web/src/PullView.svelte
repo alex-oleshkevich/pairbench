@@ -226,7 +226,7 @@
         <button class="place" onclick={() => view.openFile(panel.dir ? `${panel.dir}/${path}` : path, line ?? undefined)}>{path}{line ? `:${line}` : ""}</button>
       {/if}
     </div>
-    <Markdown text={r.text} />
+    <Markdown html text={r.text} />
     {#if r.thread}
       {const thread = $derived(r.thread)}
       {#if answers[thread.id] === undefined}

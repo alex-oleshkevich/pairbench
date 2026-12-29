@@ -251,7 +251,7 @@
             <article class="frame remark" aria-label={t("Замечание от {0}", r.author)}>
               <div>
                 <p class="sm"><b>{r.author}</b> <span class="mu">{r.place ? `${folderName(r.place[0])}${r.place[1] ? `, ${t("строка {0}", r.place[1])}` : ""}` : ""}{r.resolved ? ` ${t("(решено)")}` : ""}</span></p>
-                <Markdown text={r.text} />
+                <Markdown html text={r.text} />
               </div>
               {#if r.thread}
                 {const thread = $derived(r.thread!)}
@@ -365,5 +365,6 @@
   }
   @media (pointer: coarse) {
     label { min-height: 44px; }
+    .answer textarea { min-height: 44px; }
   }
 </style>

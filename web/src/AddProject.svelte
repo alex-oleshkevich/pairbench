@@ -49,8 +49,15 @@
     busy = false;
   }
 
-  function choose() {
-    finish(async () => (await askWorker(worker, "folders", path.trim() || "~")).dir);
+  // A folder that was only typed is looked at first, so that the warning is read before the second press.
+  async function choose() {
+    if (error || here?.dir !== path) {
+      busy = true;
+      await browse(path.trim() || "~");
+      busy = false;
+      if (error || !here?.git || here.dir !== path) return;
+    }
+    finish(async () => here!.dir);
   }
 
   function clone(event: SubmitEvent) {

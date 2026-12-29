@@ -20,7 +20,7 @@
 </script>
 
 <div>
-  <div class={["fold", { open, cut: tall && !open }]} {@attach measure}><Markdown {text} /></div>
+  <div class={["fold", { open, cut: tall && !open }]} {@attach measure}><Markdown html {text} /></div>
   {#if tall}
     <button class="acc" aria-expanded={open} onclick={() => (open = !open)}>{open ? t("Свернуть") : t("Показать полностью")}</button>
   {/if}

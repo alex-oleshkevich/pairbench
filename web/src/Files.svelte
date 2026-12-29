@@ -1,8 +1,3 @@
-<script lang="ts" module>
-  /** A note that is being written stays when another tab or session is looked at. */
-  const writing = new Map<string, Draft | null>();
-</script>
-
 <script lang="ts">
   import { untrack } from "svelte";
   import { askPulls, askSession } from "./api";
@@ -38,11 +33,16 @@
   let changes = $state.raw<{ files: DiffFile[]; generated: Set<string>; text: string } | null>(null);
   let commits = $state.raw<Commit[]>([]);
   let failed = $state<string | null>(null);
-  let chosen = $state<string | null>(null);
   let unfolded = $state(false);
-  let notes = $state.raw<Note[]>(kept());
-  let draft = $state<Draft | null>(writing.get(NOTES) ?? null);
-  $effect(() => void writing.set(NOTES, draft));
+  const DRAFT = `${NOTES}.draft`;
+  let notes = $state.raw<Note[]>(kept(NOTES, []));
+  let draft = $state<Draft | null>(kept(DRAFT, null));
+  $effect(() => {
+    if (draft) localStorage.setItem(DRAFT, JSON.stringify(draft));
+    else localStorage.removeItem(DRAFT);
+  });
+  // svelte-ignore state_referenced_locally
+  let chosen = $state<string | null>(draft?.path ?? null);
   let target = $state.raw<{ path: string; line?: number } | null>(null);
 
   const narrow = $derived(width < 520);
@@ -77,11 +77,11 @@
   const count = (path: string) => notes.filter((n) => n.path === path).length;
   const base = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
-  function kept(): Note[] {
+  function kept<T>(name: string, first: T): T {
     try {
-      return JSON.parse(localStorage.getItem(NOTES) ?? "[]");
+      return JSON.parse(localStorage.getItem(name) ?? "null") ?? first;
     } catch {
-      return [];
+      return first;
     }
   }
 
@@ -290,7 +290,7 @@
     {#if !changes}
       {#if !failed}<p class="empty">{t("Загружаю…")}</p>{/if}
     {:else if !file}
-      <p class="empty">{t("Изменений пока нет.")}</p>
+      <p class="empty">{span === "unseen" ? t("Непросмотренных изменений нет.") : t("Изменений пока нет.")}</p>
     {:else}
       <div class="changed">
         {#if narrow}

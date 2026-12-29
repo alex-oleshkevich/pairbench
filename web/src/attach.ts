@@ -1,7 +1,17 @@
 export interface Attached { name: string; path: string; image: boolean; done: number; size: number; error?: string }
 
-/** What is written but not sent stays when another session is looked at. */
-export const attached = new Map<string, Attached[]>();
+const held = new Map<string, Attached[]>();
+const key = (session: string) => `pairbench.files.${session}`;
+
+export const attachedTo = (session: string): Attached[] => held.get(session) ?? JSON.parse(localStorage.getItem(key(session)) ?? "[]");
+
+export function keepAttached(session: string, files: Attached[]) {
+  held.set(session, files);
+  // Only what is on the worker already outlives the page.
+  const there = files.filter((f) => f.path);
+  if (there.length) localStorage.setItem(key(session), JSON.stringify(there));
+  else localStorage.removeItem(key(session));
+}
 
 const file = (path: string, image: boolean): Attached => ({ name: path.split("/").pop()!.replace(/^[0-9a-z]{8}-/, ""), path, image, done: 0, size: 0 });
 

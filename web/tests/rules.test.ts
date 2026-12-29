@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answered, asksOnly, flowNews, localOnly, planFile, projectName, ready, shelf, sideStart, stopped } from "../src/rules.ts";
+import { answered, arrows, asksOnly, flowNews, localOnly, planFile, projectName, ready, shelf, sideStart, stopped } from "../src/rules.ts";
 import type { Item, Row, Worker } from "../src/wire.ts";
 
 const row = (more: Partial<Row>) => ({ state: "ready", archived: false, folder: null, ...more }) as Row;
@@ -65,4 +65,15 @@ test("a side chat begins after what it took over", () => {
   assert.equal(sideStart(entries(1000, 2000, 9000), 5), 2);
   assert.equal(sideStart(entries(1000, 2000), 5), 2);
   assert.equal(sideStart(entries(9000), 5), null);
+});
+
+test("arrows, Home and End move between tabs and leave other keys alone", () => {
+  let focused = -1;
+  const tabs = [0, 1, 2].map((n) => ({ focus: () => (focused = n) }));
+  const press = (key: string, at: number) => {
+    focused = -1;
+    arrows({ key, target: tabs[at], currentTarget: { querySelectorAll: () => tabs }, preventDefault() {} } as unknown as KeyboardEvent);
+    return focused;
+  };
+  assert.deepEqual([press("ArrowRight", 2), press("ArrowLeft", 0), press("Home", 2), press("End", 0), press("Enter", 1)], [0, 2, 0, 2, -1]);
 });

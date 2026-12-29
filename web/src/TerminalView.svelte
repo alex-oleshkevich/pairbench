@@ -74,6 +74,11 @@
   }
 
   function keys(event: KeyboardEvent) {
+    if (event.key === "Escape" && event.shiftKey) {
+      event.preventDefault();
+      if (event.type === "keydown") document.getElementById("work-tab-terminal")!.focus();
+      return false;
+    }
     if (!event.ctrlKey || !event.shiftKey || (event.code !== "KeyC" && event.code !== "KeyV")) return true;
     // Ctrl+Shift+V stays with the browser, which pastes into xterm by itself.
     if (event.code === "KeyC") {

@@ -23,7 +23,7 @@
   import Settings from "./Settings.svelte";
   import Sidebar from "./Sidebar.svelte";
   import { folderName, many } from "./text.svelte";
-  import { projectName } from "./rules";
+  import { arrows, projectName } from "./rules";
   import Usage from "./Usage.svelte";
   import { view, type Screen } from "./view.svelte";
   import type { Row, Sources } from "./wire";
@@ -157,9 +157,10 @@
       <button class="ib" aria-label={t("Настройки")} title={t("Настройки")} onclick={() => (view.settings = "")}><Icon name="gear" /></button>
     </header>
     {#if row && !view.screen}
-      <div class="parts" role="tablist">
-        <button role="tab" aria-selected={part === "agent"} onclick={() => (view.part = "agent")}>{t("Агент")}</button>
-        <button role="tab" aria-selected={part === "work"} onclick={() => view.show(view.tab)}>{t("Рабочая зона")}</button>
+      <!-- svelte-ignore a11y_interactive_supports_focus -->
+      <div class="parts" role="tablist" onkeydown={arrows}>
+        <button role="tab" tabindex={part === "agent" ? 0 : -1} aria-selected={part === "agent"} onclick={() => (view.part = "agent")}>{t("Агент")}</button>
+        <button role="tab" tabindex={part === "work" ? 0 : -1} aria-selected={part === "work"} onclick={() => view.show(view.tab)}>{t("Рабочая зона")}</button>
       </div>
     {/if}
     {#if view.screen}

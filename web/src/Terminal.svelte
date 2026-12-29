@@ -1,12 +1,12 @@
 <script module lang="ts">
   interface Tab { id: string; command: string | null; name: string }
-  const seen = new Map<string, { tabs: Tab[]; active: string }>();
 </script>
 
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { askWorker } from "./api";
   import Icon from "./Icon.svelte";
+  import { arrows } from "./rules";
   import TerminalView from "./TerminalView.svelte";
   import { plain, t } from "./words";
   import { view } from "./view.svelte";
@@ -44,7 +44,7 @@
     askWorker(at, "terminals", of).then(
       (live) => {
         if (stale) return;
-        const before = seen.get(of);
+        const before: { tabs: Tab[]; active: string } | null = JSON.parse(sessionStorage.getItem(`pairbench.terminals.${of}`) ?? "null");
         const old = (id: string) => before?.tabs.findIndex((t) => t.id === id) ?? -1;
         for (const t of [...live].sort((a, b) => old(a.id) - old(b.id))) {
           tabs.push({ ...t, name: before?.tabs[old(t.id)]?.name ?? t.command ?? shell() });
@@ -65,10 +65,11 @@
         if (!stale) refused = error.message;
       },
     );
-    return () => {
-      stale = true;
-      if (loaded) seen.set(of, { tabs: $state.snapshot(tabs), active });
-    };
+    return () => void (stale = true);
+  });
+
+  $effect(() => {
+    if (loaded) sessionStorage.setItem(`pairbench.terminals.${session}`, JSON.stringify({ tabs, active }));
   });
 
   $effect(() => {
@@ -164,10 +165,11 @@
 </div>
 
 <div class="names" data-commands={t("Терминал")}>
-  <div class="list" role="tablist" aria-label={t("Терминалы")}>
+  <!-- svelte-ignore a11y_interactive_supports_focus -->
+  <div class="list" role="tablist" aria-label={t("Терминалы")} onkeydown={arrows}>
     {#each tabs as tab, at (tab.id)}
       <span class={["name", { on: tab.id === active }]} role="presentation">
-        <button role="tab" class="el" aria-selected={tab.id === active} title={tab.command ?? tab.name} onclick={() => choose(tab.id)}>{label(tab)}</button>
+        <button role="tab" class="el" id="term-tab-{tab.id}" aria-controls="term-{tab.id}" aria-selected={tab.id === active} tabindex={tab.id === active ? 0 : -1} title={tab.command ?? tab.name} onclick={() => choose(tab.id)}>{label(tab)}</button>
         <button class="ib" aria-label={t("Закрыть {0}", label(tab))} title={t("Закрыть")} onclick={() => close(at)}><Icon name="x" size={12} /></button>
       </span>
     {/each}
@@ -198,7 +200,7 @@
     <p class="empty">{t("Терминалов нет")}</p>
   {/if}
   {#each tabs as tab, at (tab.id)}
-    <div class={["one", { off: tab.id !== active }]} role="tabpanel" aria-label={label(tab)}>
+    <div class={["one", { off: tab.id !== active }]} id="term-{tab.id}" role="tabpanel" aria-labelledby="term-tab-{tab.id}">
       <TerminalView bind:this={views[tab.id]} bind:ctrl {session} {worker} id={tab.id} command={tab.command} again={() => again(at)} />
     </div>
   {/each}

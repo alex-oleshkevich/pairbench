@@ -6,6 +6,7 @@
   import Files from "./Files.svelte";
   import Icon from "./Icon.svelte";
   import { link } from "./link.svelte";
+  import { arrows } from "./rules";
   import Pull from "./Pull.svelte";
   import SideChat from "./SideChat.svelte";
   import Terminal from "./Terminal.svelte";
@@ -40,20 +41,23 @@
   $effect(() => {
     if (tab === "terminal") terminal = true;
   });
+  $effect(() => sessionStorage.setItem(`pairbench.tab.${row.id}`, view.tab));
   $effect(() => {
     if (view.sees(tab)) view.news.delete(tab);
   });
 </script>
 
 <section class="panel" aria-label={t("Рабочая зона")}>
-  <div class="tabs" role="tablist">
+  <!-- svelte-ignore a11y_interactive_supports_focus -->
+  <div class="tabs" role="tablist" onkeydown={arrows}>
     {#each tabs as [id, name] (id)}
-      <button role="tab" aria-selected={tab === id} onclick={() => view.show(id)}>{name}{#if view.news.has(id)}<i role="img" aria-label={t("Есть новое")} title={t("Есть новое")}></i>{/if}</button>
+      <button role="tab" id="work-tab-{id}" aria-controls="work-panel" aria-selected={tab === id} tabindex={tab === id ? 0 : -1} onclick={() => view.show(id)}>{name}{#if view.news.has(id)}<i role="img" aria-label={t("Есть новое")} title={t("Есть новое")}></i>{/if}</button>
       {#if id === "side"}
         <button class="ib close" aria-label={t("Закрыть боковой чат")} title={t("Закрыть")} {@attach (button) => button.scrollIntoView({ block: "nearest" })} onclick={() => link.openBeside(null)}><Icon name="x" size={12} /></button>
       {/if}
     {/each}
   </div>
+  <div class="view" id="work-panel" role="tabpanel" aria-labelledby="work-tab-{tab}">
   {#if terminal || tab === "terminal"}
     <div class={["kept", { off: tab !== "terminal" }]}><Terminal {row} /></div>
   {/if}
@@ -68,6 +72,7 @@
   {:else if tab === "side"}
     <SideChat />
   {/if}
+  </div>
 </section>
 
 <style>
@@ -78,6 +83,7 @@
   .tabs { overflow-x: auto; }
   i { display: inline-block; width: 6px; height: 6px; margin-left: 5px; border-radius: 50%; background: var(--ac); }
   .tabs .close { align-self: center; margin-left: -12px; }
+  .view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .kept { display: contents; }
   .kept.off { display: none; }
   .tabs button { flex: none; }

@@ -85,7 +85,7 @@
     {#each nested(pinned) as [row, depth] (row.id)}{@render session(row, depth)}{/each}
   {/if}
   {#each projects as [key, rows] (key)}
-    <h3 title={rows[0]!.project}>{projectName(rows[0]!.project, rows[0]!.worker, link.workers.values())}</h3>
+    <h3 title={rows[0]!.project}><span class="el">{projectName(rows[0]!.project, rows[0]!.worker, link.workers.values())}</span></h3>
     {#each nested(rows) as [row, depth] (row.id)}{@render session(row, depth)}{/each}
   {/each}
   {#if !all.length && link.state === "open"}<p class="mu none">{t("Сессий пока нет.")}</p>{/if}

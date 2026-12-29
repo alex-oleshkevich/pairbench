@@ -67,6 +67,10 @@ class View {
     this.keep("work");
   }
 
+  recall(session: string) {
+    this.tab = (sessionStorage.getItem(`pairbench.tab.${session}`) as Tab | null) ?? "files";
+  }
+
   folder(session: string, meta: Head["meta"] | undefined) {
     const chosen = this.dirs.get(session);
     return meta?.id === session && meta.extra.some((e) => e.dir === chosen) ? chosen : undefined;

@@ -1,9 +1,8 @@
 <script lang="ts" module>
   import DOMPurify from "dompurify";
-  import { marked } from "marked";
   import { blocks } from "./blocks";
+  import { spoken, written } from "./md";
 
-  marked.setOptions({ gfm: true, breaks: true });
   DOMPurify.addHook("afterSanitizeAttributes", (node) => {
     if (node.tagName !== "A") return;
     node.setAttribute("target", "_blank");
@@ -15,14 +14,14 @@
   import { t } from "./words";
   import { view } from "./view.svelte";
 
-  interface Props { text: string }
-  let { text }: Props = $props();
+  interface Props { text: string; html?: boolean }
+  let { text, html: rich = false }: Props = $props();
 
   // Pictures from elsewhere would tell their owner that this was read.
   const SAFE = { FORBID_TAGS: ["style", "form", "input", "button", "select", "textarea", "img", "picture", "source", "svg", "video", "audio"], FORBID_ATTR: ["style", "class", "id", "background", "poster", "srcset", "popover", "popovertarget"], ALLOW_DATA_ATTR: false };
   // The button comes after the cleaning, which takes every button away, and never as text into cleaned HTML.
   function html(part: string) {
-    const clean = DOMPurify.sanitize(marked.parse(part, { async: false }), { ...SAFE, RETURN_DOM: true });
+    const clean = DOMPurify.sanitize((rich ? written : spoken).parse(part, { async: false }), { ...SAFE, RETURN_DOM: true });
     if (!clean) return "";
     for (const pre of clean.querySelectorAll("pre")) {
       const box = document.createElement("div");

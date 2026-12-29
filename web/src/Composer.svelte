@@ -56,7 +56,7 @@
 
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
-  import { attached, carried, type Attached } from "./attach";
+  import { attachedTo, carried, keepAttached, type Attached } from "./attach";
   import type { Copy } from "./copy.svelte";
   import { canDictate, Dictation } from "./dictate.svelte";
   import Icon from "./Icon.svelte";
@@ -81,9 +81,8 @@
   let box: HTMLTextAreaElement;
   let picker: HTMLInputElement;
   // svelte-ignore state_referenced_locally
-  let files = $state<Attached[]>(attached.get(row.id) ?? []);
-  // svelte-ignore state_referenced_locally
-  attached.set(row.id, files);
+  let files = $state<Attached[]>(attachedTo(row.id));
+  $effect(() => keepAttached(row.id, files));
   let names = $state.raw<string[] | null>(null);
   let typed = $state("");
   let chosen = $state(0);
@@ -321,6 +320,8 @@
           shown.done = Math.min(file.size, from + PART);
         }
         shown.path = path;
+        // The box may be gone by now.
+        keepAttached(of.id, attachedTo(of.id));
       } catch (e) {
         shown.error = (e as Error).message;
       }

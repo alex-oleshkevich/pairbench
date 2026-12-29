@@ -174,12 +174,12 @@
           {@render wrong("close")}
           <h1>{issue.title}</h1>
           <p class="mu sm">{[closed ? t("Закрыта") : issue.state.toUpperCase() === "OPEN" ? t("Открыта") : issue.state, issue.author, ...issue.labels].filter(Boolean).join(", ")}{issue.assignees.length ? t(". Исполнители: {0}", issue.assignees.join(", ")) : ""}</p>
-          {#if issue.text}<Markdown text={issue.text} />{:else}<p class="mu">{t("Без описания.")}</p>{/if}
+          {#if issue.text}<Markdown html text={issue.text} />{:else}<p class="mu">{t("Без описания.")}</p>{/if}
           <h2>{t("Комментарии")}</h2>
           {#each issue.comments as c, n (n)}
             <article>
               <p class="mu sm">{c.author ?? t("Кто-то")}, {day(c.time)}</p>
-              <Markdown text={c.text} />
+              <Markdown html text={c.text} />
             </article>
           {:else}
             <p class="mu">{t("Комментариев нет.")}</p>

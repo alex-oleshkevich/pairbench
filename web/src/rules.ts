@@ -54,3 +54,12 @@ export function sideStart(entries: { item: Item }[], created: number): number | 
   if (!entries.length || at === 0) return null;
   return at < 0 ? entries.length : at;
 }
+
+export function arrows(event: KeyboardEvent) {
+  const tabs = [...(event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="tab"]')];
+  const at = tabs.indexOf(event.target as HTMLElement);
+  const to = ({ ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: -1 } as Record<string, number>)[event.key];
+  if (at < 0 || to === undefined) return;
+  event.preventDefault();
+  tabs.at(to % tabs.length)!.focus();
+}

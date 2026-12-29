@@ -1,5 +1,5 @@
 import { SvelteMap } from "svelte/reactivity";
-import { attached, carried, names } from "./attach";
+import { attachedTo, carried, keepAttached, names } from "./attach";
 import { Copy } from "./copy.svelte";
 import { freshIn } from "./fresh";
 import { view } from "./view.svelte";
@@ -118,7 +118,12 @@ class Link {
     if (id !== this.current) {
       this.beside = null;
       view.news.clear();
-      if (view.tab === "side") view.tab = "files";
+      if (id) view.recall(id);
+    }
+    const row = id ? this.rows.get(id) : undefined;
+    if (row) {
+      view.project = `${row.worker}\n${row.project}`;
+      view.keep("project");
     }
     this.current = id;
     sessionStorage.setItem(OPEN, id ?? "");
@@ -227,8 +232,8 @@ class Link {
     const files = carried(prompt.images, prompt.context);
     if (shown) return void (view.insert = { session, text, files });
     if (session && files.length) {
-      const old = attached.get(session) ?? [];
-      attached.set(session, [...old, ...files.filter((f) => !old.some((o) => o.path === f.path))]);
+      const old = attachedTo(session);
+      keepAttached(session, [...old, ...files.filter((f) => !old.some((o) => o.path === f.path))]);
     }
     const key = session ? `pairbench.draft.${session}` : NEW_DRAFT;
     const old = localStorage.getItem(key);

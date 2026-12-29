@@ -170,7 +170,7 @@
         {:else if !doc.trim()}
           <p class="mu">{t("Файл пуст.")}</p>
         {:else}
-          <Markdown text={unpictured(doc)} />
+          <Markdown html text={unpictured(doc)} />
         {/if}
       </div>
     </div>
