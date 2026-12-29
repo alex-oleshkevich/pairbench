@@ -27,15 +27,22 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::oneshot;
 use tokio::task::{AbortHandle, JoinSet};
 
-pub const NAME: &str = "debil";
+pub const NAME: &str = "pairbench_browser";
 /// Holds the address and the secret for `debil --mcp`.
 const VARIABLE: &str = "DEBIL_MCP";
 
 type Reply = oneshot::Sender<Result<(String, Option<String>), String>>;
 
+/// The server of whoever runs this core, which asks the person itself.
+pub const HOST: &str = "pairbench";
+
+pub fn asks_itself(name: &str) -> bool {
+    own(name).is_some() || name.strip_prefix("mcp__").is_some_and(|name| name.starts_with(HOST))
+}
+
 /// The name of one of our tools, from the name Claude has for it.
 pub fn own(name: &str) -> Option<&str> {
-    name.strip_prefix("mcp__debil__")
+    name.strip_prefix("mcp__pairbench_browser__")
 }
 
 pub fn card(tool: &str, args: &Value) -> Tool {
@@ -195,6 +202,10 @@ impl Bridge {
         spec: &SessionSpec,
         events: &UnboundedSender<Event>,
     ) {
+        if call.args["action"].as_str().unwrap_or_default().is_empty() {
+            let _ = call.reply.send(Err("Say which action.".into()));
+            return;
+        }
         if let (Some(hub), Use::Browser) = (&self.hub, call.what) {
             call.args = hub.settle_on(&self.session, call.args);
             call.site = hub.site(&self.session, &call.args);

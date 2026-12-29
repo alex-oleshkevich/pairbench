@@ -332,6 +332,7 @@ fn start(agent: Agent, change: impl FnOnce(&mut SessionSpec)) -> Run {
         computer: None,
         logins: debil_core::oauth::Logins::new().0,
         bridge: None,
+        given: vec![],
     };
     change(&mut spec);
     let runtime = Runtime::new();
@@ -3504,7 +3505,7 @@ fn fake_acp(lines: Lines) {
         let id = frame["id"].clone();
         let reply = |result: Value| out(json!({ "jsonrpc": "2.0", "id": id, "result": result }));
         let servers = frame["params"]["mcpServers"].as_array();
-        if let Some(server) = servers.and_then(|s| s.iter().find(|s| s["name"] == "debil")) {
+        if let Some(server) = servers.and_then(|s| s.iter().find(|s| s["name"] == "pairbench_browser")) {
             browser = server.clone();
         }
         if frame["method"] == "session/new" {

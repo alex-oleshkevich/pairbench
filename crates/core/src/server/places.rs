@@ -30,6 +30,7 @@ fn extra(dir: PathBuf, owner: &str) -> (Extra, Option<String>) {
     let problem = base.as_ref().err().map(|error| no_base(&dir, error));
     let extra = Extra {
         base: base.unwrap_or_default(),
+        head: git::head(&dir),
         dir,
         ..Extra::default()
     };
@@ -43,6 +44,7 @@ struct Ready {
     cwd: PathBuf,
     worktree: Option<WorktreeInfo>,
     base: Option<String>,
+    head: Option<String>,
     extra: Vec<Extra>,
     problems: Vec<String>,
 }
@@ -97,7 +99,11 @@ fn prepare(
                 branch: tree.branch,
                 origin: dir.clone(),
             };
-            (info.path.join(inner.unwrap_or_default()), Some(info), base)
+            let cwd = match inner.filter(|inner| !inner.as_os_str().is_empty()) {
+                Some(inner) => info.path.join(inner),
+                None => info.path.clone(),
+            };
+            (cwd, Some(info), base)
         }
     };
     let folders = new.extra.iter().map(|dir| extra(dir.clone(), owner));
@@ -106,6 +112,7 @@ fn prepare(
     problems.extend(base.as_ref().err().map(|error| no_base(&cwd, error)));
     Ok(Ready {
         dir,
+        head: git::head(&cwd),
         cwd,
         worktree,
         base: base.unwrap_or_default(),
@@ -155,6 +162,7 @@ impl Server {
                 extra: ready.extra,
                 worktree: ready.worktree,
                 base: ready.base,
+                head: ready.head,
                 model: new.model,
                 limit: this.setup.spend_limit,
                 mode,
@@ -279,6 +287,7 @@ impl Server {
                 cwd: old.cwd,
                 worktree: old.worktree,
                 base: old.base,
+                head: old.head,
                 model: old.model,
                 limit: self.setup.spend_limit,
                 about: Some(text.clone()),
@@ -343,6 +352,7 @@ impl Server {
         };
         let mut session = self.sessions.0.remove(index);
         session.close();
+        self.release();
         session.load(&self.store);
         self.drop_pictures(&session);
         self.news.push(Told::Gone(id.into()));

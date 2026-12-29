@@ -66,6 +66,8 @@ pub struct SessionSpec {
     pub logins: Arc<crate::oauth::Logins>,
     /// Our own MCP server, for agents that bring their own loop.
     pub bridge: Option<McpServer>,
+    /// From whoever runs this core.
+    pub given: Vec<McpServer>,
 }
 
 impl SessionSpec {
@@ -150,6 +152,9 @@ impl SessionSpec {
         }
         self.sign(&mut servers);
         servers.extend(self.bridge.clone());
+        if !self.short {
+            servers.extend(self.given.clone());
+        }
         (servers, problems)
     }
 

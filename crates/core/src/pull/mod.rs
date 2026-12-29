@@ -4,6 +4,8 @@ mod gitea;
 mod github;
 mod gitlab;
 
+pub use github::finish;
+
 use crate::git;
 use anyhow::{Context as _, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -182,6 +184,8 @@ pub struct Review {
 pub struct Pull {
     pub number: u64,
     pub title: String,
+    #[serde(default)]
+    pub body: String,
     pub url: String,
     pub state: State,
     pub base: String,
@@ -233,6 +237,14 @@ pub struct New {
 /// What every service can do. The folder has been pushed where that is needed.
 trait Service {
     fn find(&self, branch: &str) -> Result<Option<Pull>>;
+    /// `None` if it is not there or not open any more.
+    fn numbered(&self, number: u64) -> Result<Option<Pull>> {
+        let brief = self.open()?.into_iter().find(|brief| brief.number == number);
+        match brief {
+            Some(brief) => self.find(&brief.head),
+            None => Ok(None),
+        }
+    }
     /// The open ones, those that were touched last first.
     fn open(&self) -> Result<Vec<Brief>>;
     fn log_of(&self, check: &Check) -> Result<String>;
@@ -508,6 +520,11 @@ pub fn find(dir: &Path) -> Result<Option<Pull>> {
         unpushed: git::since(dir, &pull.commit).unwrap_or_default(),
         ..pull
     }))
+}
+
+/// One of the open ones, whatever is checked out.
+pub fn numbered(dir: &Path, number: u64) -> Result<Option<Pull>> {
+    with(dir, |service| service.numbered(number))
 }
 
 /// The open pull requests of the project.

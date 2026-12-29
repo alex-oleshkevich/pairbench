@@ -249,6 +249,15 @@ pub struct PlanEntry {
     pub status: PlanStatus,
 }
 
+/// How much of a subscription is used, in percent, and the second when it begins anew.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Limit {
+    pub minutes: u64,
+    pub used: f64,
+    pub resets: u64,
+    pub full: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PlanStatus {
@@ -489,6 +498,9 @@ pub enum Event {
     },
     Plan {
         entries: Vec<PlanEntry>,
+    },
+    Limits {
+        limits: Vec<Limit>,
     },
     Request(Request),
     RequestClosed {

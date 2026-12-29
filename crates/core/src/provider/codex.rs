@@ -344,7 +344,7 @@ async fn open_thread(
         } else {
             json!({ "url": c.url, "http_headers": c.headers })
         };
-        if server.name == crate::bridge::NAME {
+        if [crate::bridge::NAME, crate::bridge::HOST].contains(&server.name.as_str()) {
             // The bridge asks itself, and the person may take a while to answer.
             value["default_tools_approval_mode"] = json!("approve");
             value["tool_timeout_sec"] = json!(3600);
@@ -724,6 +724,25 @@ impl Codex {
                 self.io.send(Event::Plan {
                     entries: entries.collect(),
                 });
+            }
+            "account/rateLimits/updated" => {
+                let all = &params["rateLimits"];
+                let full = !all["rateLimitReachedType"].is_null();
+                let limits: Vec<Limit> = [&all["primary"], &all["secondary"]]
+                    .into_iter()
+                    .filter_map(|window| {
+                        let used = window["usedPercent"].as_f64()?;
+                        Some(Limit {
+                            minutes: window["windowDurationMins"].as_u64().unwrap_or(0),
+                            used,
+                            resets: window["resetsAt"].as_u64()?,
+                            full: full && used >= 100.,
+                        })
+                    })
+                    .collect();
+                if !limits.is_empty() {
+                    self.io.send(Event::Limits { limits });
+                }
             }
             "thread/tokenUsage/updated" => {
                 let usage = &params["tokenUsage"];

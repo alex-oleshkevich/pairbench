@@ -3,9 +3,11 @@
 use super::*;
 use serde_json::{Value, json};
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Output, Stdio};
+use std::sync::mpsc::RecvTimeoutError;
+use std::time::Duration;
 
-const FIELDS: &str = "number,title,url,state,isDraft,reviewDecision,mergeable,statusCheckRollup,\
+const FIELDS: &str = "number,title,body,url,state,isDraft,reviewDecision,mergeable,statusCheckRollup,\
                       headRefName,headRefOid,baseRefName,comments,reviews";
 const THREADS: &str = "query($owner:String!,$name:String!,$number:Int!){\
     repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){\
@@ -15,12 +17,39 @@ fn gh(dir: &Path, args: &[&str]) -> Result<String> {
     gh_with(dir, args, None)
 }
 
+fn is_missing(error: &anyhow::Error) -> bool {
+    let error = error.downcast_ref::<std::io::Error>();
+    error.is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+}
+
+const LONGEST: Duration = Duration::from_secs(3 * 60);
+
+/// Without this `gh` waits for ever on a network that does not answer.
+pub fn finish(command: &mut Command) -> Result<Output> {
+    let child = command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let child = child.spawn()?;
+    let id = child.id().to_string();
+    let (running, ended) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        if ended.recv_timeout(LONGEST) == Err(RecvTimeoutError::Timeout) {
+            let _ = Command::new("kill").args(["-KILL", &id]).status();
+        }
+    });
+    let output = child.wait_with_output()?;
+    drop(running);
+    if output.status.code().is_none() {
+        bail!("GitHub did not answer in time.");
+    }
+    Ok(output)
+}
+
 /// `input` is what the program gets to read.
 fn gh_with(dir: &Path, args: &[&str], input: Option<&Value>) -> Result<String> {
     let mut command = Command::new("gh");
     command
         .args(args)
         .current_dir(dir)
+        .stdin(Stdio::null())
         .env("GH_PROMPT_DISABLED", "1")
         .env("NO_COLOR", "1");
     // It starts git, for example to push.
@@ -32,8 +61,8 @@ fn gh_with(dir: &Path, args: &[&str], input: Option<&Value>) -> Result<String> {
         file.rewind()?;
         command.stdin(file);
     }
-    let output = match command.output() {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+    let output = match finish(&mut command) {
+        Err(error) if is_missing(&error) => {
             bail!(
                 "Install GitHub's `gh` command and run `gh auth login` to work with pull requests."
             )
@@ -143,6 +172,7 @@ fn parse(value: &Value, threads: &Value) -> Result<Pull> {
     Ok(Pull {
         number: value["number"].as_u64().context("no pull request")?,
         title: text("title"),
+        body: readable(&text("body")),
         url: text("url"),
         state: match text("state").as_str() {
             "MERGED" => State::Merged,
@@ -200,9 +230,10 @@ pub fn knows(host: &str) -> bool {
 /// GitHub, for one folder.
 pub struct GitHub<'a>(pub &'a Path);
 
-impl Service for GitHub<'_> {
-    fn find(&self, _: &str) -> Result<Option<Pull>> {
-        let answer = match gh(self.0, &["pr", "view", "--json", FIELDS]) {
+impl GitHub<'_> {
+    fn view(&self, which: &[&str]) -> Result<Option<Pull>> {
+        let args = [&["pr", "view"][..], which, &["--json", FIELDS]].concat();
+        let answer = match gh(self.0, &args) {
             Ok(answer) => answer,
             // The words differ by version, and a new branch has no upstream yet.
             Err(error) if error.to_string().contains("no pull requests found") => return Ok(None),
@@ -222,6 +253,16 @@ impl Service for GitHub<'_> {
         };
         let pull = parse(&value, &threads)?;
         Ok(Some(Pull { unread, ..pull }))
+    }
+}
+
+impl Service for GitHub<'_> {
+    fn find(&self, _: &str) -> Result<Option<Pull>> {
+        self.view(&[])
+    }
+
+    fn numbered(&self, number: u64) -> Result<Option<Pull>> {
+        self.view(&[&number.to_string()])
     }
 
     fn open(&self) -> Result<Vec<Brief>> {

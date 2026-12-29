@@ -188,6 +188,7 @@ fn works_in_a_folder_on_another_computer() {
         computer: None,
         logins: Logins::new().0,
         bridge: None,
+        given: vec![],
     };
     let mut handle = runtime.start(spec);
     handle.commands.send(Command::Prompt("go".into())).unwrap();

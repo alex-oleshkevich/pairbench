@@ -258,6 +258,7 @@ impl<'a> Gitea<'a> {
         Ok(Pull {
             number,
             title: text(&value["title"]),
+            body: readable(&text(&value["body"])),
             url: text(&value["html_url"]),
             state,
             base: text(&value["base"]["ref"]),

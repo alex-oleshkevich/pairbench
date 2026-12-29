@@ -217,10 +217,15 @@ impl Server {
         if let Some(hub) = &self.runtime.browser {
             hub.new_turn(id);
         }
+        let (full, most) = (self.must_wait(id), self.setup.most);
         let Some(session) = self.sessions.find_mut(id) else {
             return;
         };
         let begun = !session.meta.in_turn;
+        if begun && full && !matches!(when, When::Place(_)) {
+            session.hold(prompt, most, &self.store);
+            return self.mark(id, true);
+        }
         // It is for the other agent, so it does not join the turn of this one.
         let when = match when {
             When::Now if session.meta.switch.is_some() => When::Next,
@@ -235,6 +240,29 @@ impl Server {
         self.mark(id, true);
         if begun {
             self.say(News::Began(id.into()));
+        }
+    }
+
+    fn is_full(&self) -> bool {
+        let most = self.setup.most;
+        most > 0 && self.sessions.iter().filter(|s| s.is_running()).count() >= most
+    }
+
+    fn must_wait(&self, id: &str) -> bool {
+        // Whoever started a session may wait for its answer and keeps its own place until then.
+        let waited_for = |s: &Session| s.meta.parent.is_some() && !s.meta.side;
+        self.is_full() && !self.sessions.find(id).is_some_and(waited_for)
+    }
+
+    /// Lets those begin that waited until fewer sessions work.
+    pub(super) fn release(&mut self) {
+        while !self.is_full() {
+            let waits = self.sessions.iter().filter(|s| s.meta.held && !s.is_running());
+            let Some(id) = waits.min_by_key(|s| s.meta.updated).map(|s| s.meta.id.clone()) else {
+                return;
+            };
+            self.with(&id, |s, _| s.meta.held = false);
+            self.resume_queue(&id);
         }
     }
 
@@ -367,6 +395,9 @@ impl Server {
             None if ended => self.say(News::Ended(id.into())),
             None => {}
         }
+        if ended {
+            self.release();
+        }
     }
 
     pub(super) fn answer(&mut self, id: &str, request: &str, answer: Answer, remember: Remember) {
@@ -404,6 +435,13 @@ impl Server {
     }
 
     pub(super) fn resume_queue(&mut self, id: &str) {
+        if self.must_wait(id) {
+            self.with(id, |s, store| {
+                s.meta.held = !s.meta.queue.is_empty() && !s.is_running();
+                s.save_meta(store);
+            });
+            return self.mark(id, true);
+        }
         let next = self.with(id, |s, store| {
             s.meta.queue_paused = false;
             s.save_meta(store);

@@ -19,6 +19,8 @@ pub struct Head {
     pub waiting: Option<u64>,
     pub agent_commands: Vec<ModelInfo>,
     pub servers: Vec<ServerState>,
+    #[serde(default)]
+    pub limits: Vec<Limit>,
     pub interrupting: bool,
     pub editing: Option<usize>,
     pub live: bool,
@@ -90,6 +92,7 @@ impl Session {
             waiting: self.waiting,
             agent_commands: self.agent_commands.clone(),
             servers: self.servers.clone(),
+            limits: self.limits.clone(),
             interrupting: self.interrupting,
             editing: self.editing,
             live: self.is_live(),
@@ -173,6 +176,7 @@ impl Session {
                 waiting,
                 agent_commands,
                 servers,
+                limits,
                 interrupting,
                 editing,
                 live,
@@ -190,6 +194,7 @@ impl Session {
             self.waiting = waiting;
             self.agent_commands = agent_commands;
             self.servers = servers;
+            self.limits = limits;
             self.interrupting = interrupting;
             self.editing = editing;
             self.live = live;

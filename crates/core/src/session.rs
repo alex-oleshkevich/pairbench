@@ -17,7 +17,7 @@ mod copy;
 mod handoff;
 mod import;
 pub use copy::{Change, Head, Update};
-pub use handoff::{Past, Switch, write_history};
+pub use handoff::{Past, Switch, saved_items, write_history};
 pub use import::{Talk, talks};
 pub(crate) use import::import;
 
@@ -108,6 +108,7 @@ pub struct Session {
     pub agent_commands: Vec<ModelInfo>,
     /// MCP servers, for agents that say how they are.
     pub servers: Vec<ServerState>,
+    pub limits: Vec<Limit>,
     /// Allowed until the app closes.
     session_rules: Vec<Rule>,
     goal_rounds: u32,
@@ -160,6 +161,7 @@ impl Session {
             revision: 0,
             agent_commands: vec![],
             servers: vec![],
+            limits: vec![],
             session_rules: vec![],
             goal_rounds: 0,
             used: Usage::default(),
@@ -322,6 +324,7 @@ impl Session {
 
     fn begin_turn(&mut self) {
         self.meta.limit_hit = false;
+        self.meta.held = false;
         self.turn_started = Some(Instant::now());
         self.waited = 0;
         self.meta.last_turn = Some(LastTurn {
@@ -446,7 +449,9 @@ impl Session {
             Some(n) if n > at => Some(n - 1),
             other => other,
         };
-        Some(self.meta.queue.remove(at))
+        let prompt = self.meta.queue.remove(at);
+        self.meta.held &= !self.meta.queue.is_empty();
+        Some(prompt)
     }
 
     /// Puts back what could not be sent. Nothing else is sent before a person has looked.
@@ -454,6 +459,18 @@ impl Session {
         self.enqueue(0, prompt);
         self.meta.queue_paused = true;
         self.save_meta(store);
+    }
+
+    /// Keeps a message until fewer sessions work.
+    pub fn hold(&mut self, prompt: Prompt, most: usize, store: &Store) {
+        if !self.meta.held {
+            let text = format!("This waits, because {most} sessions work already.");
+            self.push(Event::notice(Level::Info, text));
+        }
+        self.enqueue(self.meta.queue.len(), prompt);
+        self.meta.queue_paused = true;
+        self.meta.held = true;
+        self.flush(store);
     }
 
     /// Which queued message is being changed in the message box.
@@ -534,6 +551,9 @@ impl Session {
         spec.debugger = runtime.debugger.clone();
         spec.terminal_app = runtime.terminal_app.clone();
         spec.android = runtime.android.clone().filter(|hub| hub.available());
+        if let Some(given) = &runtime.given {
+            spec.given = given(&self.meta);
+        }
         self.default_model = agent.model.clone();
         self.used = match agent.backend {
             Backend::Claude | Backend::OpenAi => self.meta.usage,
@@ -592,6 +612,7 @@ impl Session {
             computer: None,
             logins: runtime.logins.clone(),
             bridge: None,
+            given: vec![],
         }
     }
 
@@ -1024,6 +1045,7 @@ impl Session {
             extra: self.meta.extra.clone(),
             worktree: self.meta.worktree.clone(),
             base: self.meta.base.clone(),
+            head: self.meta.head.clone(),
             seen: self.meta.seen.clone(),
             snapshots: self.meta.snapshots.clone(),
             checkpoints: self.meta.checkpoints.clone(),
@@ -1159,6 +1181,7 @@ impl Session {
             }
             Event::Commands { commands } => self.agent_commands = commands,
             Event::Servers { servers } => self.servers = servers,
+            Event::Limits { limits } => self.limits = limits,
             Event::ModeChanged { mode } => {
                 if self.meta.mode != mode {
                     self.meta.mode = mode;

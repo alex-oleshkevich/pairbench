@@ -820,6 +820,11 @@ impl Hub {
         tabs.cloned().collect()
     }
 
+    pub fn sessions(&self) -> HashSet<String> {
+        let state = self.state();
+        state.tabs.iter().map(|t| t.session.clone()).collect()
+    }
+
     /// Those with a page in them.
     fn own_tabs(&self, session: &str) -> Vec<Tab> {
         let tabs = self.tabs(session).into_iter();

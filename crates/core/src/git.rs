@@ -339,7 +339,7 @@ pub fn create_worktree(repo: &Path, parent: &Path, name: &str) -> Result<Worktre
         .unwrap_or_else(|| "repo".into());
     let path = parent.join(&repo_name).join(format!("{repo_name}-{name}"));
     std::fs::create_dir_all(path.parent().unwrap())?;
-    let branch = format!("debil/{name}");
+    let branch = format!("pairbench/{name}");
     git(
         &root,
         &["worktree", "add", "-b", &branch, &path.to_string_lossy()],
@@ -898,7 +898,7 @@ fn put(now: &Index, tree: &str, wanted: impl Fn(&str) -> bool) -> Result<Put> {
         match kept.get(path) {
             Some((mode, id)) if mode == "160000" => safe.problem(match id.as_str() {
                 UNREADABLE | LARGE => format!(
-                    "{path} was left as it is: debil has no copy of how it was, since it could not be read or was too large"
+                    "{path} was left as it is: there is no copy of how it was, since it could not be read or was too large"
                 ),
                 _ => format!("{path} is a repository of its own and was left as it is"),
             }),
@@ -1509,7 +1509,7 @@ pub fn rescue(copy: &Path, base: Option<&str>) -> Result<Option<String>> {
         return Ok(None);
     }
     let commit = loose_commit(copy, tree.trim(), Some(head.trim()), "Unfinished work of a subagent")?;
-    let name = format!("debil/saved-{}", &commit[..10]);
+    let name = format!("pairbench/saved-{}", &commit[..10]);
     git(copy, &["branch", "--force", &name, &commit])?;
     Ok(Some(name))
 }
@@ -1604,7 +1604,7 @@ fn name_commits(dir: &Path) -> Result<String> {
         return Ok(name.into());
     }
     let name = format!(
-        "debil/kept-{}",
+        "pairbench/kept-{}",
         git(dir, &["rev-parse", "--short", "HEAD"])?
     );
     git(dir, &["branch", &name])?;
@@ -2410,7 +2410,7 @@ pub(crate) mod tests {
         write(&tree.path, "node_modules/x", "x\n");
         let removed = remove_worktree(p, &tree.path).unwrap();
         assert!(!tree.path.exists());
-        assert!(removed.branch.starts_with("debil/kept-"), "{removed:?}");
+        assert!(removed.branch.starts_with("pairbench/kept-"), "{removed:?}");
         assert!(git(p, &["show", &format!("{}:new.txt", removed.branch)]).is_ok());
         let copies = removed.copies.unwrap();
         assert_eq!(read(&copies, "db/x"), "data\n");
@@ -2527,7 +2527,7 @@ pub(crate) mod tests {
         commit_all(p, "first").unwrap();
         let base = head(p).unwrap();
         let tree = create_worktree(p, parent.path(), "x").unwrap();
-        assert_eq!(branch(&tree.path).as_deref(), Some("debil/x"));
+        assert_eq!(branch(&tree.path).as_deref(), Some("pairbench/x"));
         std::fs::write(tree.path.join("a.txt"), "changed\n").unwrap();
         commit_all(&tree.path, "in tree").unwrap();
         assert!(
@@ -2564,7 +2564,7 @@ pub(crate) mod tests {
         assert!(bring(&tree.path, &start, p).is_err(), "it is there already");
         shelve(&tree.path, "Not kept").unwrap();
         remove_worktree(p, &tree.path).unwrap();
-        assert!(git(p, &["show", "debil/y:later.txt"]).is_ok());
+        assert!(git(p, &["show", "pairbench/y:later.txt"]).is_ok());
         assert!(!tree.path.exists());
     }
 

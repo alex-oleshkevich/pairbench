@@ -116,6 +116,7 @@ pub struct Extra {
     pub dir: PathBuf,
     /// These mean what the fields of the same name in [`SessionMeta`] mean, for this folder.
     pub base: Option<String>,
+    pub head: Option<String>,
     pub seen: Option<String>,
     pub snapshots: BTreeMap<String, String>,
     pub turns: Turns,
@@ -136,6 +137,8 @@ pub struct Turns {
 pub struct Turn {
     pub before: Option<String>,
     pub after: Option<String>,
+    /// The message it began with.
+    pub item: Option<String>,
 }
 
 /// Pairs of trees, from one to the other or until now.
@@ -235,8 +238,10 @@ pub struct SessionMeta {
     pub cwd: PathBuf,
     pub extra: Vec<Extra>,
     pub worktree: Option<WorktreeInfo>,
-    /// HEAD when the session began; Changes compares against it.
+    /// The files when the session began; Changes compares against them.
     pub base: Option<String>,
+    /// The commit that was checked out when the session began.
+    pub head: Option<String>,
     pub model: Option<String>,
     pub mode: Mode,
     pub agent_mode: Option<String>,
@@ -278,6 +283,8 @@ pub struct SessionMeta {
     /// What waited for an answer when this was saved.
     pub open: Vec<crate::event::Request>,
     pub queue_paused: bool,
+    /// The first of its queue waits until fewer sessions work.
+    pub held: bool,
     pub usage: Usage,
     /// Work stops once the session has cost this many dollars.
     pub limit: Option<f64>,
@@ -387,6 +394,7 @@ impl SessionMeta {
             self.cwd = tree.origin;
         }
         self.base = base;
+        self.head = None;
         self.seen = None;
         self.snapshots.clear();
         self.turns = Turns::default();
@@ -402,6 +410,7 @@ impl SessionMeta {
     pub fn add_snapshot(&mut self, dir: &Path, item: &str, tree: String) {
         if let Some(turn) = self.turns_mut(dir).0.list.last_mut() {
             turn.before = Some(tree.clone());
+            turn.item = Some(item.into());
         }
         let map = match self.extra.iter_mut().find(|e| e.dir == dir) {
             Some(extra) => &mut extra.snapshots,
@@ -439,6 +448,7 @@ impl Default for SessionMeta {
             extra: vec![],
             worktree: None,
             base: None,
+            head: None,
             model: None,
             mode: Mode::default(),
             agent_mode: None,
@@ -467,6 +477,7 @@ impl Default for SessionMeta {
             queue: vec![],
             open: vec![],
             queue_paused: false,
+            held: false,
             usage: Usage::default(),
             limit: None,
             limit_hit: false,
@@ -527,7 +538,7 @@ impl Store {
             .append(true)
             .open(root.join("lock"))?;
         lock.try_lock()
-            .map_err(|_| anyhow::anyhow!("debil is already running with {}", root.display()))?;
+            .map_err(|_| anyhow::anyhow!("Pairbench is already running with {}", root.display()))?;
         Ok(Self { root, _lock: lock })
     }
 

@@ -160,6 +160,7 @@ impl Start {
             computer: None,
             logins,
             bridge: None,
+            given: vec![],
         }
     }
 }

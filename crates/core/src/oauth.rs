@@ -324,7 +324,7 @@ pub async fn begin(server: &str, client: &Client) -> Result<Pending> {
     let port = listener.local_addr()?.port();
     let mut request = AuthorizationRequest::new(format!("http://127.0.0.1:{port}/callback"))
         .with_scopes(scopes)
-        .with_client_name("debil");
+        .with_client_name("Pairbench");
     if !client.client_id.is_empty() {
         request = request.with_preregistered_client(&client.client_id);
         if !client.client_secret.is_empty() {
@@ -372,9 +372,9 @@ impl Pending {
             let (status, text) = match &result {
                 None => ("404 Not Found", "Nothing is here."),
                 Some(Ok(_)) => ("200 OK", "You are signed in. You can close this page."),
-                Some(Err(_)) => ("400 Bad Request", "The sign-in failed. debil shows why."),
+                Some(Err(_)) => ("400 Bad Request", "The sign-in failed. Pairbench shows why."),
             };
-            let page = format!("<!doctype html><title>debil</title><p>{text}");
+            let page = format!("<!doctype html><title>Pairbench</title><p>{text}");
             let page = format!(
                 "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\n\
                  Content-Length: {}\r\nConnection: close\r\n\r\n{page}",

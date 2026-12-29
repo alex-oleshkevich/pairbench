@@ -14,7 +14,7 @@ pub use turns::{plans, wants_long_plan};
 use crate::automation::Automation;
 use crate::config::Agent;
 use crate::doings::{Doing, Doings};
-use crate::event::{Answer, Level, Mode, ModelInfo, Prompt};
+use crate::event::{Answer, Level, Mode, ModelInfo, Prompt, Request};
 use crate::rules::RuleStore;
 use crate::runtime::Runtime;
 use crate::session::{Remember, Session, Switch, Update, When, workspace_name};
@@ -51,6 +51,9 @@ pub struct Setup {
     pub spend_limit: Option<f64>,
     /// Agents hear what the person does in the editor and the terminal.
     pub tell_edits: bool,
+    /// How many sessions may work at once. The others wait, and 0 is as many as there are.
+    #[serde(default)]
+    pub most: usize,
 }
 
 /// Where a new session works.
@@ -252,6 +255,18 @@ pub enum Own {
     Import {
         session: String,
         file: PathBuf,
+    },
+    Raise {
+        session: String,
+        request: Request,
+    },
+    Lower {
+        session: String,
+        request: String,
+    },
+    Adopt {
+        meta: Box<SessionMeta>,
+        items: Vec<crate::event::Item>,
     },
 }
 
@@ -610,6 +625,24 @@ impl Server {
                 item,
                 files,
             } => self.rewind(session, item, files),
+            Own::Raise { session, request } => {
+                self.with(&session, |s, store| {
+                    s.requests.push(request);
+                    s.save_meta(store);
+                });
+                self.say(News::Attention(session));
+            }
+            Own::Lower { session, request } => {
+                self.with(&session, |s, store| {
+                    s.requests.retain(|r| r.id != request);
+                    s.save_meta(store);
+                });
+            }
+            Own::Adopt { mut meta, items } => {
+                meta.space = Some(self.space_for(meta.project()));
+                let session = Session::from_items(*meta, items, &self.store);
+                self.insert(session);
+            }
             Own::Import { session, file } => {
                 let store = self.store.clone();
                 let home = crate::config::home();
@@ -723,7 +756,10 @@ impl Server {
 
     fn hear(&mut self, ask: Ask, reply: Reply) {
         match ask {
-            Ask::Setup(setup) => self.setup = setup,
+            Ask::Setup(setup) => {
+                self.setup = setup;
+                self.release();
+            }
             Ask::Looking(ids) => self.looking = ids,
             Ask::To(id, what) => self.act(&id, what, reply),
             Ask::Create(new, prompt) => {

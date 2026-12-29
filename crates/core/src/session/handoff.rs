@@ -78,6 +78,7 @@ impl Session {
         self.agent_options.clear();
         self.agent_commands.clear();
         self.servers.clear();
+        self.limits.clear();
         self.tasks.clear();
         let text = format!("{} handed over to {}", names.0, names.1);
         self.push(Event::item(
@@ -189,6 +190,13 @@ pub fn write_history(meta: SessionMeta, store: &Store) -> std::io::Result<PathBu
     session.load(store);
     std::fs::write(&file, whole(&session.items))?;
     Ok(file)
+}
+
+pub fn saved_items(meta: SessionMeta, store: &Store) -> Vec<Item> {
+    let mut session = Session::new(meta);
+    session.loaded = false;
+    session.load(store);
+    session.items
 }
 
 fn whole(items: &[Item]) -> String {

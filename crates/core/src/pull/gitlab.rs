@@ -249,6 +249,7 @@ impl<'a> GitLab<'a> {
         Ok(Pull {
             number,
             title: text(&value["title"]),
+            body: readable(&text(&value["description"])),
             state,
             base: text(&value["target_branch"]),
             head: text(&value["source_branch"]),

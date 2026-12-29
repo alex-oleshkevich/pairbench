@@ -6,6 +6,7 @@
 use crate::bridge::Bridge;
 use crate::browser::Hub;
 use crate::computer::Computer;
+use crate::customize::McpServer;
 use crate::event::{Command, Event, Level, TurnEnd};
 use crate::oauth::{Change, Logins};
 use crate::provider::{self, Io, SessionSpec};
@@ -55,6 +56,8 @@ async fn note_files(folders: Vec<PathBuf>, owner: String) -> Vec<Event> {
 
 type Job = Box<dyn FnOnce(watch::Receiver<bool>) -> Pin<Box<dyn Future<Output = ()>>> + Send>;
 
+pub type Given = Arc<dyn Fn(&crate::store::SessionMeta) -> Vec<McpServer> + Send + Sync>;
+
 pub struct Runtime {
     /// Given to sessions that can use a browser.
     pub browser: Option<Arc<Hub>>,
@@ -63,6 +66,8 @@ pub struct Runtime {
     pub android: Option<Arc<crate::android::Hub>>,
     /// Given to sessions while the person lets agents use this computer.
     pub computer: Option<Arc<Computer>>,
+    /// More MCP servers for a session.
+    pub given: Option<Given>,
     pub logins: Arc<Logins>,
     /// Sign-ins that were renewed or are of no use any more, for whoever stores them.
     pub renewed: Option<UnboundedReceiver<Change>>,
@@ -116,6 +121,7 @@ impl Runtime {
             terminal_app: None,
             android: None,
             computer: None,
+            given: None,
             logins,
             renewed: Some(renewed),
             jobs: Mutex::new(Some(jobs)),

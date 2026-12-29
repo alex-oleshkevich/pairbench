@@ -53,10 +53,18 @@ fn is_own(text: &str) -> bool {
     !text.is_empty() && !text.starts_with('<') && !text.starts_with("# AGENTS.md")
 }
 
-fn talk(agent: &str, file: PathBuf) -> Option<Talk> {
+fn talk(agent: &str, file: PathBuf, wanted: &str) -> Option<Talk> {
     let updated = file.metadata().ok()?.modified().ok()?;
     let (mut id, mut cwd, mut title) = (None, None, None);
-    for line in lines(&file).ok()?.take(HEAD) {
+    let opened = BufReader::new(std::fs::File::open(&file).ok()?);
+    for text in opened.lines().map_while(std::io::Result::ok).take(HEAD) {
+        // Most of thousands of files are about other folders, and their first lines are long.
+        if text.contains("\"cwd\":") && !text.contains(wanted) {
+            return None;
+        }
+        let Ok(line) = serde_json::from_str::<Value>(&text) else {
+            continue;
+        };
         if agent == "codex" {
             let load = &line["payload"];
             if line["type"] == "session_meta" {
@@ -93,11 +101,14 @@ fn talk(agent: &str, file: PathBuf) -> Option<Talk> {
 pub fn talks(home: &Path, dir: &Path) -> Vec<Talk> {
     let places = [("claude", ".claude/projects", 1), ("codex", ".codex/sessions", 3)];
     let mut found = Vec::new();
+    let wanted = json!(dir).to_string();
+    let wanted = wanted.trim_matches('"');
     for (agent, place, deep) in places {
         let mut all = Vec::new();
         files(&home.join(place), deep, &mut all);
-        let all = all.into_iter().filter_map(|file| talk(agent, file));
-        found.extend(all.filter(|talk| talk.cwd.starts_with(dir)));
+        all.sort_by_cached_key(|file| std::cmp::Reverse(file.metadata().and_then(|m| m.modified()).ok()));
+        let all = all.into_iter().filter_map(|file| talk(agent, file, wanted));
+        found.extend(all.filter(|talk| talk.cwd.starts_with(dir)).take(LISTED));
     }
     found.sort_by_key(|talk| std::cmp::Reverse(talk.updated));
     found.truncate(LISTED);
@@ -213,7 +224,7 @@ pub fn import(id: String, home: &Path, file: &Path, store: &Store) -> Result<Ses
         (_, true) => "codex",
         _ => bail!("{} is not a talk of Claude Code or Codex.", file.display()),
     };
-    let talk = talk(agent, file).context("There is no conversation in it.")?;
+    let talk = talk(agent, file, "").context("There is no conversation in it.")?;
     if !talk.cwd.is_dir() {
         bail!("Its folder {} is gone.", talk.cwd.display());
     }
@@ -231,13 +242,19 @@ pub fn import(id: String, home: &Path, file: &Path, store: &Store) -> Result<Ses
         fork: true,
         ..SessionMeta::default()
     };
-    let mut session = Session::new(meta);
-    for item in items {
-        session.push(Event::Item(item));
+    Ok(Session::from_items(meta, items, store))
+}
+
+impl Session {
+    pub(crate) fn from_items(meta: SessionMeta, items: Vec<Item>, store: &Store) -> Self {
+        let mut session = Self::new(meta);
+        for item in items {
+            session.push(Event::Item(item));
+        }
+        session.close_open_tools(ToolStatus::Stopped);
+        session.flush(store);
+        session
     }
-    session.close_open_tools(ToolStatus::Stopped);
-    session.flush(store);
-    Ok(session)
 }
 
 #[cfg(test)]

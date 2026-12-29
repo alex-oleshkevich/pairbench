@@ -81,9 +81,11 @@ fn launch(spec: &SessionSpec) -> Launch {
             })
     };
     let (mut guide, custom) = spec.guide(own);
+    let given = spec.context_file.parent().map(|own| own.join("files"));
     let folders = custom.skills.iter().filter_map(|s| s.path.parent());
     let read: Vec<_> = (custom.rules.iter().map(|r| r.path.display().to_string()))
         .chain(folders.map(|dir| format!("{}/**", dir.display())))
+        .chain(given.map(|dir| format!("{}/**", dir.display())))
         .map(|path| format!("Read(/{path})"))
         .collect();
     if !unread.is_empty() || !read.is_empty() {
@@ -284,6 +286,21 @@ fn models(info: &Value) -> Vec<ModelInfo> {
         .collect()
 }
 
+fn commands(info: &Value) -> Vec<ModelInfo> {
+    let command = |c: &Value| {
+        let name = c["name"].as_str()?;
+        let words = ["argumentHint", "description"].map(|key| c[key].as_str().unwrap_or_default());
+        Some(ModelInfo {
+            id: name.into(),
+            name: name.into(),
+            description: words.join(" ").trim().into(),
+            ..ModelInfo::default()
+        })
+    };
+    let all = info["commands"].as_array().into_iter().flatten();
+    all.filter_map(command).collect()
+}
+
 /// Starts the CLI only far enough to list its models. No model is called.
 pub async fn probe(spec: &SessionSpec) -> Result<Vec<ModelInfo>> {
     let mut process = LineProcess::spawn(&launch(spec))?;
@@ -362,6 +379,9 @@ pub async fn run(mut spec: SessionSpec, io: Io, first: Prompt) -> Result<()> {
     io.send(Event::Models {
         models: models.clone(),
         current: spec.model.clone(),
+    });
+    io.send(Event::Commands {
+        commands: commands(&info),
     });
     let mut claude = Claude {
         spec,
@@ -518,6 +538,7 @@ impl Claude {
         match frame["type"].as_str().unwrap_or_default() {
             "system" => self.system(&frame),
             "stream_event" => self.stream(&frame),
+            "rate_limit_event" => self.limits(&frame["rate_limit_info"]),
             "assistant" => self.assistant(&frame),
             "user" => self.tool_results(&frame),
             "control_request" => self.request(frame),
@@ -783,6 +804,25 @@ impl Claude {
         });
     }
 
+    fn limits(&self, info: &Value) {
+        let limit = |(name, window): (&String, &Value)| {
+            Some(Limit {
+                minutes: match name.as_str() {
+                    "five_hour" => 300,
+                    _ => 10_080,
+                },
+                used: window["utilization"].as_f64()? * 100.,
+                resets: window["resetsAt"].as_u64()?,
+                full: window["status"] == "rejected",
+            })
+        };
+        let windows = info["unifiedWindows"].as_object();
+        let limits: Vec<Limit> = windows.into_iter().flatten().filter_map(limit).collect();
+        if !limits.is_empty() {
+            self.io.send(Event::Limits { limits });
+        }
+    }
+
     fn tool_results(&mut self, frame: &Value) {
         let detail = &frame["tool_use_result"];
         for block in frame["message"]["content"].as_array().into_iter().flatten() {
@@ -926,7 +966,7 @@ impl Claude {
     fn rule_hook(&self, input: &Value) -> Value {
         let name = input["tool_name"].as_str().unwrap_or_default();
         let args = &input["tool_input"];
-        if crate::bridge::own(name).is_some() {
+        if crate::bridge::asks_itself(name) {
             // The bridge decides about it, with the site the tab is on.
             return json!({ "hookSpecificOutput": {
                 "hookEventName": "PreToolUse", "permissionDecision": "allow"
@@ -1102,7 +1142,9 @@ impl Claude {
                 self.answer(&id, Answer::Deny { feedback: None });
             }
         }
-        let end = if self.interrupting {
+        // It may have been done before it heard of the stop.
+        let done = frame["subtype"] == "success" && frame["stop_reason"] == "end_turn";
+        let end = if self.interrupting && !done {
             TurnEnd::Interrupted
         } else if frame["is_error"] == true {
             TurnEnd::Failed(result_error(frame))

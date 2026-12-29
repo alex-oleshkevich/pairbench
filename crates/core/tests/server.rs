@@ -37,6 +37,7 @@ fn main() {
     let tests: &[Test] = &[
         ("a_conversation_and_what_is_left_of_it", a_conversation_and_what_is_left_of_it),
         ("the_queue_goes_on_without_a_window", the_queue_goes_on_without_a_window),
+        ("only_so_many_work_at_once", only_so_many_work_at_once),
         ("a_question_is_answered_by_the_copy", a_question_is_answered_by_the_copy),
         ("copies_side_chats_and_the_end_of_them", copies_side_chats_and_the_end_of_them),
         ("a_worktree_comes_and_goes", a_worktree_comes_and_goes),
@@ -189,12 +190,12 @@ fn desk(lines: bool) -> Desk {
         lines,
         _folder: Some(folder),
     };
-    desk.setup();
+    desk.setup(0);
     desk
 }
 
 impl Desk {
-    fn setup(&mut self) {
+    fn setup(&mut self, most: usize) {
         let agent = Agent {
             id: "mock".into(),
             name: "Mock".into(),
@@ -218,6 +219,7 @@ impl Desk {
                 .into(),
             spend_limit: None,
             tell_edits: true,
+            most,
         }));
     }
 
@@ -351,7 +353,7 @@ impl Desk {
             answers: HashMap::new(),
             ..self
         };
-        desk.setup();
+        desk.setup(0);
         let first = desk.told.blocking_recv().expect("it begins with everything");
         assert!(matches!(first, Told::Start(_)));
         desk.hear(first);
@@ -376,7 +378,7 @@ fn a_conversation_and_what_is_left_of_it(mut desk: Desk) {
     desk.until("the count", |d| d.tallies.get(&id).is_some_and(|t| t.added == 1));
     desk.until("the note of the files", |d| {
         let turns = &d.sessions[&id].meta.turns.list;
-        turns.len() == 1 && format!("{turns:?}").matches("Some").count() == 2
+        turns.len() == 1 && format!("{turns:?}").matches("Some").count() == 3
     });
     desk.client.tell(Ask::Looking(HashSet::from([id.clone()])));
     desk.to(&id, Do::Unread(false));
@@ -431,6 +433,20 @@ fn the_queue_goes_on_without_a_window(mut desk: Desk) {
     desk.to(&id, Do::ResumeQueue);
     desk.mock.say.send("6").unwrap();
     desk.until("the end", |d| d.said(&id).last().is_some_and(|t| t == "6"));
+}
+
+fn only_so_many_work_at_once(mut desk: Desk) {
+    desk.setup(1);
+    let one = desk.create("one");
+    desk.until("the first", |d| d.sessions[&one].is_running());
+    let two = desk.create("two");
+    desk.until("the second waits", |d| d.sessions[&two].meta.held);
+    assert!(!desk.sessions[&two].is_running());
+    desk.mock.say.send("1").unwrap();
+    desk.mock.say.send("2").unwrap();
+    desk.until("the end", |d| d.ended(&two) == 1);
+    assert!(!desk.sessions[&two].meta.held && desk.sessions[&two].meta.queue.is_empty());
+    assert_eq!(desk.said(&two).last().unwrap(), "2");
 }
 
 fn a_question_is_answered_by_the_copy(mut desk: Desk) {
@@ -508,7 +524,7 @@ fn what_cannot_be_sent_comes_back(mut desk: Desk) {
     assert!(desk.messages()[0].contains("is no longer set up"));
     assert!(!desk.sessions[&id].is_running());
     let new = NewSession { dir: desk.dir.join("missing"), ..desk.draft() };
-    desk.setup();
+    desk.setup(0);
     let error = desk.ask(Ask::Create(Box::new(new), "x".into())).unwrap_err();
     assert!(error.contains("missing"), "{error}");
     assert_eq!(desk.order.len(), 1);
