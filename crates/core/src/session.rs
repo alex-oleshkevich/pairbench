@@ -28,9 +28,9 @@ const FLUSH_EVERY: Duration = Duration::from_secs(3);
 /// Longer tool output is cut in the transcript; the agent still has all of it.
 const MAX_TOOL_OUTPUT: usize = 200_000;
 const OUTPUT_GAP: &str = "\n\n[… part of the output is not shown …]\n\n";
-pub const APP_CLOSED: &str = "The app closed while the agent was working.";
+pub const APP_CLOSED: &str = "The worker was restarted while the agent was working.";
 const ANSWER_LATER: &str =
-    "The app closed while the agent waited for you. It goes on once you answer.";
+    "The worker was restarted while the agent waited for you. It goes on once you answer.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum State {
@@ -561,9 +561,9 @@ impl Session {
                 cost: self.meta.usage.cost,
                 estimated: self.meta.usage.estimated,
                 unpriced: self.meta.usage.unpriced,
-                ..Usage::default()
+                ..self.used_before()
             },
-            Backend::Acp => Usage::default(),
+            Backend::Acp => self.used_before(),
         };
         let Handle { commands, events } = runtime.start(spec);
         let _ = commands.send(Command::Prompt(full));
@@ -1202,6 +1202,7 @@ impl Session {
                 self.commands = None;
                 self.requests.clear();
                 self.tasks.clear();
+                self.close_open_tools(ToolStatus::Stopped);
                 if self.meta.in_turn {
                     let end = match error {
                         _ if self.interrupting => TurnEnd::Interrupted,
@@ -1884,7 +1885,7 @@ mod tests {
         f.apply(Event::item("t", Body::Tool(Tool::default())));
         let mut again = Session::restore(f.store.sessions().remove(0), &f.store);
         assert_eq!(again.state(), State::Blocked);
-        assert!(again.reason().unwrap().contains("app closed"));
+        assert!(again.reason().unwrap().contains("was restarted"));
         assert_eq!(again.next_prompt(&f.store), None);
         assert!(matches!(&again.items[0].body, Body::Tool(t) if t.status == ToolStatus::Stopped));
     }

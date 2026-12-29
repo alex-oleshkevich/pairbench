@@ -192,6 +192,9 @@ impl Desk {
             Some(step) => drop(self.happened.send(Happened::Step(Arc::new(step)))),
             None => log::error!("the copy of {id} has missed something"),
         }
+        if copy.head.as_ref().is_some_and(|head| head.meta.in_turn) {
+            state.told.remove(&id);
+        }
     }
 
     pub(crate) fn meta(&self, id: &str) -> Option<SessionMeta> {
@@ -336,7 +339,7 @@ impl Desk {
 
     fn deleted(&self, meta: &SessionMeta) {
         let Some(info) = &meta.worktree else { return };
-        let users = self.users();
+        let users = self.users(true);
         let left: Vec<_> = users.iter().map(|user| &user.meta).collect();
         let noted = self.tidy.note(&[meta]);
         if let Err(error) = noted.and_then(|()| self.tidy.session_deleted(info, &left)) {
@@ -344,12 +347,13 @@ impl Desk {
         }
     }
 
-    fn users(&self) -> Vec<User> {
+    /// With `resting`, an agent that only waits for the next message counts as busy too.
+    fn users(&self, resting: bool) -> Vec<User> {
         let state = self.state();
         let heads = state.copies.values().filter_map(|copy| copy.head.as_ref());
         heads
             .map(|head| User {
-                busy: head.live
+                busy: resting && head.live
                     || head.meta.in_turn
                     || head.meta.held
                     || (state.told.get(&head.meta.id)).is_some_and(|time| time.elapsed() < JUST)
@@ -365,12 +369,12 @@ impl Desk {
             .tidying
             .lock()
             .expect("nothing panics while it has this");
-        let users = self.users();
+        let users = self.users(true);
         let metas: Vec<_> = users.iter().map(|user| &user.meta).collect();
         if let Err(error) = self.tidy.note(&metas) {
             return log::error!("the worktrees were not noted: {error:#}");
         }
-        for text in self.tidy.run(&|| self.users()) {
+        for text in self.tidy.run(&|| self.users(true)) {
             self.hear(Told::News(News::Message(Level::Info, text)));
         }
     }
@@ -415,7 +419,7 @@ impl Desk {
             Query::Clone { address, into } => look::clone(&address, &into),
             Query::Models(agent) => self.models(&agent),
             Query::Trees => {
-                let users = self.users();
+                let users = self.users(false);
                 let metas: Vec<_> = users.iter().map(|user| &user.meta).collect();
                 self.tidy.note(&metas)?;
                 Ok(json!(self.tidy.list(&users)))
@@ -435,7 +439,10 @@ impl Desk {
                     .tidying
                     .lock()
                     .expect("nothing panics while it has this");
-                Ok(json!(self.tidy.remove(&path, files, &|| self.users())?))
+                let rest = self.order(What::Ask(Ask::CloseIdle));
+                tokio::runtime::Handle::current().block_on(rest)?;
+                let users = || self.users(false);
+                Ok(json!(self.tidy.remove(&path, files, &users)?))
             }
             Query::Rules(rules) => {
                 if let Some(rules) = rules {
@@ -474,7 +481,7 @@ impl Desk {
                 }))
             }
             Query::Talks(dir) => {
-                let known: HashSet<_> = (self.users().into_iter())
+                let known: HashSet<_> = (self.users(true).into_iter())
                     .filter_map(|user| user.meta.provider_session)
                     .collect();
                 let mut talks = debil_core::session::talks(&debil_core::config::home(), &dir);
@@ -580,6 +587,14 @@ impl Desk {
         state.told.insert(id.clone(), Instant::now());
         if !matches!(what, Do::Submit { prompt, .. } if prompt.text == COMPACT) {
             state.compacted.remove(id);
+            // Who writes to a session that was put off wants it back now.
+            if meta
+                .folder
+                .as_ref()
+                .is_some_and(|name| name.starts_with("later:"))
+            {
+                self.send(What::Ask(Ask::To(id.clone(), Do::Folder(None))));
+            }
         }
         let tree = meta.worktree.filter(|tree| !tree.path.exists())?;
         Some((id.clone(), tree))
@@ -640,6 +655,8 @@ pub async fn run(config: Config, stop: impl Future<Output = ()>) -> Result<()> {
     let tools = Arc::new(Tools::default());
     let own = tools.clone();
     runtime.given = Some(Arc::new(move |meta| own.servers(meta)));
+    let own = tools.clone();
+    runtime.hide = Some(Arc::new(move |event| own.hide(event)));
     let runtime = Arc::new(runtime);
     let store = Arc::new(Store::open(config.data.clone())?);
     let rules = Arc::new(RuleStore::load(config.data.join("rules.json")));
@@ -1059,17 +1076,10 @@ async fn connect(desk: &Desk, messages: &UnboundedSender<ToWorker>, met: &mut Me
         for message in everything(&mut follower).into_iter().chain(news) {
             waiting.add(message.about().as_deref(), &message);
         }
-        // Sessions that went on while a large message about them was on its way.
+        // Sessions that went on while something about them was still to be sent.
         let mut late = BTreeSet::new();
         let mut beat = tokio::time::interval(BEAT);
         loop {
-            if let Some(frame) = waiting.pop() {
-                let message = match frame {
-                    Frame::Text(text) => Message::text(text),
-                    Frame::Piece(piece) => Message::binary(piece),
-                };
-                out.send(message).await?;
-            }
             let caught_up = late.extract_if(.., |id: &String| !waiting.holds(id));
             let steps: Vec<_> = {
                 let state = desk.state();
@@ -1113,7 +1123,16 @@ async fn connect(desk: &Desk, messages: &UnboundedSender<ToWorker>, met: &mut Me
                     }
                     Err(broadcast::error::RecvError::Closed) => return anyhow::Ok(()),
                 },
-                () = std::future::ready(()), if !waiting.is_empty() => continue,
+                // Last, so that nothing that has happened stands behind the next piece.
+                () = std::future::ready(()), if !waiting.is_empty() => {
+                    let Some(frame) = waiting.pop() else { continue };
+                    let message = match frame {
+                        Frame::Text(text) => Message::text(text),
+                        Frame::Piece(piece) => Message::binary(piece),
+                    };
+                    out.send(message).await?;
+                    continue;
+                }
             };
             waiting.add(message.about().as_deref(), &message);
         }

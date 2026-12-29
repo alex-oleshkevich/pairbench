@@ -2,16 +2,17 @@ use crate::files::download;
 use crate::hub::{Hub, Told, Want, when_done};
 use crate::theme::palette;
 use crate::ui::{self, icon, many, markdown, muted, quiet, visible};
+use crate::usage;
 use crate::words::{fill, form, t};
-use debil_core::event::{Body, Item, Level, Tool, ToolKind, ToolStatus};
-use debil_core::server::Own;
+use debil_core::assist::{Finding, findings};
+use debil_core::event::{Body, Item, Level, Prompt, Tool, ToolKind, ToolStatus};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// What is drawn as one row of the list.
 #[derive(Clone, Debug, PartialEq)]
@@ -114,6 +115,8 @@ pub(crate) fn open_page(id: &str, html: &str, cx: &App) -> anyhow::Result<()> {
 }
 
 const QUESTION: &str = "AskUserQuestion";
+const PLAN: &str = "ExitPlanMode";
+const RECAP: &str = "What the main session is about:";
 
 /// Claude tells the answers only in the text of the result, as `"question"="answer"`.
 fn asked(output: &str) -> Vec<(&str, &str)> {
@@ -131,9 +134,11 @@ fn is_card(
         Body::Tool(tool) => {
             tool.tool == ToolKind::Agent
                 || tool.name == QUESTION
+                || tool.name == PLAN && tool.input["plan"].is_string()
                 || under.contains_key(&item.id)
                 || cards.contains_key(&item.id)
                 || page(tool).is_some()
+                || reply(tool).is_some()
         }
         _ => false,
     }
@@ -159,7 +164,8 @@ fn arrange(
             .parent
             .as_ref()
             .is_some_and(|parent| under.contains_key(parent));
-        if inside || is_empty(item) {
+        let plan = matches!(&item.body, Body::Tool(t) if t.name == PLAN && t.status == ToolStatus::Running);
+        if inside || plan || is_empty(item) {
             continue;
         }
         let deed = matches!(item.body, Body::Tool(_) | Body::Thought { .. });
@@ -171,11 +177,126 @@ fn arrange(
     }
 }
 
+fn stopped(tool: &Tool) -> bool {
+    let interrupted = || {
+        let output = tool.output.to_lowercase();
+        output.contains("interrupted by user")
+            || output.contains("[request interrupted")
+            || output.contains("the user doesn't want to proceed with this tool use")
+    };
+    tool.status == ToolStatus::Stopped || (tool.status == ToolStatus::Failed && interrupted())
+}
+
+fn reply(tool: &Tool) -> Option<&str> {
+    let (_, said) = tool.output.split_once("he user declined this and said: ")?;
+    Some(said.trim()).filter(|said| tool.status == ToolStatus::Declined && !said.is_empty())
+}
+
+// The output is only what the agent's CLI says about a call that the person did not let run.
+fn refusal(output: &str) -> bool {
+    let output = output.to_lowercase();
+    let output = output.strip_prefix("error: ").unwrap_or(&output);
+    output.starts_with("the user declined this")
+        || output.starts_with("the user doesn't want to proceed")
+}
+
+// Pairbench writes these in the name of the person, see turns.rs and watch.rs.
+fn written(text: &str) -> Option<(&str, bool)> {
+    if text.starts_with("Implement this plan:\n\n") {
+        return Some(("Implement the plan.", true));
+    }
+    let whole = [
+        "Continue.",
+        "Continue where you left off.",
+        "Implement the plan.",
+        "Quick review of the changes",
+    ];
+    if whole.contains(&text) {
+        return Some((text, false));
+    }
+    let (head, tail) = ("Pull request #", " needs work.");
+    let (number, _) = text.strip_prefix(head)?.split_once(tail)?;
+    let end = head.len() + number.len() + tail.len();
+    let digits = !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit());
+    digits.then(|| (&text[..end], text.len() > end))
+}
+
+struct Review<'a> {
+    before: &'a str,
+    list: Vec<Finding>,
+    after: &'a str,
+    complete: bool,
+}
+
+fn review(text: &str) -> Option<Review<'_>> {
+    let (mut at, mut open) = (0, None);
+    for line in text.split_inclusive('\n') {
+        let end = at + line.len();
+        match open {
+            None if line.trim_end() == "```findings" => open = Some((at, end)),
+            Some((start, from)) if line.trim_end() == "```" => {
+                return Some(Review {
+                    before: &text[..start],
+                    list: findings(&text[from..at], true)?,
+                    after: &text[end..],
+                    complete: true,
+                });
+            }
+            _ => {}
+        }
+        at = end;
+    }
+    let (start, from) = open?;
+    Some(Review {
+        before: &text[..start],
+        list: findings(&text[from..], false)?,
+        after: "",
+        complete: false,
+    })
+}
+
+fn file_and_line(place: &str) -> (&str, Option<usize>) {
+    let split = place.rsplit_once(':').and_then(|(path, lines)| {
+        let line = lines.split('-').next()?.parse().ok()?;
+        Some((path, line))
+    });
+    match split {
+        Some((path, line)) => (path, Some(line)),
+        None => (place, None),
+    }
+}
+
+fn plan_file(path: &str) -> bool {
+    path.starts_with(".claude/plans/") || path.contains("/.claude/plans/")
+}
+
+fn not_done(tools: &[&Tool], commands: [&str; 3], other: [&str; 3]) -> Option<String> {
+    let count = tools.len();
+    if count == 0 {
+        return None;
+    }
+    let only_commands = tools.iter().all(|tool| tool.tool == ToolKind::Execute);
+    let (what, words) = match only_commands {
+        true => (many(count, "команда", "команды", "команд"), commands),
+        false => (many(count, "действие", "действия", "действий"), other),
+    };
+    Some(form(count, words).replace("{0}", &what))
+}
+
 fn summary(tools: &[&Tool]) -> String {
-    let of = |kind: ToolKind| tools.iter().filter(move |tool| tool.tool == kind);
-    let files: HashSet<&str> = of(ToolKind::Edit).map(|tool| tool.title.as_str()).collect();
+    let tried: Vec<&&Tool> = tools
+        .iter()
+        .filter(|tool| {
+            !matches!(tool.status, ToolStatus::Declined | ToolStatus::Failed) && !stopped(tool)
+        })
+        .collect();
+    let of = |kind: ToolKind| tried.iter().filter(move |tool| tool.tool == kind);
+    let files: HashSet<&str> = of(ToolKind::Edit)
+        .map(|tool| tool.title.as_str())
+        .filter(|title| !plan_file(title))
+        .collect();
     let commands = of(ToolKind::Execute).count();
-    let rest = tools.len() - commands - of(ToolKind::Edit).count();
+    let rest = tried.len() - commands - of(ToolKind::Edit).count();
     let edited = many(files.len(), "файл", "файла", "файлов");
     let ran = many(commands, "команда", "команды", "команд");
     let parts = [
@@ -216,15 +337,41 @@ fn summary(tools: &[&Tool]) -> String {
         .filter(|(count, _)| *count > 0)
         .map(|(_, text)| text)
         .collect();
-    let text = if parts.is_empty() {
+    let text = if parts.is_empty() && tools.is_empty() {
         t("рассуждения").into()
     } else {
         parts.join(", ")
     };
+    capital(&text)
+}
+
+fn capital(text: &str) -> String {
     let mut letters = text.chars();
     letters.next().map_or(String::new(), |first| {
         first.to_uppercase().chain(letters).collect()
     })
+}
+
+fn side_start(items: &[(Item, u64)], created: u64) -> Option<usize> {
+    let at = items
+        .iter()
+        .position(|(item, _)| item.started >= created * 1000);
+    match at {
+        _ if items.is_empty() => None,
+        Some(0) => None,
+        at => Some(at.unwrap_or(items.len())),
+    }
+}
+
+fn divider(cx: &App) -> Div {
+    let p = palette(cx);
+    let line = || div().flex_1().h(px(1.)).bg(p.line);
+    h_flex()
+        .w_full()
+        .gap(px(10.))
+        .child(line())
+        .child(muted(t("Дальше боковой чат"), cx))
+        .child(line())
 }
 
 pub struct Feed {
@@ -241,12 +388,20 @@ pub struct Feed {
     open: HashSet<String>,
     /// A message to scroll to as soon as it is there.
     wanted: Option<String>,
+    sent: usize,
     _told: Subscription,
 }
 
 impl Feed {
     pub fn new(session: String, hub: Entity<Hub>, _: &mut Window, cx: &mut Context<Self>) -> Self {
-        let _told = cx.subscribe(&hub, |this, _, told, cx| {
+        let _told = cx.subscribe(&hub, |this, hub, told, cx| {
+            let sent = hub.read(cx).sending(&this.session).count();
+            if sent > this.sent {
+                this.list.set_follow_mode(FollowMode::Tail);
+                this.list.scroll_to_end();
+                cx.notify();
+            }
+            this.sent = sent;
             if let Told::Items {
                 session,
                 changed,
@@ -272,6 +427,7 @@ impl Feed {
             saved: HashMap::new(),
             open: HashSet::new(),
             wanted: None,
+            sent: 0,
             _told,
         };
         feed.follow(&[], true, cx);
@@ -454,14 +610,18 @@ impl Feed {
             })
     }
 
-    fn status(status: ToolStatus, cx: &App) -> Option<Div> {
+    fn status(tool: &Tool, cx: &App) -> Option<Div> {
         let p = palette(cx);
+        let status = match stopped(tool) {
+            true => ToolStatus::Stopped,
+            false => tool.status,
+        };
         let (text, colour) = match status {
             ToolStatus::Done => return None,
             ToolStatus::Running => (t("идёт"), p.muted),
             ToolStatus::Failed => (t("ошибка"), p.danger),
             ToolStatus::Declined => (t("отклонено"), p.warning),
-            ToolStatus::Stopped => (t("остановлено"), p.warning),
+            ToolStatus::Stopped => (t("остановлено"), p.muted),
         };
         Some(muted(text, cx).text_color(colour))
     }
@@ -538,7 +698,10 @@ impl Feed {
                     .text_size(px(12.))
                     .child(visible(&tool.title)),
             )
-            .children(Self::status(tool.status, cx));
+            .children(Self::status(tool, cx));
+        let refused =
+            (tool.status == ToolStatus::Declined || stopped(tool)) && refusal(&tool.output);
+        let output = if refused { "" } else { tool.output.as_str() };
         let inside = || {
             let body = v_flex()
                 .id(SharedString::from(format!("body-{}", item.id)))
@@ -547,15 +710,127 @@ impl Feed {
                 .when(!tool.diff.is_empty(), |this| {
                     this.child(Self::code(&tool.diff, cx))
                 })
-                .when(!tool.output.is_empty(), |this| {
-                    this.child(Self::code(&tool.output, cx))
+                .when(!output.is_empty(), |this| {
+                    this.child(Self::code(output, cx))
                 })
-                .when(tool.diff.is_empty() && tool.output.is_empty(), |this| {
+                .when(tool.diff.is_empty() && output.is_empty(), |this| {
                     this.child(muted(t("Вывода нет."), cx).p(px(10.)))
                 });
             div().child(body)
         };
-        self.fold(&item.id, line, inside, cx)
+        Self::answered_back(self.fold(&item.id, line, inside, cx), tool, cx)
+    }
+
+    fn answered_back(call: Div, tool: &Tool, cx: &App) -> Div {
+        let Some(said) = reply(tool) else { return call };
+        let bubble = div()
+            .max_w(relative(0.84))
+            .px(px(10.))
+            .py(px(7.))
+            .rounded(px(7.))
+            .bg(palette(cx).bg)
+            .child(SharedString::from(said.to_owned()));
+        v_flex()
+            .w_full()
+            .gap(px(6.))
+            .child(call)
+            .child(h_flex().w_full().justify_end().child(bubble))
+    }
+
+    fn plan(&self, item: &Item, tool: &Tool, plan: &str, cx: &Context<Self>) -> Div {
+        let inside = || {
+            let key = SharedString::from(format!("approved-{}", item.id));
+            v_flex().px(px(10.)).py(px(8.)).child(markdown(key, plan))
+        };
+        let status = match tool.status {
+            ToolStatus::Declined => Some(muted(t("отклонён"), cx).text_color(palette(cx).warning)),
+            _ => Self::status(tool, cx),
+        };
+        let line = h_flex()
+            .w_full()
+            .gap(px(8.))
+            .child(muted(t("План"), cx).flex_1())
+            .children(status);
+        Self::answered_back(self.fold(&item.id, line, inside, cx), tool, cx)
+    }
+
+    fn folded_text(
+        &self,
+        id: &str,
+        title: impl Into<SharedString>,
+        text: &str,
+        cx: &Context<Self>,
+    ) -> Div {
+        let p = palette(cx);
+        let text = SharedString::from(visible(text));
+        let inside = || v_flex().p(px(10.)).text_color(p.muted).child(text);
+        self.fold(id, muted(title, cx), inside, cx)
+    }
+
+    fn review_list(&self, id: &str, found: Review, cx: &Context<Self>) -> Div {
+        let p = palette(cx);
+        let rows = found.list.iter().enumerate().map(|(n, finding)| {
+            let (level, ink) = match finding.level.as_str() {
+                "high" => (t("серьёзно").to_owned(), p.danger),
+                "medium" => (t("средне").to_owned(), p.warning),
+                "low" => (t("мелочь").to_owned(), p.muted),
+                other => (visible(other), p.muted),
+            };
+            let place = finding.place.clone();
+            let open = quiet(SharedString::from(format!("place-{id}-{n}")), cx)
+                .label(visible(&finding.place))
+                .text_color(p.accent)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let (path, line) = file_and_line(&place);
+                    let want = Want::File {
+                        path: PathBuf::from(path),
+                        line,
+                    };
+                    this.hub.update(cx, |hub, cx| hub.want(want, cx));
+                }));
+            ui::card(cx)
+                .px(px(10.))
+                .py(px(6.))
+                .gap(px(2.))
+                .child(
+                    h_flex()
+                        .flex_wrap()
+                        .gap(px(8.))
+                        .child(open)
+                        .child(muted(level, cx).text_color(ink)),
+                )
+                .child(SharedString::from(visible(&finding.title)))
+                .when(!finding.fix.is_empty(), |row| {
+                    row.child(muted(visible(&finding.fix), cx))
+                })
+        });
+        let mut words = t("Исправь замечания ревью:").to_owned();
+        for finding in &found.list {
+            words += &format!("\n- {}: {}", finding.place, finding.title);
+            if !finding.fix.is_empty() {
+                words += &format!("\n  {}", finding.fix);
+            }
+        }
+        let words = visible(&words);
+        let fix = found.complete.then(|| {
+            ui::plain(SharedString::from(format!("fix-{id}")), t("Починить")).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    let want = Want::Insert(words.clone());
+                    this.hub.update(cx, |hub, cx| hub.want(want, cx));
+                },
+            ))
+        });
+        let text = |name: &str, text: &str| {
+            let key = SharedString::from(format!("{name}-{id}"));
+            (!text.trim().is_empty()).then(|| markdown(key, text))
+        };
+        v_flex()
+            .w_full()
+            .gap(px(8.))
+            .children(text("before", found.before))
+            .children(rows)
+            .children(fix.map(|button| h_flex().child(button)))
+            .children(text("after", found.after))
     }
 
     fn subagent(&self, item: &Item, tool: &Tool, items: &[(Item, u64)], cx: &Context<Self>) -> Div {
@@ -574,7 +849,7 @@ impl Feed {
             .when(!under.is_empty(), |this| {
                 this.child(muted(many(under.len(), "запись", "записи", "записей"), cx))
             })
-            .child(match Self::status(tool.status, cx) {
+            .child(match Self::status(tool, cx) {
                 Some(status) => status,
                 None => muted(t("готово"), cx),
             });
@@ -681,12 +956,13 @@ impl Feed {
         )
     }
 
-    fn message(&self, item: &Item, text: &str, files: usize, cx: &Context<Self>) -> Div {
+    fn message(&self, item: &Item, prompt: &Prompt, cx: &Context<Self>) -> Div {
+        let (text, files) = (prompt.text.as_str(), prompt.images.len());
         let p = palette(cx);
         let head = self.hub.read(cx).head(&self.session);
         let known = head.is_some_and(|head| head.meta.snapshots.contains_key(&item.id));
         let (hub, session, id) = (self.hub.clone(), self.session.clone(), item.id.clone());
-        let own = text.to_owned();
+        let own = prompt.clone();
         let group = SharedString::from(format!("me-{id}"));
         let long = text.chars().count() > 4000 || text.lines().count() > 40;
         let key = format!("whole-{id}");
@@ -699,6 +975,7 @@ impl Feed {
             }
             false => text.to_owned(),
         };
+        let shown = ui::named(&shown, &self.hub.read(cx).rows);
         let fold = long.then(|| {
             let label = match whole {
                 true => t("Свернуть"),
@@ -728,30 +1005,27 @@ impl Feed {
                     .child(
                         icon(
                             SharedString::from(format!("edit-{id}")),
-                            IconName::Undo2,
+                            IconName::Pencil,
                             t("Изменить сообщение"),
                             cx,
                         )
                         .dropdown_menu(move |menu, _, _| {
                             let again = |files: bool| {
                                 let (hub, session) = (hub.clone(), session.clone());
-                                let (item, text) = (id.clone(), own.clone());
+                                let (item, prompt) = (id.clone(), own.clone());
                                 move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
-                                    hub.update(cx, |hub, cx| {
-                                        let what = Own::Rewind {
-                                            session: session.clone(),
-                                            item: item.clone(),
-                                            files,
-                                        };
-                                        hub.tell_own(&session, what, cx);
-                                        hub.want(Want::Insert(text.clone()), cx);
-                                    })
+                                    let want = Want::Rewrite {
+                                        session: session.clone(),
+                                        item: item.clone(),
+                                        files,
+                                        prompt: prompt.clone(),
+                                    };
+                                    hub.update(cx, |hub, cx| hub.want(want, cx))
                                 }
                             };
-                            let copied = own.clone();
+                            let copied = own.text.clone();
                             menu.item(
-                                PopupMenuItem::new(t("Изменить, файлы оставить"))
-                                    .on_click(again(false)),
+                                PopupMenuItem::new(t("Изменить сообщение")).on_click(again(false)),
                             )
                             .when(known, |menu| {
                                 menu.item(
@@ -764,9 +1038,6 @@ impl Feed {
                                     cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()))
                                 }),
                             )
-                            .item(PopupMenuItem::label(t(
-                                "Разговор после этого сообщения исчезнет.",
-                            )))
                         }),
                     ),
             )
@@ -791,12 +1062,20 @@ impl Feed {
             Body::User(prompt) if prompt.text == "/compact" => {
                 muted(t("Сжатие разговора"), cx).into_any_element()
             }
-            Body::User(prompt) => self
-                .message(item, &prompt.text, prompt.images.len(), cx)
-                .into_any_element(),
-            Body::Assistant { text } => {
-                markdown(SharedString::from(item.id.clone()), text).into_any_element()
+            Body::User(prompt) if prompt.text == "Keep working on the goal" => {
+                muted(t("Продолжает работу над целью"), cx).into_any_element()
             }
+            Body::User(prompt) => match written(&prompt.text) {
+                None => self.message(item, prompt, cx).into_any_element(),
+                Some((line, false)) => muted(ui::said(line), cx).into_any_element(),
+                Some((line, true)) => self
+                    .folded_text(&item.id, ui::said(line), &prompt.text, cx)
+                    .into_any_element(),
+            },
+            Body::Assistant { text } => match review(text) {
+                Some(found) => self.review_list(&item.id, found, cx).into_any_element(),
+                None => markdown(SharedString::from(item.id.clone()), text).into_any_element(),
+            },
             Body::Thought { text } => self
                 .fold(
                     &item.id,
@@ -817,6 +1096,10 @@ impl Feed {
                     Self::shown_page(item, title, html, cx).into_any_element()
                 } else if tool.name == QUESTION {
                     Self::answered(tool, cx).into_any_element()
+                } else if tool.name == PLAN
+                    && let Some(plan) = tool.input["plan"].as_str()
+                {
+                    self.plan(item, tool, plan, cx).into_any_element()
                 } else if is_card(item, &self.under, &self.cards) {
                     self.subagent(item, tool, items, cx).into_any_element()
                 } else {
@@ -838,7 +1121,23 @@ impl Feed {
                         .child(line())
                         .into_any_element();
                 }
-                muted(ui::said(text), cx)
+                if let Some(recap) = text.strip_prefix(RECAP) {
+                    let title = t("Агент получил пересказ основной сессии");
+                    return self
+                        .folded_text(&item.id, title, recap.trim(), cx)
+                        .into_any_element();
+                }
+                let spent = text
+                    .strip_prefix("Stopped, because this session has reached its limit of $")
+                    .and_then(|sum| sum.parse::<f64>().ok());
+                let words = match spent {
+                    Some(sum) => fill(
+                        "Остановлено: сессия достигла предела {0}",
+                        &[&usage::money(sum)],
+                    ),
+                    None => ui::said(text),
+                };
+                muted(words, cx)
                     .text_color(match level {
                         Level::Error => p.danger,
                         Level::Warning => p.warning,
@@ -871,8 +1170,28 @@ impl Feed {
             .find(|tool| tool.status == ToolStatus::Running);
         let failed = tools
             .iter()
-            .filter(|tool| tool.status == ToolStatus::Failed)
+            .filter(|tool| tool.status == ToolStatus::Failed && !stopped(tool))
             .count();
+        let declined: Vec<&Tool> = tools
+            .iter()
+            .copied()
+            .filter(|tool| tool.status == ToolStatus::Declined)
+            .collect();
+        let declined = not_done(
+            &declined,
+            [t("отклонена {0}"), t("отклонены {0}"), t("отклонено {0}")],
+            [t("отклонено {0}"); 3],
+        );
+        let halted: Vec<&Tool> = tools.iter().copied().filter(|tool| stopped(tool)).collect();
+        let halted = not_done(
+            &halted,
+            [
+                t("остановлена {0}"),
+                t("остановлены {0}"),
+                t("остановлено {0}"),
+            ],
+            [t("остановлено {0}"); 3],
+        );
         let (id, open) = (first.id.clone(), self.open.contains(&first.id));
         let chevron = if open {
             IconName::ChevronDown
@@ -889,16 +1208,27 @@ impl Feed {
                         .truncate()
                         .child(visible(&format!("{}: {}", tool.name, tool.title))),
                 ),
-            None => h_flex()
-                .gap(px(6.))
-                .child(summary(&tools))
-                .when(failed > 0, |this| {
-                    this.child(
-                        div()
-                            .text_color(p.danger)
-                            .child(fill("с ошибкой: {0}", &[&failed])),
-                    )
-                }),
+            None => {
+                let failed = (failed > 0).then(|| fill("не удалось: {0}", &[&failed]));
+                let parts = [
+                    (
+                        Some(summary(&tools)).filter(|words| !words.is_empty()),
+                        p.muted,
+                    ),
+                    (declined, p.warning),
+                    (halted, p.muted),
+                    (failed, p.danger),
+                ];
+                let parts = parts
+                    .into_iter()
+                    .filter_map(|(words, ink)| Some((words?, ink)));
+                h_flex()
+                    .gap(px(6.))
+                    .children(parts.enumerate().map(|(n, (words, ink))| {
+                        let words = if n == 0 { capital(&words) } else { words };
+                        div().text_color(ink).child(words)
+                    }))
+            }
         };
         // An opened call has the same id as the line if it is the first one, so the line has its own.
         let key = SharedString::from(format!("deeds-{id}"));
@@ -927,7 +1257,22 @@ impl Feed {
             .into_any_element()
     }
 
+    fn side(&self, cx: &App) -> Option<usize> {
+        let hub = self.hub.read(cx);
+        hub.rows.get(&self.session)?.beside.as_ref()?;
+        let created = hub.head(&self.session)?.meta.created;
+        side_start(hub.items(&self.session), created)
+    }
+
     fn block(&self, at: usize, cx: &Context<Self>) -> AnyElement {
+        let side = self.side(cx).filter(|side| {
+            let first = |at: usize| self.blocks.get(at).map(Block::first);
+            first(at).is_some_and(|first| first >= *side)
+                && at
+                    .checked_sub(1)
+                    .and_then(first)
+                    .is_some_and(|before| before < *side)
+        });
         let items = self.hub.read(cx).items(&self.session);
         let inside = match self.blocks.get(at) {
             Some(Block::One(at)) => items.get(*at).map(|(item, _)| self.item(item, items, cx)),
@@ -937,7 +1282,12 @@ impl Feed {
         div()
             .w_full()
             .group("code")
-            .child(column().py(px(5.)).children(inside))
+            .child(
+                column()
+                    .py(px(5.))
+                    .children(side.map(|_| divider(cx).pb(px(8.))))
+                    .children(inside),
+            )
             .into_any_element()
     }
 }
@@ -961,9 +1311,17 @@ impl Render for Feed {
         let loaded = hub.is_loaded(&self.session);
         let sending: Vec<SharedString> = hub
             .sending(&self.session)
-            .map(|prompt| prompt.text.clone().into())
+            .map(|prompt| ui::named(&prompt.text, &hub.rows).into())
             .collect();
+        let on_the_way = match hub.worker_of(&self.session) {
+            _ if !hub.online => t("Уйдёт, когда появится связь").to_owned(),
+            Some(worker) if !worker.online => fill("Ждёт воркер {0}", &[&worker.name]),
+            _ => t("Отправляется").to_owned(),
+        };
         let away = !self.list.is_following_tail() && !self.blocks.is_empty();
+        let ends = self
+            .side(cx)
+            .is_some_and(|side| side == hub.items(&self.session).len());
         let p = palette(cx);
         v_flex()
             .size_full()
@@ -981,6 +1339,7 @@ impl Render for Feed {
                     .w_full(),
                 )
             })
+            .children(ends.then(|| column().py(px(5.)).child(divider(cx))))
             .children(sending.into_iter().map(|text| {
                 column().flex().justify_end().py(px(5.)).child(
                     div()
@@ -989,8 +1348,8 @@ impl Render for Feed {
                         .py(px(7.))
                         .rounded(px(7.))
                         .bg(p.bg)
-                        .opacity(0.6)
-                        .child(text),
+                        .child(div().opacity(0.6).child(text))
+                        .child(muted(on_the_way.clone(), cx)),
                 )
             }))
             .children(working.map(|text| column().pb(px(6.)).child(muted(text, cx))))
@@ -1024,6 +1383,51 @@ mod tests {
 
     fn said(id: &str) -> (Item, u64) {
         (Item::new(id, None, Body::Assistant { text: "x".into() }), 1)
+    }
+
+    #[::core::prelude::v1::test]
+    fn what_was_stopped_is_no_failure_and_plan_files_do_not_count() {
+        let tool = |tool, status, title: &str, output: &str| Tool {
+            tool,
+            status,
+            title: title.into(),
+            output: output.into(),
+            ..Tool::default()
+        };
+        let cut = tool(
+            ToolKind::Execute,
+            ToolStatus::Failed,
+            "",
+            "[Request interrupted by user]",
+        );
+        assert!(stopped(&cut));
+        let refused = "The user doesn't want to proceed with this tool use.";
+        let halted = tool(ToolKind::Execute, ToolStatus::Failed, "", refused);
+        assert!(stopped(&halted) && refusal(refused));
+        let why = "The user declined this and said: add a step";
+        let declined = tool(ToolKind::Execute, ToolStatus::Declined, "", why);
+        assert_eq!(reply(&declined), Some("add a step"));
+        let edit = |title| tool(ToolKind::Edit, ToolStatus::Done, title, "");
+        let (own, plan) = (edit("a.rs"), edit("/home/x/.claude/plans/p.md"));
+        assert_eq!(summary(&[&own, &plan, &cut]), "Изменён 1 файл");
+        let mut items = [said("a"), said("b")];
+        items[1].0.started = 2000;
+        assert_eq!(side_start(&items, 2), Some(1));
+        assert_eq!(side_start(&items, 3), Some(2));
+        assert_eq!(side_start(&items[1..], 2), None);
+    }
+
+    #[::core::prelude::v1::test]
+    fn what_pairbench_writes_and_a_review_are_known() {
+        let pull = "Pull request #11 needs work. It has conflicts with main.";
+        assert_eq!(written(pull), Some(("Pull request #11 needs work.", true)));
+        assert_eq!(written("Continue. And add a test."), None);
+        let block =
+            "Bugs.\n```findings\n{\"place\":\"a.py:3\",\"level\":\"high\",\"title\":\"t\"}\n```\n";
+        let found = review(block).unwrap();
+        assert_eq!((found.before, found.complete), ("Bugs.\n", true));
+        assert_eq!(file_and_line(&found.list[0].place), ("a.py", Some(3)));
+        assert!(review("```findings\nno\n```").is_none());
     }
 
     #[::core::prelude::v1::test]

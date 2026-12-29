@@ -62,7 +62,10 @@ impl AddProject {
                 &path,
                 window,
                 |this, _, event: &InputEvent, window, cx| match event {
-                    InputEvent::Change => cx.notify(),
+                    InputEvent::Change => {
+                        this.error.clear();
+                        cx.notify();
+                    }
                     InputEvent::PressEnter { .. } => {
                         let to = this.typed(cx);
                         this.browse(to, window, cx);
@@ -102,6 +105,7 @@ impl AddProject {
         self.asked += 1;
         let mine = self.asked;
         self.error.clear();
+        let sent = self.path.read(cx).value();
         let query = Query::Folders(to);
         let work = self.hub.read(cx).api.worker::<Folders>(&self.worker, query);
         cx.spawn_in(window, async move |this, cx| {
@@ -112,9 +116,11 @@ impl AddProject {
                 }
                 match said {
                     Ok(found) => {
-                        let dir = found.dir.display().to_string();
-                        this.path
-                            .update(cx, |input, cx| input.set_value(dir, window, cx));
+                        if this.path.read(cx).value() == sent {
+                            let dir = found.dir.display().to_string();
+                            this.path
+                                .update(cx, |input, cx| input.set_value(dir, window, cx));
+                        }
                         this.here = Some(found);
                     }
                     Err(error) => this.error = error.to_string(),
@@ -168,9 +174,40 @@ impl AddProject {
     }
 
     fn choose(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = self.path.read(cx).value();
+        let looked = self
+            .here
+            .as_ref()
+            .filter(|here| self.error.is_empty() && here.dir.to_str() == Some(typed.as_ref()));
+        if let Some(dir) = looked.map(|here| here.dir.clone()) {
+            return self.finish(async move { Ok(dir) }, window, cx);
+        }
+        self.busy = true;
+        self.error.clear();
         let query = Query::Folders(self.typed(cx));
         let work = self.hub.read(cx).api.worker::<Folders>(&self.worker, query);
-        self.finish(async move { Ok(work.await?.dir) }, window, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let said = work.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.busy = false;
+                match said {
+                    Ok(found) => {
+                        let dir = found.dir.display().to_string();
+                        this.path
+                            .update(cx, |input, cx| input.set_value(dir, window, cx));
+                        let git = found.git;
+                        this.here = Some(found);
+                        if git {
+                            this.choose(window, cx);
+                        }
+                    }
+                    Err(error) => this.error = error.to_string(),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
     }
 
     fn clone_it(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -289,14 +326,24 @@ impl Render for AddProject {
             .here
             .as_ref()
             .and_then(|here| here.dir.parent().map(PathBuf::from));
-        let count = self.here.as_ref().map_or(0, |here| here.folders.len());
+        let failed = !self.error.is_empty();
+        let count = match &self.here {
+            Some(here) if !failed => here.folders.len(),
+            _ => 0,
+        };
         let none = (count == 0).then(|| match &self.here {
+            _ if failed => ui::problem(self.error.clone(), cx),
             Some(_) => muted(t("Вложенных папок нет."), cx),
             None => muted(t("Загружаю"), cx),
         });
-        let repository = self.here.as_ref().is_some_and(|here| {
-            here.git && here.dir.to_str() == Some(self.path.read(cx).value().as_ref())
-        });
+        let repository = self
+            .here
+            .as_ref()
+            .filter(|here| {
+                !failed && here.dir.to_str() == Some(self.path.read(cx).value().as_ref())
+            })
+            .map(|here| here.git);
+        let empty = self.path.read(cx).value().trim().is_empty();
         let no_parent = up.is_none();
         body.child(
             h_flex()
@@ -330,18 +377,22 @@ impl Render for AddProject {
                         .flex_1(),
                 ),
         )
-        .children(error)
+        .children((repository == Some(false)).then(|| {
+            muted(
+                t("Это не репозиторий Git: изменений, веток и PR не будет."),
+                cx,
+            )
+            .text_color(p.warning)
+        }))
         .child(
             h_flex()
                 .gap(px(8.))
-                .child(
-                    div()
-                        .flex_1()
-                        .children(repository.then(|| muted(t("Это репозиторий git"), cx))),
-                )
+                .child(div().flex_1().children(
+                    (repository == Some(true)).then(|| muted(t("Это репозиторий git"), cx)),
+                ))
                 .child(
                     ui::solid("choose", t("Добавить"))
-                        .disabled(self.busy || self.here.is_none())
+                        .disabled(self.busy || empty)
                         .on_click(cx.listener(|this, _, window, cx| this.choose(window, cx))),
                 ),
         )

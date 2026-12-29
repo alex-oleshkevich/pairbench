@@ -27,9 +27,9 @@
     sure = true;
     dirty = null;
     try {
-      const count = (await askSession(row, "pull", null)).dirty;
+      const count = await askSession(row, "dirty", null);
       if (!count) return;
-      const tree = meta || !row.branch ? undefined : (await askWorker(row.worker, "trees", null)).find((t) => t.sessions.includes(row.id));
+      const tree = meta || !row.branch ? undefined : (await askWorker(row.worker, "trees", null).catch(() => [])).find((t) => t.sessions.includes(row.id));
       dirty = { count, path: meta?.worktree?.path ?? meta?.cwd ?? tree?.path ?? row.project };
     } catch {
     }

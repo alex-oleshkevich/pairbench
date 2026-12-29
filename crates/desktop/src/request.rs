@@ -9,8 +9,9 @@ use debil_core::event::{Answer, Body, Question, Request, RequestKind, TurnEnd};
 use debil_core::server::Do;
 use debil_core::session::{Remember, When};
 use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{Disableable as _, Selectable as _, h_flex, v_flex};
+use gpui_kit::component::{Disableable as _, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::Value;
@@ -126,7 +127,7 @@ impl Requests {
                             if !matches!(event, InputEvent::Change) {
                                 return;
                             }
-                            let text = input.read(cx).value().to_string();
+                            let text = input.read(cx).value().trim().to_owned();
                             let card = this.cards.get_mut(&own);
                             if let Some(picked) = card.and_then(|card| card.picked.get_mut(n)) {
                                 *picked = if text.is_empty() { vec![] } else { vec![text] };
@@ -139,9 +140,16 @@ impl Requests {
             }
             let asks = !matches!(request.kind, RequestKind::Questions { .. });
             if asks && request.options.is_empty() && secret(&request.kind).is_none() {
-                card.instead = Some(cx.new(|cx| {
+                let input = cx.new(|cx| {
                     InputState::new(window, cx).placeholder(t("Что сделать вместо этого"))
-                }));
+                });
+                card._typed
+                    .push(cx.subscribe(&input, |_, _, event: &InputEvent, cx| {
+                        if matches!(event, InputEvent::Change) {
+                            cx.notify();
+                        }
+                    }));
+                card.instead = Some(input);
             }
             self.cards.insert(request.id.clone(), card);
         }
@@ -240,13 +248,31 @@ impl Requests {
                 let (own, value) = (request.to_owned(), label.clone());
                 let multiple = question.multiple;
                 let option = id(&format!("option-{n}-{at}"), request);
+                let words = v_flex()
+                    .py(px(3.))
+                    .min_w_0()
+                    .items_start()
+                    .whitespace_normal()
+                    .child(label.clone())
+                    .when(!about.is_empty(), |this| {
+                        this.child(
+                            div()
+                                .text_size(ui::SMALL)
+                                .opacity(0.75)
+                                .child(about.clone()),
+                        )
+                    });
                 let button = match on {
-                    true => solid(option, label.clone()).icon(IconName::Check),
-                    false => plain(option, label.clone()),
+                    true => Button::new(option).primary().icon(IconName::Check),
+                    false => Button::new(option).outline(),
                 };
                 button
+                    .small()
+                    .h_auto()
+                    .max_w_full()
+                    .accessibility_label(label.clone())
+                    .child(words)
                     .selected(on)
-                    .when(!about.is_empty(), |this| this.tooltip(about.clone()))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let card = this.cards.get_mut(&own);
                         let Some(picked) = card.and_then(|card| card.picked.get_mut(n)) else {
@@ -336,15 +362,18 @@ impl Requests {
                 .map(|(n, question)| self.question(own, n, question, cx))
                 .collect();
             let request = own.to_owned();
-            let send = solid(id("send", own), t("Ответить")).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    let Some(card) = this.cards.get(&request) else {
-                        return;
-                    };
-                    let answer = Answer::Questions(card.picked.clone());
-                    this.answer(&request, answer, Remember::Once, cx);
-                },
-            ));
+            let chosen = self
+                .cards
+                .get(own)
+                .is_some_and(|card| card.picked.iter().any(|picked| !picked.is_empty()));
+            let send = solid(id("send", own), t("Ответить")).disabled(!chosen);
+            let send = send.on_click(cx.listener(move |this, _, _, cx| {
+                let Some(card) = this.cards.get(&request) else {
+                    return;
+                };
+                let answer = Answer::Questions(card.picked.clone());
+                this.answer(&request, answer, Remember::Once, cx);
+            }));
             return card
                 .children(fields)
                 .child(row().child(send).child(refuse(t("Пропустить"), cx)));
@@ -381,20 +410,39 @@ impl Requests {
             return card.child(row().children(options));
         }
         let allowed = match plan {
-            true => t("Реализовать"),
+            true => t("Выполнить"),
             false => t("Разрешить"),
         };
-        let once = solid(id("allow", own), allowed);
+        let instead = self.cards.get(own).and_then(|card| card.instead.clone());
+        let written = instead
+            .as_ref()
+            .is_some_and(|input| !input.read(cx).value().trim().is_empty());
+        let main = |name, words, first: bool| match first {
+            true => solid(name, words),
+            false => plain(name, words),
+        };
+        let once = main(id("allow", own), allowed, !written);
         let once = Self::button(once, own, allow(), Remember::Once, cx);
+        let commands = matches!(
+            request.kind,
+            RequestKind::Command { .. } | RequestKind::Outside { .. }
+        );
         let always = (!plan).then(|| {
-            let button = plain(id("always", own), t("Для всей сессии"));
+            let words = match commands {
+                true => t("Разрешать такие команды до конца сессии"),
+                false => t("Разрешать такое до конца сессии"),
+            };
+            let button = plain(id("always", own), words);
             Self::button(button, own, allow(), Remember::Session, cx)
         });
-        let instead = self.cards.get(own).and_then(|card| card.instead.clone());
         let request = own.to_owned();
         let typed = instead.clone();
+        let deny = match written {
+            true => t("Отклонить и ответить"),
+            false => t("Отклонить"),
+        };
         let refused =
-            plain(id("deny", own), t("Отклонить")).on_click(cx.listener(move |this, _, _, cx| {
+            main(id("deny", own), deny, written).on_click(cx.listener(move |this, _, _, cx| {
                 let feedback = typed
                     .as_ref()
                     .map(|input| input.read(cx).value().trim().to_owned())
@@ -405,6 +453,9 @@ impl Requests {
             instead.map(|input| Input::new(&input).aria_label(t("Что сделать вместо этого"))),
         )
         .child(row().child(once).children(always).child(refused))
+        .when(plan, |this| {
+            this.child(muted(t("Дальше режим «Правит сам»"), cx))
+        })
     }
 
     /// Sends the last message of the person once more.
@@ -430,12 +481,9 @@ impl Requests {
             false => solid("again", t("Повторить")),
         };
         let other = match (&plan, reset) {
-            (Some(_), _) => Some(plain("drop-continue", t("Отменить")).on_click(cx.listener(
-                |this, _, _, cx| {
-                    let what = Some((0, String::new()));
-                    composer::later(&this.hub, &this.session, what, cx).detach();
-                },
-            ))),
+            (Some(_), _) => Some(plain("drop-continue", t("Отменить")).on_click(
+                cx.listener(|this, _, _, cx| composer::unplan(&this.hub, &this.session, cx)),
+            )),
             (None, Some(reset)) => {
                 let label = fill("Продолжить в {0}", &[&ui::when(reset, false)]);
                 Some(

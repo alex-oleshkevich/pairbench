@@ -9,7 +9,8 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use std::collections::HashMap;
+use pairbench::wire::{Row, WorkerInfo};
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -177,6 +178,10 @@ pub fn is_web_link(url: &str) -> bool {
 /// What an agent or another person wrote. It can repeat anything, so pictures are not loaded
 /// and only links to the web open.
 pub fn document(id: impl Into<ElementId>, text: impl Into<SharedString>) -> TextView {
+    view(id, tags_shown(&text.into(), true))
+}
+
+fn view(id: impl Into<ElementId>, text: String) -> TextView {
     TextView::markdown(id, text)
         .selectable(true)
         .image_source(|_| ImageSource::from("icons/image-off.svg"))
@@ -205,7 +210,79 @@ pub fn document(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Text
 
 /// The same for a chat, where a new line is meant as one.
 pub fn markdown(id: impl Into<ElementId>, text: &str) -> TextView {
-    document(id, hard_breaks(text))
+    view(id, hard_breaks(&tags_shown(text, false)))
+}
+
+pub fn comment(id: impl Into<ElementId>, text: &str) -> TextView {
+    view(id, hard_breaks(&tags_shown(text, true)))
+}
+
+const TAGS: &str = " a abbr b blockquote br center code dd del details div dl dt em h1 h2 h3 h4 h5 h6 \
+hr i img ins kbd li mark ol p picture pre s samp small source span strong sub summary sup table \
+tbody td tfoot th thead tr u ul var ";
+
+fn tags_shown(text: &str, html: bool) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut fence: Option<&str> = None;
+    let (mut indented, mut blank) = (false, true);
+    for line in text.split_inclusive('\n') {
+        let start = line.trim_start();
+        let marker = ["```", "~~~"].into_iter().find(|m| start.starts_with(m));
+        match (fence, marker) {
+            (None, Some(marker)) => fence = Some(marker),
+            (Some(open), Some(marker)) if open == marker => fence = None,
+            _ => {}
+        }
+        indented = (line.starts_with("    ") || line.starts_with('\t')) && (blank || indented);
+        blank = start.is_empty();
+        if fence.is_some() || marker.is_some() || indented {
+            out.push_str(line);
+            continue;
+        }
+        let mut rest = line;
+        while let Some(at) = rest.find(['`', '<']) {
+            out.push_str(&rest[..at]);
+            rest = &rest[at..];
+            if rest.starts_with('`') {
+                let run = rest.len() - rest.trim_start_matches('`').len();
+                let end = closing(&rest[run..], run).map_or(run, |end| run + end);
+                out.push_str(&rest[..end]);
+                rest = &rest[end..];
+                continue;
+            }
+            rest = &rest[1..];
+            let tag = rest.starts_with(|c: char| c.is_ascii_alphabetic() || "/!?".contains(c));
+            let kept = rest.starts_with("http://")
+                || rest.starts_with("https://")
+                || html && (rest.starts_with("!--") || known(rest));
+            if tag && !kept {
+                out.push('\\');
+            }
+            out.push('<');
+        }
+        out.push_str(rest);
+    }
+    out
+}
+
+fn closing(text: &str, run: usize) -> Option<usize> {
+    let mut at = 0;
+    while let Some(found) = text[at..].find('`') {
+        let start = at + found;
+        let length = text.len() - start - text[start..].trim_start_matches('`').len();
+        at = start + length;
+        if length == run {
+            return Some(at);
+        }
+    }
+    None
+}
+
+fn known(tag: &str) -> bool {
+    let name = tag.trim_start_matches('/');
+    let end = name.find(|c: char| !c.is_ascii_alphanumeric());
+    let name = name[..end.unwrap_or(name.len())].to_ascii_lowercase();
+    TAGS.contains(&format!(" {name} "))
 }
 
 // The kit parses only the last block again while the result grows at its end.
@@ -230,9 +307,45 @@ fn hard_breaks(text: &str) -> String {
     out
 }
 
+pub fn named(text: &str, rows: &BTreeMap<String, Row>) -> String {
+    let mut parts = text.split("@session:");
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let end = part.find(|c: char| !c.is_ascii_alphanumeric() && !"-_".contains(c));
+        let (id, rest) = part.split_at(end.unwrap_or(part.len()));
+        match rows.get(id).filter(|row| !row.title.is_empty()) {
+            Some(row) => out.extend(["@", &said_title(&row.title)]),
+            None => out.extend(["@session:", id]),
+        }
+        out.push_str(rest);
+    }
+    out
+}
+
 pub fn folder_name(path: &Path) -> String {
     let name = path.file_name().unwrap_or(path.as_os_str());
     name.to_string_lossy().into_owned()
+}
+
+pub fn project_name<'a>(
+    dir: &Path,
+    worker: &str,
+    workers: impl IntoIterator<Item = &'a WorkerInfo>,
+) -> String {
+    let name = folder_name(dir);
+    let twin = workers
+        .into_iter()
+        .any(|own| own.name != worker && own.projects.iter().any(|dir| folder_name(dir) == name));
+    match twin {
+        true => format!("{name} · {worker}"),
+        false => name,
+    }
+}
+
+pub fn local_only(url: &str) -> Option<u16> {
+    let url = reqwest::Url::parse(url).ok()?;
+    let local = matches!(url.host_str()?, "127.0.0.1" | "localhost" | "[::1]");
+    url.port_or_known_default().filter(|_| local)
 }
 
 pub fn session_name(row: &pairbench::wire::Row) -> String {
@@ -481,7 +594,13 @@ pub fn said(text: &str) -> String {
 
 /// A title is the words of a person, unless the server made it.
 pub fn said_title(title: &str) -> String {
-    match title.ends_with(" (copy)") || title.starts_with("Side chat: ") {
+    if let Some(name) = title.strip_suffix(" (copy)") {
+        return match is_english() {
+            true => format!("Copy: {name}"),
+            false => said(title),
+        };
+    }
+    match title.starts_with("Side chat: ") {
         true => said(title),
         false => title.to_owned(),
     }
@@ -512,6 +631,57 @@ mod tests {
         for (end, _) in text.char_indices() {
             assert!(hard_breaks(text).starts_with(&hard_breaks(&text[..end])));
         }
+    }
+
+    #[::core::prelude::v1::test]
+    fn local_addresses_and_twin_projects_are_told_apart() {
+        assert_eq!(local_only("http://127.0.0.1:4270"), Some(4270));
+        assert_eq!(local_only("ws://[::1]:4100"), Some(4100));
+        assert_eq!(local_only("https://bench.tail.ts.net"), None);
+        let worker = |name: &str, dir: &str| WorkerInfo {
+            name: name.into(),
+            projects: vec![dir.into()],
+            ..WorkerInfo::default()
+        };
+        let all = [worker("a", "/x/shop"), worker("b", "/y/shop")];
+        assert_eq!(project_name(Path::new("/x/shop"), "a", &all), "shop · a");
+        assert_eq!(project_name(Path::new("/x/site"), "a", &all), "site");
+    }
+
+    #[::core::prelude::v1::test]
+    fn a_tag_in_words_is_no_markup() {
+        let said = "Vec<String> and `Vec<T>` <div>\n```\n<a>\n```";
+        let shown = "Vec\\<String> and `Vec<T>` \\<div>\n```\n<a>\n```";
+        assert_eq!(tags_shown(said, false), shown);
+        let written = "<details><T></details> <!-- x -->";
+        assert_eq!(
+            tags_shown(written, true),
+            "<details>\\<T></details> <!-- x -->"
+        );
+    }
+
+    #[::core::prelude::v1::test]
+    fn a_link_to_a_session_is_said_by_its_title() {
+        let row = Row {
+            id: "a-1".into(),
+            worker: String::new(),
+            title: "Login".into(),
+            agent: String::new(),
+            project: "/x".into(),
+            branch: None,
+            state: pairbench::wire::State::Ready,
+            commands: 0,
+            unread: false,
+            archived: false,
+            updated: 0,
+            folder: None,
+            beside: None,
+            parent: None,
+            pull: None,
+        };
+        let rows = BTreeMap::from([("a-1".to_owned(), row)]);
+        let said = named("см. @session:a-1, и @session:b", &rows);
+        assert_eq!(said, "см. @Login, и @session:b");
     }
 
     #[::core::prelude::v1::test]

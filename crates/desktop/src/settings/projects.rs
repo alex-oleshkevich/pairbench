@@ -1,3 +1,4 @@
+use super::add_project;
 use super::servers::{self, Pool};
 use super::sources::Sources;
 use super::{line, list};
@@ -7,6 +8,7 @@ use crate::ui::{self, folder_name, muted, quiet, visible};
 use crate::words::{fill, t};
 use debil_core::project;
 use gpui_kit::assets::IconName;
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{Disableable as _, h_flex, v_flex};
 use gpui_kit::*;
 use pairbench::look::Query;
@@ -75,6 +77,41 @@ impl Render for Projects {
             .cloned()
             .collect();
         let empty = workers.is_empty();
+        let online: Vec<String> = self
+            .hub
+            .read(cx)
+            .workers
+            .values()
+            .filter(|w| w.online)
+            .map(|w| w.name.clone())
+            .collect();
+        let hub = self.hub.clone();
+        let add = ui::solid("add-project", t("Добавить проект")).disabled(online.is_empty());
+        let add = match online.as_slice() {
+            [_, _, ..] => add
+                .dropdown_caret(true)
+                .dropdown_menu(move |menu, _, _| {
+                    online.iter().fold(menu, |menu, name| {
+                        let (hub, name) = (hub.clone(), name.clone());
+                        menu.item(PopupMenuItem::new(name.clone()).on_click(
+                            move |_, window, cx| {
+                                let (hub, name) = (hub.clone(), name.clone());
+                                window.defer(cx, move |window, cx| {
+                                    add_project::open(name, hub, window, cx)
+                                });
+                            },
+                        ))
+                    })
+                })
+                .into_any_element(),
+            _ => add
+                .on_click(move |_, window, cx| {
+                    if let Some(name) = online.first() {
+                        add_project::open(name.clone(), hub.clone(), window, cx);
+                    }
+                })
+                .into_any_element(),
+        };
         let sections = workers.into_iter().map(|worker| {
             let section = v_flex().gap(px(10.)).child(ui::title(worker.name.clone()));
             if !worker.online {
@@ -88,12 +125,13 @@ impl Render for Projects {
         });
         v_flex()
             .gap(px(14.))
+            .child(h_flex().justify_end().child(add))
             .child(muted(
                 t("Хуки, MCP-серверы и команды из репозитория работают только после того, как вы доверяете проекту. Остальное работает и без этого."),
                 cx,
             ))
             .children(sections)
-            .children(empty.then(|| muted(t("Проектов пока нет. Они появятся после первой сессии."), cx)))
+            .children(empty.then(|| muted(t("Проектов пока нет"), cx)))
     }
 }
 
@@ -154,6 +192,20 @@ impl Project {
                 Err(error) => this.error = error.to_string(),
             }
         });
+    }
+
+    fn drop_it(&mut self, cx: &mut Context<Self>) {
+        self.busy = true;
+        self.error.clear();
+        let query = Query::DropProject(self.dir.clone());
+        let work = self.hub.read(cx).api.worker::<Value>(&self.worker, query);
+        when_done(work, cx, |this, said, _| {
+            this.busy = false;
+            if let Err(error) = said {
+                this.error = error.to_string();
+            }
+        });
+        cx.notify();
     }
 
     fn trust(&mut self, on: bool, cx: &mut Context<Self>) {
@@ -226,6 +278,15 @@ impl Render for Project {
             rows.push(line().child(ui::problem(self.error.clone(), cx)));
         }
         rows.push(line().child(self.sources.clone()));
+        rows.push(
+            line()
+                .child(muted(t("Папка на диске останется"), cx).flex_1())
+                .child(
+                    ui::plain("drop", t("Убрать из списка"))
+                        .disabled(self.busy)
+                        .on_click(cx.listener(|this, _, _, cx| this.drop_it(cx))),
+                ),
+        );
         rows.push(servers::list(&self.pool, &self.dir, cx));
         match &self.known {
             Some(known) => {

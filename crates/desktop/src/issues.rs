@@ -496,10 +496,7 @@ impl Issues {
                         .gap(px(4.))
                         .group("code")
                         .child(muted(format!("{author}{}", when(c.time.as_deref())), cx))
-                        .child(ui::markdown(
-                            SharedString::from(format!("c:{id}:{n}")),
-                            text,
-                        ))
+                        .child(ui::comment(SharedString::from(format!("c:{id}:{n}")), text))
                 });
                 let comments: Vec<Div> = comments.collect();
                 let service = self.service_name();

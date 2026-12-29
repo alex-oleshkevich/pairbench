@@ -1,9 +1,9 @@
 use crate::bench::{ToggleSidebar, ToggleWork};
 use crate::hub::{Hub, Screen, Tab, Want, when_done};
 use crate::settings::{self, general};
-use crate::ui::{folder_name, muted, problem, session_name, symbol, visible};
+use crate::ui::{folder_name, muted, problem, project_name, session_name, symbol, visible};
 use crate::words::{fill, is_english, t};
-use crate::{composer, move_session, notify, screen, session_menu, side, theme};
+use crate::{composer, move_session, notify, pull, screen, session_menu, side, theme};
 use debil_core::server::{Do, Own};
 use debil_core::session::Switch;
 use gpui_kit::assets::IconName;
@@ -158,7 +158,13 @@ fn more(hub: &Entity<Hub>, row: &Row, cx: &App) -> Vec<Entry> {
         Want::Attach,
     )];
     if composer::written(id, cx) {
-        let mut send = press(hub, id, IconName::Send, t("Отправить сразу"), Want::SendNow);
+        let mut send = press(
+            hub,
+            id,
+            IconName::Send,
+            t("Отправить сейчас"),
+            Want::SendNow,
+        );
         send.about = "Ctrl Enter".into();
         all.push(send);
     }
@@ -193,7 +199,7 @@ fn more(hub: &Entity<Hub>, row: &Row, cx: &App) -> Vec<Entry> {
                     session: session.clone(),
                     to: Switch {
                         agent: agent.clone(),
-                        model: None,
+                        ..Switch::default()
                     },
                 };
                 hub.update(cx, |hub, cx| hub.tell_own(&session, what, cx));
@@ -209,7 +215,7 @@ fn more(hub: &Entity<Hub>, row: &Row, cx: &App) -> Vec<Entry> {
         let (hub, session) = (hub.clone(), row.id.clone());
         let label = t("Отменить отложенное сообщение");
         all.push(entry(IconName::X, label, "", move |_, cx| {
-            composer::later(&hub, &session, Some((0, String::new())), cx).detach();
+            composer::unplan(&hub, &session, cx);
         }));
     }
     if session_menu::put_off(row) {
@@ -362,25 +368,7 @@ fn commands(hub: &Entity<Hub>, row: Option<&Row>, cx: &App) -> Vec<Entry> {
                 "",
                 move |_, cx| side::open(&beside, beside_id.clone(), cx),
             ),
-            part(hub, id, IconName::GitPullRequest, "Pull request", Tab::Pull),
             part(hub, id, IconName::Globe, t("Браузер"), Tab::Browser),
-            part(hub, id, IconName::Smartphone, t("Эмулятор"), Tab::Device),
-            tell(
-                hub,
-                id,
-                IconName::CircleStop,
-                t("Остановить агента"),
-                "",
-                Do::Stop,
-            ),
-            tell(
-                hub,
-                id,
-                IconName::CircleStop,
-                t("Остановить всё в сессии"),
-                "",
-                Do::StopAll,
-            ),
             tell(
                 hub,
                 id,
@@ -393,7 +381,7 @@ fn commands(hub: &Entity<Hub>, row: Option<&Row>, cx: &App) -> Vec<Entry> {
                 hub,
                 id,
                 IconName::Search,
-                t("Проверить изменения другим взглядом"),
+                t("Проверить изменения"),
                 t("Ревью агентом"),
                 Do::Review(None),
             ),
@@ -419,21 +407,36 @@ fn commands(hub: &Entity<Hub>, row: Option<&Row>, cx: &App) -> Vec<Entry> {
                 hub,
                 id,
                 IconName::Check,
-                if row.archived {
-                    t("Вернуть сессию в работу")
-                } else {
-                    t("Завершить сессию")
-                },
+                session_menu::done_label(row),
                 "",
                 Do::Done(!row.archived),
             ),
             entry(
                 IconName::GitFork,
-                t("Сделать копию сессии"),
-                "",
+                t("Копия разговора"),
+                t("Файлы общие с этой сессией"),
                 move |_, cx| forked.update(cx, |hub, cx| hub.copy_of(&fork_id, Do::Duplicate, cx)),
             ),
         ]);
+        let works = matches!(row.state, State::Running | State::Waiting) || row.commands > 0;
+        if works {
+            for (label, what) in [
+                (t("Остановить агента"), Do::Stop),
+                (t("Остановить всё в сессии"), Do::StopAll),
+            ] {
+                all.push(tell(hub, id, IconName::CircleStop, label, "", what));
+            }
+        }
+        if !pull::known(id, cx).is_some_and(|info| !info.remote) {
+            let icon = IconName::GitPullRequest;
+            all.push(part(hub, id, icon, "Pull request", Tab::Pull));
+        }
+        let state = hub.read(cx);
+        let android = state.workers.get(&row.worker);
+        if android.is_some_and(|worker| worker.android.contains(&row.project)) {
+            let icon = IconName::Smartphone;
+            all.push(part(hub, id, icon, t("Эмулятор"), Tab::Device));
+        }
         all.extend(more(hub, row, cx));
     }
     let first = hub.read(cx).waiting().first().map(|row| row.id.clone());
@@ -452,7 +455,7 @@ fn commands(hub: &Entity<Hub>, row: Option<&Row>, cx: &App) -> Vec<Entry> {
             hub,
             IconName::GitPullRequest,
             t("Ревью"),
-            t("Pull request проекта"),
+            "",
             Want::Screen(Some(Screen::Reviews)),
         ),
         want(
@@ -614,9 +617,10 @@ impl Palette {
             .filter(|row| row.beside.is_none())
             .collect();
         rows.sort_by_key(|row| std::cmp::Reverse(row.updated));
+        let workers = &self.hub.read(cx).workers;
         let sessions = rows.into_iter().map(|row| {
             let (hub, id) = (self.hub.clone(), row.id.clone());
-            let about = folder_name(&row.project);
+            let about = project_name(&row.project, &row.worker, workers.values());
             entry(
                 IconName::MessageSquare,
                 session_name(row),
@@ -626,13 +630,13 @@ impl Palette {
         });
         let commands = self.commands.iter().filter(|e| fits(&e.label, &e.about));
         let mut commands = commands.cloned();
-        let (first, most) = if words.is_empty() { (9, 6) } else { (20, 8) };
-        let mut found: Vec<Entry> = commands.by_ref().take(first).collect();
-        found.extend(sessions.filter(|e| fits(&e.label, &e.about)).take(most));
         if words.is_empty() {
-            found.extend(commands);
+            let mut found: Vec<Entry> = sessions.take(6).collect();
+            found.extend(commands.take(9));
             return found;
         }
+        let mut found: Vec<Entry> = commands.by_ref().take(20).collect();
+        found.extend(sessions.filter(|e| fits(&e.label, &e.about)).take(8));
         let files = self.files.iter().filter_map(|path| {
             let name = folder_name(Path::new(path));
             fits(&name, path).then_some((name, path))

@@ -16,6 +16,33 @@ use tokio::sync::oneshot;
 use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::Message;
 
+fn asks_only(body: &Value) -> bool {
+    let (name, about) = match body {
+        Value::String(name) => (name.as_str(), &Value::Null),
+        Value::Object(map) => match map.iter().next() {
+            Some((name, about)) => (name.as_str(), about),
+            None => return false,
+        },
+        _ => return false,
+    };
+    match name {
+        "folders" | "models" | "terminals" | "trees" | "project" | "talks" | "flows" | "keys"
+        | "vault" | "search" | "changes" | "commits" | "files" | "size" | "read" | "dirty"
+        | "pull" | "pull_log" | "pull_diff" | "pull_of" => true,
+        "of" | "pulls" => asks_only(&about["what"]),
+        "rules" => about.is_null(),
+        "later" => about["what"].is_null(),
+        "watch" => about["on"].is_null(),
+        "about" => {
+            let what = &about["what"];
+            matches!(what.as_str(), Some("issues" | "docs"))
+                || !what["issue"].is_null()
+                || !what["doc"].is_null()
+        }
+        _ => false,
+    }
+}
+
 /// Requests to the host. What they return can be awaited in `cx.spawn`.
 #[derive(Clone)]
 pub struct Api {
@@ -63,11 +90,21 @@ impl Api {
         if !self.token.is_empty() {
             request = request.bearer_auth(&self.token);
         }
+        let again = asks_only(&body);
         let (done, answer) = oneshot::channel();
         self.runtime.spawn(async move {
             let work = async {
-                let response = request.timeout(Duration::from_secs(600)).send().await;
-                let response = response.context(t("Хост не отвечает"))?;
+                let request = request.timeout(Duration::from_secs(600));
+                let response = loop {
+                    let one = request.try_clone().context(t("Хост не отвечает"))?;
+                    match one.send().await {
+                        Ok(response) => break response,
+                        Err(error) if again && !error.is_timeout() && !done.is_closed() => {
+                            tokio::time::sleep(Duration::from_secs(1)).await;
+                        }
+                        Err(error) => return Err(error).context(t("Хост не отвечает")),
+                    }
+                };
                 let status = response.status();
                 let text = response.text().await?;
                 match serde_json::from_str::<Result<Value, String>>(&text) {
@@ -76,7 +113,8 @@ impl Api {
                     Err(_) => bail!("{}", fill("Хост ответил {0}", &[&status])),
                 }
             };
-            let _ = done.send(work.await);
+            let result = work.await;
+            let _ = done.send(result);
         });
         async move {
             answer
@@ -172,5 +210,25 @@ impl Api {
             }
         });
         (say, shown)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_questions_are_asked_again() {
+        let session = |what| Query::Of {
+            session: "s".into(),
+            dir: None,
+            what,
+        };
+        assert!(asks_only(&json!(session(Of::Pull))));
+        assert!(asks_only(&json!(Query::Trees)));
+        assert!(asks_only(&json!("keys")));
+        assert!(!asks_only(&json!(session(Of::Push))));
+        assert!(!asks_only(&json!(Query::Rules(Some(Default::default())))));
+        assert!(!asks_only(&json!({ "revoke": "k" })));
     }
 }

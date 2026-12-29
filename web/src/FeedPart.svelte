@@ -20,6 +20,7 @@
   import Deeds from "./Deeds.svelte";
   import type { FeedContext } from "./Feed.svelte";
   import FeedItem from "./FeedItem.svelte";
+  import { reply } from "./rules";
   import { shownPage } from "./Shown.svelte";
   import type { Item } from "./wire";
   import { t } from "./words";
@@ -35,7 +36,7 @@
   const shown = $derived.by(() => {
     const list = entries.slice(first, first + count);
     const { under, echo } = feed;
-    return untrack(() => list.filter(({ item }) => item.id !== echo && !(item.kind === "tool" && item.name === "ExitPlanMode" && item.status !== "done") && !(item.parent && under.has(item.parent))));
+    return untrack(() => list.filter(({ item }) => item.id !== echo && !(item.kind === "tool" && item.name === "ExitPlanMode" && item.status === "running") && !(item.parent && under.has(item.parent))));
   });
 
   const blocks = $derived.by(() => {
@@ -44,7 +45,7 @@
     for (const entry of shown) {
       const { kind, id } = entry.item;
       // The card of a subagent stands by itself, so that it can be found, and a page is there to be seen.
-      const card = entry.item.kind === "tool" && (entry.item.tool === "agent" || feed.under.has(id) || entry.item.name === "AskUserQuestion" || entry.item.name === "ExitPlanMode" || !!shownPage(entry.item) || feed.cards.has(id));
+      const card = entry.item.kind === "tool" && (entry.item.tool === "agent" || feed.under.has(id) || entry.item.name === "AskUserQuestion" || entry.item.name === "ExitPlanMode" || !!shownPage(entry.item) || !!reply(entry.item) || feed.cards.has(id));
       if (card || (kind !== "tool" && kind !== "thought")) all.push({ key: id, deeds: null, entry });
       else if (all.at(-1)?.deeds && id !== feed.side) all.at(-1)!.deeds!.push(entry.item);
       else all.push({ key: id, deeds: [entry.item], entry });

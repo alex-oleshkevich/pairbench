@@ -49,7 +49,7 @@ export type Answer =
 
 export type Mode = "code" | "smart" | "ask" | "plan" | "bypass";
 
-export interface Switch { agent: string; model: string | null }
+export interface Switch { agent: string; model: string | null; effort?: string | null }
 export interface Prompt { text: string; images?: string[]; context?: string; goal?: string }
 export interface Tuning { effort: string | null; fast: boolean }
 export interface Badge { number: number; url: string; state: PullState; failing: boolean }
@@ -259,6 +259,7 @@ export interface Of {
   keep: [{ name: string; from: number; data: string }, string];
   commit: [string, string];
   push: [null, null];
+  dirty: [null, number];
   pull: [null, PullInfo];
   create_pull: [NewPull, Pull | null];
   merge_pull: [{ number: number; how: "merge" | "squash" | "rebase"; commit: string }, null];
