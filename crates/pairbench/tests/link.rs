@@ -614,6 +614,7 @@ async fn a_message_sent_twice_is_carried_out_once() {
 async fn artifacts_stay_at_the_host_as_long_as_their_session() {
     let mut world = world().await;
     let phone = Phone::of(&world);
+    phone.until("the worker", |s| s.online.then_some(())).await;
     let session = phone.create(&world.dir, "say 3").await;
     phone
         .until("the answer", has(&session, &answered("say 3", 3)))
