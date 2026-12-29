@@ -167,77 +167,80 @@ pub fn chip(session: &str, hub: &Entity<Hub>, cx: &App) -> Option<AnyElement> {
             this.text_color(p.warning)
         });
     let (hub, session) = (hub.clone(), session.to_owned());
-    let popover = Popover::new("usage-menu")
-        .anchor(Anchor::BottomRight)
-        .trigger(trigger)
-        .content(move |_, window, cx| {
-            let Some(head) = hub.read(cx).head(&session) else {
-                return Empty.into_any_element();
-            };
-            let (meta, limits) = (head.meta.clone(), head.limits.clone());
-            let key = SharedString::from(format!("usage-limit-{session}"));
-            let value = meta
-                .limit
-                .map(|limit| limit.to_string())
-                .unwrap_or_default();
-            let input = window.use_keyed_state(key, cx, |window, cx| {
-                InputState::new(window, cx)
-                    .placeholder(t("не задано"))
-                    .default_value(value)
-            });
-            let compacts = hub.read(cx).worker_of(&session).is_some_and(|worker| {
-                let mut agents = worker.agents.iter();
-                agents.any(|agent| agent.id == meta.agent && !agent.own_modes)
-            });
-            let compact = compacts.then(|| {
-                let (hub, session) = (hub.clone(), session.clone());
-                plain("compact", t("Сжать разговор")).on_click(cx.listener(
+    let popover =
+        Popover::new("usage-menu")
+            .anchor(Anchor::BottomRight)
+            .trigger(trigger)
+            .content(move |_, window, cx| {
+                let Some(head) = hub.read(cx).head(&session) else {
+                    return Empty.into_any_element();
+                };
+                let (meta, limits) = (head.meta.clone(), head.limits.clone());
+                let key = SharedString::from(format!("usage-limit-{session}"));
+                let value = meta
+                    .limit
+                    .map(|limit| limit.to_string())
+                    .unwrap_or_default();
+                let input = window.use_keyed_state(key, cx, |window, cx| {
+                    InputState::new(window, cx)
+                        .placeholder(t("не задано"))
+                        .default_value(value)
+                });
+                let compacts = hub.read(cx).worker_of(&session).is_some_and(|worker| {
+                    let mut agents = worker.agents.iter();
+                    agents.any(|agent| agent.id == meta.agent && !agent.own_modes)
+                });
+                let compact = compacts.then(|| {
+                    let (hub, session) = (hub.clone(), session.clone());
+                    plain("compact", t("Сжать разговор")).on_click(cx.listener(
+                        move |popover, _, window, cx| {
+                            hub.update(cx, |hub, cx| hub.tell(&session, composer::compact(), cx));
+                            popover.dismiss(window, cx);
+                        },
+                    ))
+                });
+                let key = SharedString::from(format!("usage-wrong-{session}"));
+                let wrong = window.use_keyed_state(key, cx, |_, _| false);
+                let failed = *wrong.read(cx);
+                let (hub, session, typed) = (hub.clone(), session.clone(), input.clone());
+                let set = plain("set-limit", t("Задать")).on_click(cx.listener(
                     move |popover, _, window, cx| {
-                        hub.update(cx, |hub, cx| hub.tell(&session, composer::compact(), cx));
+                        let text = typed.read(cx).value().trim().replace(',', ".");
+                        let limit = match text.is_empty() {
+                            true => None,
+                            false => match text.parse::<f64>() {
+                                Ok(limit) if limit >= 0.01 => Some(limit),
+                                _ => {
+                                    wrong.update(cx, |wrong, _| *wrong = true);
+                                    cx.notify();
+                                    return;
+                                }
+                            },
+                        };
+                        wrong.update(cx, |wrong, _| *wrong = false);
+                        hub.update(cx, |hub, cx| hub.tell(&session, Do::Limit(limit), cx));
                         popover.dismiss(window, cx);
                     },
-                ))
+                ));
+                sheet(&meta, &limits, compact, cx)
+                    .child(t("Остановить на сумме"))
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .gap(px(6.))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .child(Input::new(&input).aria_label(t("Остановить на сумме"))),
+                            )
+                            .child("$")
+                            .child(set),
+                    )
+                    .children(failed.then(|| {
+                        ui::problem(fill("Введите сумму не меньше {0}", &[&money(0.01)]), cx)
+                    }))
+                    .into_any_element()
             });
-            let key = SharedString::from(format!("usage-wrong-{session}"));
-            let wrong = window.use_keyed_state(key, cx, |_, _| false);
-            let failed = *wrong.read(cx);
-            let (hub, session, typed) = (hub.clone(), session.clone(), input.clone());
-            let set = plain("set-limit", t("Задать")).on_click(cx.listener(
-                move |popover, _, window, cx| {
-                    let text = typed.read(cx).value().trim().replace(',', ".");
-                    let limit = match text.is_empty() {
-                        true => None,
-                        false => match text.parse::<f64>() {
-                            Ok(limit) if limit > 0. => Some(limit),
-                            _ => {
-                                wrong.update(cx, |wrong, _| *wrong = true);
-                                cx.notify();
-                                return;
-                            }
-                        },
-                    };
-                    wrong.update(cx, |wrong, _| *wrong = false);
-                    hub.update(cx, |hub, cx| hub.tell(&session, Do::Limit(limit), cx));
-                    popover.dismiss(window, cx);
-                },
-            ));
-            sheet(&meta, &limits, compact, cx)
-                .child(
-                    h_flex()
-                        .w_full()
-                        .gap(px(6.))
-                        .child(t("Остановить на сумме"))
-                        .child(
-                            div()
-                                .flex_1()
-                                .child(Input::new(&input).aria_label(t("Остановить на сумме"))),
-                        )
-                        .child("$")
-                        .child(set),
-                )
-                .children(failed.then(|| ui::problem(t("Введите сумму больше нуля"), cx)))
-                .into_any_element()
-        });
     Some(popover.into_any_element())
 }
 

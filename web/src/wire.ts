@@ -256,6 +256,7 @@ export interface Of {
   keep: [{ name: string; from: number; data: string }, string];
   commit: [string, string];
   push: [null, null];
+  dirty: [null, number];
   pull: [null, PullInfo];
   create_pull: [NewPull, Pull | null];
   merge_pull: [{ number: number; how: "merge" | "squash" | "rebase"; commit: string }, null];

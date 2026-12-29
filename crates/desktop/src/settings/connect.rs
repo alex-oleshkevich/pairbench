@@ -87,13 +87,14 @@ impl Connect {
     }
 
     fn look(&mut self, cx: &mut Context<Self>) {
-        if self.kind != Kind::Client || self.joined.is_some() {
+        if self.joined.is_some() {
             return;
         }
         let keys = self.hub.read(cx).api.host::<Vec<Key>, _>("keys");
         when_done(keys, cx, |this, keys, _| {
             let Ok(keys) = keys else { return };
-            let devices = keys.into_iter().filter(|key| key.kind == Kind::Client);
+            let kind = this.kind;
+            let devices = keys.into_iter().filter(|key| key.kind == kind);
             match &this.before {
                 None => this.before = Some(devices.map(|key| key.id).collect()),
                 Some(before) => {

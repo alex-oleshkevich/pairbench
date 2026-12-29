@@ -420,7 +420,6 @@
   "Нет проекта {0}": "No project {0}",
   "от {0}": "from {0}",
   "Воркер запускает агентов на вашей машине.": "A worker runs agents on your machine.",
-  "Проверить изменения вторым агентом": "Check the changes with a second agent",
   "Копия разговора": "Copy of the conversation",
   "Файлы общие с этой сессией": "Files are shared with this session",
   "Во всех проектах": "In all projects",
@@ -482,7 +481,14 @@
   "Вы меняете сообщение из очереди.": "You are changing a queued message.",
   "Сначала поднимите предел расходов": "Raise the spending limit first",
   "Это время уже прошло": "That time has passed",
-  "Введите сумму больше нуля": "Enter an amount above zero",
   "не удалось: {0}": "failed: {0}",
-  "План": "Plan"
+  "План": "Plan",
+  "Остановлено: сессия достигла предела {0}": "Stopped: the session reached the limit of {0}",
+  "Введите сумму не меньше {0}": "Enter an amount of at least {0}",
+  "Проверить изменения": "Check the changes",
+  "Агент получил пересказ основной сессии": "The agent got a summary of the main session",
+  "отклонён": "declined",
+  "серьёзно": "high",
+  "мелочь": "low",
+  "Исправь замечания ревью:": "Fix the review findings:"
 }
