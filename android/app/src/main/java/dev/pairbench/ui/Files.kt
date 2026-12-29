@@ -82,7 +82,7 @@ private fun FilesOf(state: State, row: Row, dir: String?, modifier: Modifier) {
     val turns = state.link.copy.entries.filter { it.kind == "user" && head?.meta?.snapshots?.containsKey(it.id) == true }.asReversed()
 
     val handed = state.artifacts(row.id)
-    LaunchedEffect(state.file) { state.file?.let { at -> mode = if (handed.orEmpty().any { it.path == at.path }) "artifacts" else "all" } }
+    LaunchedEffect(state.file) { state.file?.let { at -> mode = if (at.artifact || handed.orEmpty().any { it.path == at.path }) "artifacts" else "all" } }
 
     fun latest() = state.link.copy.head?.meta?.snapshots?.let { known -> state.link.copy.entries.lastOrNull { it.kind == "user" && it.id in known }?.id }
 
@@ -446,7 +446,7 @@ private fun Artifacts(state: State, row: Row) {
 fun ArtifactLine(state: State, row: Row, artifact: Artifact, about: String) {
     val context = LocalContext.current
     val started = stringResource(R.string.download_started)
-    Row(Modifier.fillMaxWidth().clickable { state.show(artifact.path) }.heightIn(min = 56.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable { state.show(artifact.path, artifact = true) }.heightIn(min = 56.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Mark(Glyph.File, 18.dp, colors.mu)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 6.dp)) {
             Text(artifact.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)

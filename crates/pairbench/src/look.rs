@@ -15,7 +15,7 @@ use std::process::Command;
 pub const PART: u64 = 256 * 1024;
 const MAX_DIFF: usize = 1_000_000;
 const MAX_FILES: usize = 20_000;
-const MAX_UPLOAD: u64 = 1 << 30;
+pub(crate) const MAX_UPLOAD: u64 = 1 << 30;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

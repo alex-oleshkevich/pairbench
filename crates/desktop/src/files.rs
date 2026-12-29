@@ -2231,7 +2231,7 @@ impl AllFiles {
                 bar.child(view(true, t("Вид"), cx))
                     .child(view(false, t("Текст"), cx))
             })
-            .when(!gone, |bar| {
+            .when(!self.handed || self.place.is_some(), |bar| {
                 bar.child(
                     icon("link", IconName::Link, t("Ссылка на 24 часа"), cx)
                         .on_click(cx.listener(|this, _, _, cx| this.link(cx))),

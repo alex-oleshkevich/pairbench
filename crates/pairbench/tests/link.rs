@@ -636,7 +636,6 @@ async fn artifacts_stay_at_the_host_as_long_as_their_session() {
         let sent = put(TOKEN, &text).send().await.unwrap();
         assert_eq!(sent.status(), 200);
     }
-    world.worker.stop();
     let ask = |path: &str, body: serde_json::Value| {
         let request = client.post(format!("{base}{path}")).bearer_auth(TOKEN);
         async move {
@@ -644,6 +643,12 @@ async fn artifacts_stay_at_the_host_as_long_as_their_session() {
             answer.json::<serde_json::Value>().await.unwrap()["Ok"].clone()
         }
     };
+    let offer = ask("/api/host", serde_json::json!({ "offer": "worker" })).await;
+    let pair = serde_json::json!({ "kind": "worker", "code": offer["code"], "name": "other" });
+    let other = ask("/api/pair", pair).await;
+    let sent = put(other["key"].as_str().unwrap(), "x").send().await;
+    assert_eq!(sent.unwrap().status(), 422, "a session of another worker");
+    world.worker.stop();
     let list = || ask("/api/host", serde_json::json!({ "artifacts": session }));
     let all = list().await;
     assert_eq!(all.as_array().unwrap().len(), 1, "{all}");
