@@ -1,6 +1,6 @@
 use super::api::{answer, bearer};
 use super::{Hub, Shared};
-use crate::look::{Of, file_name, read};
+use crate::look::{MAX_UPLOAD, Of, file_name, read};
 use crate::wire::Kind;
 use anyhow::{Context as _, Result, ensure};
 use axum::body::Body;
@@ -11,6 +11,7 @@ use futures_util::StreamExt as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::cmp::Reverse;
+use std::collections::HashSet;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
@@ -62,6 +63,13 @@ impl Artifacts {
     }
 
     fn part(&self, name: &str) -> Result<(Part, PathBuf)> {
+        // Such a name can make an APK look like a picture.
+        let hides = |c: char| {
+            c.is_control()
+                || matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}'
+                    | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
+        };
+        ensure!(!name.contains(hides), "The name has hidden characters.");
         let part = Part(self.dir.join(".part").join(unique()));
         let file = part.0.join(file_name(name)?);
         std::fs::create_dir_all(&part.0)?;
@@ -77,7 +85,7 @@ impl Artifacts {
     ) -> Result<()> {
         let _one = self.one();
         ensure!(known(), "The session was deleted.");
-        let (old, folder) = (self.list(session)?, self.folder(session)?);
+        let (old, folder) = (self.versions(session)?, self.folder(session)?);
         std::fs::create_dir_all(&folder)?;
         std::fs::rename(&part.0, folder.join(unique()))?;
         let mut old = old.iter().filter(|old| old.name == name);
@@ -90,6 +98,14 @@ impl Artifacts {
     }
 
     pub fn list(&self, session: &str) -> Result<Vec<Artifact>> {
+        let mut all = self.versions(session)?;
+        let mut seen = HashSet::new();
+        all.retain(|one| seen.insert(one.name.clone()));
+        Ok(all)
+    }
+
+    /// The newest first. A name is there twice while one version takes the place of another.
+    fn versions(&self, session: &str) -> Result<Vec<Artifact>> {
         let versions = match std::fs::read_dir(self.folder(session)?) {
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(vec![]),
             versions => versions?,
@@ -98,21 +114,22 @@ impl Artifacts {
             let file = std::fs::read_dir(version.path()).ok()?.flatten().next()?;
             let about = file.metadata().ok()?;
             let time = about.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
-            Some(Artifact {
+            let artifact = Artifact {
                 name: file.file_name().into_string().ok()?,
                 path: file.path(),
                 size: about.len(),
                 time: time.as_secs(),
-            })
+            };
+            Some((time, artifact))
         };
         let mut all: Vec<_> = versions.flatten().filter_map(artifact).collect();
-        all.sort_by(|a, b| (Reverse(a.time), &a.name).cmp(&(Reverse(b.time), &b.name)));
-        Ok(all)
+        all.sort_by(|(at, a), (bt, b)| (Reverse(at), &a.name).cmp(&(Reverse(bt), &b.name)));
+        Ok(all.into_iter().map(|(_, one)| one).collect())
     }
 
     fn delete(&self, session: &str, name: &str) -> Result<()> {
         let _one = self.one();
-        let all = self.list(session)?;
+        let all = self.versions(session)?;
         let found: Vec<_> = all.iter().filter(|old| old.name == name).collect();
         ensure!(!found.is_empty(), "There is no artifact {name}.");
         found.into_iter().try_for_each(|old| self.remove(old))
@@ -130,6 +147,7 @@ impl Artifacts {
     }
 
     pub fn copy(&self, from: &str, to: &str) -> Result<()> {
+        let _one = self.one();
         for artifact in self.list(from)? {
             let folder = self.folder(to)?.join(unique());
             std::fs::create_dir_all(&folder)?;
@@ -182,10 +200,15 @@ impl Hub {
                 let (part, path) = all.part(name)?;
                 let mut file = tokio::fs::File::create(&path).await?;
                 let mut data = body.into_data_stream();
+                let mut size = 0;
                 while let Some(piece) = data.next().await {
-                    file.write_all(&piece?).await?;
+                    let piece = piece?;
+                    size += piece.len() as u64;
+                    ensure!(size <= MAX_UPLOAD, "This file is too large.");
+                    file.write_all(&piece).await?;
                 }
-                file.flush().await?;
+                // The version before is deleted next.
+                file.sync_all().await?;
                 block_in_place(|| all.settle(session, name, &part, || known().is_some()))?;
                 Ok(Value::Null)
             }
@@ -240,6 +263,17 @@ mod tests {
         assert!(read("s", &all.dir.join("../host.db")).is_err());
         assert!(all.look("s", &Of::Size("app.apk".into())).is_none());
 
+        let half = all.dir.join("s").join(unique());
+        std::fs::create_dir(&half).unwrap();
+        std::fs::write(half.join("app.apk"), "newest").unwrap();
+        let newest = std::fs::File::options()
+            .write(true)
+            .open(half.join("app.apk"));
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(1);
+        newest.unwrap().set_modified(later).unwrap();
+        let both = all.list("s").unwrap();
+        assert_eq!((both.len(), both[0].size), (2, 6));
+
         all.copy("s", "moved").unwrap();
         all.delete("s", "app.apk").unwrap();
         assert!(all.delete("s", "app.apk").is_err());
@@ -253,7 +287,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let all = Artifacts::new(root.path());
         let kept = put(&all, "a.txt", "kept").unwrap();
-        for name in ["", "..", "../up", "a/b", "/a", "a/"] {
+        for name in ["", "..", "../up", "a/b", "/a", "a/", "a\u{202e}fdp.apk"] {
             assert!(all.part(name).is_err(), "{name}");
         }
         let (part, path) = all.part("a.txt").unwrap();

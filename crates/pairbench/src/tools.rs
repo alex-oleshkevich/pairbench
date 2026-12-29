@@ -1,5 +1,5 @@
 use crate::host::artifacts::Artifact;
-use crate::look::file_name;
+use crate::look::{MAX_UPLOAD, file_name};
 use crate::vault::{Catalog, Fetch, Part, Target, is_for};
 use crate::wire::{Answer, FromWorker, What};
 use crate::worker::Desk;
@@ -638,6 +638,10 @@ async fn artifact(desk: &Desk, session: &str, args: &Value) -> Result<String> {
             );
             // Others may never end.
             ensure!(about.is_file(), "{place} is not a file.");
+            ensure!(
+                about.len() <= MAX_UPLOAD,
+                "{place} is too large. The limit is 1 GiB."
+            );
             let own = path.file_name().unwrap_or_default().to_string_lossy();
             let name = match text("name") {
                 name if name.is_empty() => own.into_owned(),

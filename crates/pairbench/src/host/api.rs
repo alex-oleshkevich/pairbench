@@ -450,6 +450,7 @@ impl Hub {
             && let Err(error) = block_in_place(|| self.artifacts.copy(&session, new))
         {
             log::error!("the artifacts of a moved session stayed behind: {error:#}");
+            return Err("The session was moved, but its artifacts were not.".into());
         }
         moved
     }

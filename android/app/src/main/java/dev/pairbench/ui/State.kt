@@ -24,7 +24,7 @@ import kotlinx.serialization.json.long
 import okhttp3.OkHttpClient
 
 data class Insert(val session: String, val text: String, val images: List<String> = emptyList(), val files: List<String> = emptyList())
-data class Target(val path: String, val line: Int? = null)
+data class Target(val path: String, val line: Int? = null, val artifact: Boolean = false)
 data class Plan(val what: Pair<Long, String>?, val problem: String? = null)
 
 /** What a message box holds that is not text: it stays when the box is not on screen. */
@@ -140,10 +140,10 @@ class State(val link: Link, val api: Api, val store: Store, val client: OkHttpCl
         work = false
     }
 
-    fun show(path: String, line: Int? = null, dir: String? = null) {
+    fun show(path: String, line: Int? = null, dir: String? = null, artifact: Boolean = false) {
         folder = dir
         screen = null
-        file = Target(path, line)
+        file = Target(path, line, artifact)
         tab = "files"
         work = true
     }
