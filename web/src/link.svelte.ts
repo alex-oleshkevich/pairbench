@@ -2,7 +2,7 @@ import { SvelteMap } from "svelte/reactivity";
 import { Copy } from "./copy.svelte";
 import { view } from "./view.svelte";
 import type { Do, FromClient, NewSession, Place, Prompt, Result, Row, Switch, ToClient, What, Worker } from "./wire";
-import { t } from "./words";
+import { said, t, titled } from "./words";
 
 const KEY = "pairbench.key";
 const OUTBOX = "pairbench.outbox";
@@ -159,7 +159,7 @@ class Link {
 
   async #answer(id: string): Promise<string> {
     const answer = await new Promise<Result>((resolve) => this.#answers.set(id, resolve));
-    if ("Err" in answer) throw new Error(answer.Err);
+    if ("Err" in answer) throw new Error(said(answer.Err));
     return answer.Ok;
   }
 
@@ -196,6 +196,7 @@ class Link {
     clearTimeout(this.#retry);
     this.#retry = 0;
     const socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/client`);
+    socket.binaryType = "arraybuffer";
     this.#socket = socket;
     this.#listen(socket);
     socket.onopen = () => {
@@ -203,10 +204,25 @@ class Link {
       // Without waiting for the list, which costs a round trip on a slow line.
       this.#watch();
     };
-    socket.onmessage = (event) => {
+    let unpacking: Promise<void> | null = null;
+    socket.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) => {
       if (socket !== this.#socket) return;
       this.#listen(socket);
-      this.#hear(JSON.parse(event.data) as ToClient);
+      if (typeof data === "string" && !unpacking) return this.#hear(JSON.parse(data) as ToClient);
+      const mine: Promise<void> = (unpacking ?? Promise.resolve())
+        .then(async () => {
+          const text = typeof data === "string" ? data : await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+          if (socket === this.#socket) this.#hear(JSON.parse(text) as ToClient);
+        })
+        .catch((error) => {
+          console.error(error);
+          socket.close();
+          this.#lost(socket);
+        })
+        .finally(() => {
+          if (unpacking === mine) unpacking = null;
+        });
+      unpacking = mine;
     };
     socket.onclose = () => this.#lost(socket);
   }
@@ -238,7 +254,8 @@ class Link {
       this.state = "open";
       const rows = new Map(message.list.sessions.map((row) => [row.id, row]));
       for (const id of this.rows.keys()) if (!rows.has(id)) this.#forget(id);
-      for (const [id, row] of rows) this.rows.set(id, row);
+      for (const row of rows.values()) this.#take(row);
+      for (const name of this.workers.keys()) if (!(name in message.list.workers)) this.workers.delete(name);
       for (const worker of Object.values(message.list.workers)) this.workers.set(worker.name, worker);
       if (!first) return;
       const kept = sessionStorage.getItem(OPEN);
@@ -250,13 +267,14 @@ class Link {
       if (copy && !copy.apply(message.step) && (session === this.current || session === this.beside)) this.#watch();
       if (copy) this.#settle(session, copy);
     } else if ("row" in message) {
-      const { row } = message;
-      const old = this.rows.get(row.id);
-      this.rows.set(row.id, row);
+      const old = this.rows.get(message.row.id);
+      const row = this.#take(message.row);
       this.heard?.(row, old);
       if (row.unread && (row.id === this.current || row.id === this.beside) && !document.hidden) this.to(row.id, { unread: false });
     } else if ("worker" in message) {
       this.workers.set(message.worker.name, message.worker);
+    } else if ("no_worker" in message) {
+      this.workers.delete(message.no_worker);
     } else if ("gone" in message) {
       this.#forget(message.gone);
     } else if ("accepted" in message) {
@@ -274,7 +292,7 @@ class Link {
   #done(id: string, answer: Result) {
     this.#answers.get(id)?.(answer);
     this.#answers.delete(id);
-    if ("Err" in answer) this.problem = answer.Err;
+    if ("Err" in answer) this.problem = said(answer.Err);
     const keep = (c: Command) => c.id !== id || (c.message && "Ok" in answer);
     this.#keep(this.commands.filter(keep).map((c) => (c.id === id ? { ...c, accepted: true, done: true } : c)));
     // It is in the conversation by then, or will never be.
@@ -291,7 +309,13 @@ class Link {
 
   #news(news: Record<string, unknown>) {
     const message = news.message as [string, string] | undefined;
-    if (message && message[0] !== "info") this.problem = message[1];
+    if (message && message[0] !== "info") this.problem = said(message[1]);
+  }
+
+  #take(row: Row): Row {
+    const shown = { ...row, title: titled(row.title) };
+    this.rows.set(row.id, shown);
+    return shown;
   }
 
   #forget(id: string) {

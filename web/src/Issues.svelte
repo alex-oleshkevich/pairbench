@@ -1,12 +1,12 @@
 <script lang="ts" module>
   import { SvelteMap } from "svelte/reactivity";
 
-  const chosen = new SvelteMap<string, string>();
+  export const chosen = new SvelteMap<string, string>();
   const drafts = new SvelteMap<string, string>();
 </script>
 
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { askProject } from "./api";
   import Icon from "./Icon.svelte";
   import { link } from "./link.svelte";
@@ -64,16 +64,18 @@
     }
   }
 
-  function show(of: string) {
-    chosen.set(at.key, of);
-    issue = failed = null;
-    void read(of);
-  }
+  const show = (of: string) => chosen.set(at.key, of);
 
-  onMount(() => {
-    void load();
-    if (id !== null) show(id);
+  $effect(() => {
+    const of = id;
+    if (of === null) return;
+    untrack(() => {
+      issue = failed = null;
+      void read(of);
+    });
   });
+
+  onMount(() => void load());
 
   async function act(what: "comment" | "close" | "start", job: () => Promise<unknown>) {
     const of = id;

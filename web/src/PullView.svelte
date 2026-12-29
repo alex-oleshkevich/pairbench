@@ -7,6 +7,7 @@
   import { link } from "./link.svelte";
   import Markdown from "./Markdown.svelte";
   import type { Panel } from "./PullData.svelte";
+  import PullBody from "./PullBody.svelte";
   import { fixText, remarksText } from "./PullText";
   import { many } from "./text.svelte";
   import { view } from "./view.svelte";
@@ -159,6 +160,10 @@
   {#if pull.conflicts && live}<span class="er"><Icon name="x" size={12} /> {t("Конфликты")}</span>{/if}
 </div>
 
+{#if pull.body.trim()}
+  {#key pull.number}<PullBody text={pull.body} />{/key}
+{/if}
+
 {#if info.dirty > 0 && live}<p class="wa">{t("Не закоммичено файлов: {0}", info.dirty)}</p>{/if}
 
 {#if pull.unpushed > 0 && live}
@@ -191,7 +196,9 @@
             {#if check.outcome === "Failed"}
               <span class="acts">
                 <button class="acc" aria-label={log?.open ? t("Скрыть вывод: {0}", check.name) : t("Показать вывод: {0}", check.name)} aria-expanded={!!log?.open} onclick={() => toggle(check)}>{log?.open ? t("Скрыть вывод") : t("Показать вывод")}</button>
-                <button class="btn2" aria-label={t("Починить: {0}", check.name)} disabled={!!fixing} onclick={() => fix(check)}>{fixing === keyOf(check) ? t("Читаю…") : t("Починить")}</button>
+                {#if live}
+                  <button class="btn2" aria-label={t("Починить: {0}", check.name)} disabled={!!fixing} onclick={() => fix(check)}>{fixing === keyOf(check) ? t("Читаю…") : t("Починить")}</button>
+                {/if}
               </span>
             {/if}
           </div>

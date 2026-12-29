@@ -1,3 +1,4 @@
+import { said as serverText } from "./words";
 import { link } from "./link.svelte";
 import type { Act, BrowserAbout, DeviceAbout, Room, View } from "./wire";
 
@@ -91,12 +92,12 @@ export class Screen<About extends BrowserAbout | DeviceAbout> {
       if (said === "beat") return;
       this.#pause = 250;
       this.lost = false;
-      if ("ended" in said) this.problem = said.ended;
+      if ("ended" in said) this.problem = said.ended && serverText(said.ended);
       if (!("view" in said)) return;
       const view = said.view;
       if ("about" in view) this.about = view.about as About;
       else if ("frame" in view) this.#paint(own, view.frame);
-      else if ("problem" in view) this.problem = view.problem;
+      else if ("problem" in view) this.problem = serverText(view.problem);
       else this.heard(view);
     };
   }

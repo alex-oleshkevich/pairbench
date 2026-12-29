@@ -2,6 +2,7 @@
   import { when } from "./Composer.svelte";
   import { link } from "./link.svelte";
   import Menu from "./Menu.svelte";
+  import { money } from "./text.svelte";
   import { language, t } from "./words";
   import type { Head } from "./wire";
 
@@ -13,7 +14,6 @@
   const limits = $derived(link.copy.head?.meta.id === session ? (link.copy.head.limits ?? []) : []);
   const span = (minutes: number) => (minutes === 300 ? t("5 часов") : minutes === 10080 ? t("Неделя") : t("{0} ч", Math.round(minutes / 60)));
   const count = new Intl.NumberFormat(language);
-  const money = (value: number) => t("{0} $", value.toLocaleString(language, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
   function time(seconds: number) {
     const [h, m, s] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
@@ -54,7 +54,7 @@
       {#if meta.last_turn?.seconds}<div class="line2"><span>{t("Последний ход")}</span><span>{time(meta.last_turn.seconds)}</span></div>{/if}
       <hr />
       <form class="row" onsubmit={(e) => limit(e, close)}>
-        <label class="row grow">{t("Остановить на $")} <input class="field" name="limit" inputmode="decimal" autocomplete="off" placeholder={t("не задано")} value={meta.limit ?? ""} /></label>
+        <label class="row grow">{t("Остановить на $")} <input class="field" name="limit" inputmode="decimal" autocomplete="off" placeholder={t("не задано")} value={meta.limit?.toLocaleString(language, { useGrouping: false }) ?? ""} /></label>
         <button class="btn2">{t("Задать")}</button>
       </form>
     </div>

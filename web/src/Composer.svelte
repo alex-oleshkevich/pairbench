@@ -2,7 +2,7 @@
   import { SvelteMap } from "svelte/reactivity";
   import { askSession, askWorker } from "./api";
   import { clock } from "./text.svelte";
-  import { language, t } from "./words";
+  import { language, said, t } from "./words";
   import type { Row } from "./wire";
 
   export const planned = new SvelteMap<string, { what?: [number, string] | null; problem?: string }>();
@@ -40,7 +40,9 @@
   import { canDictate, Dictation } from "./dictate.svelte";
   import Icon from "./Icon.svelte";
   import { link } from "./link.svelte";
+  import { mentions } from "./mention";
   import Menu from "./Menu.svelte";
+  import { askModels, EFFORTS, modelsOf } from "./models.svelte";
   import { bytes } from "./text.svelte";
   import { view } from "./view.svelte";
   import type { Mode, Prompt, Tuning, Worker } from "./wire";
@@ -55,11 +57,10 @@
     smart: [t("Работает сам"), t("Спрашивает только о рискованном")],
     bypass: [t("Полный доступ"), t("Без вопросов")],
   };
-  const EFFORTS: Record<string, string> = { minimal: t("минимум"), low: t("мало"), medium: t("средне"), high: t("много"), xhigh: t("очень много"), max: t("максимум") };
   const PART = 192 * 1024;
 
   interface File { name: string; path: string; image: boolean; done: number; size: number; error?: string }
-  interface Hint { kind: "file" | "session" | "command"; label: string; about: string; insert: string }
+  interface Hint { kind: "file" | "session" | "command" | "terminal" | "pr"; label: string; about: string; insert: string }
 
   const uid = $props.id();
   // svelte-ignore state_referenced_locally
@@ -71,17 +72,25 @@
   let names = $state.raw<string[] | null>(null);
   let typed = $state("");
   let chosen = $state(0);
+  let terminal = $state(false);
+  let sending = $state(false);
   let editing = $state<{ at: number; text: string } | null>(null);
 
   const meta = $derived(copy.head?.meta);
   // The list is of the agent that works now, not of the one that is next.
-  const models = $derived(meta?.switch ? [] : (copy.head?.models ?? []));
+  const models = $derived(copy.head && !meta?.switch ? modelsOf(copy.head, row.worker, row.agent) : []);
   const model = $derived(models.find((m) => m.id === (copy.head?.current_model ?? meta?.model)));
   const agents = $derived(worker?.agents ?? []);
   const next = $derived(meta?.switch?.agent ?? row.agent);
   const loading = $derived(files.some((f) => !f.path && !f.error));
   const plan = $derived(waiting(row.id));
   const deferrable = $derived(!!text.trim() && !files.length);
+
+  const unlisted = $derived(copy.head && !copy.head.models.length && worker?.online ? `${row.worker}\n${row.agent}` : "");
+  $effect(() => {
+    const [of, agent] = unlisted.split("\n");
+    if (of && agent) untrack(() => askModels(of, agent));
+  });
 
   const id = $derived(row.id);
   $effect(() => {
@@ -156,7 +165,9 @@
         { id: "goal", description: t("Работать, пока условие не выполнено") },
         ...(copy.head?.agent_commands ?? []),
       ];
+      const firsts = ["clear", "compact", "goal"];
       return own
+        .sort((a, b) => firsts.indexOf(b.id) - firsts.indexOf(a.id))
         .filter((c) => c.id.toLowerCase().includes(word))
         .map((c) => ({ kind: "command", label: `/${c.id}`, about: c.description, insert: `/${c.id} ` }) as const)
         .slice(0, 12);
@@ -165,7 +176,12 @@
     const found = (names ?? []).filter((name) => name.toLowerCase().includes(word));
     found.sort((a, b) => rank(a, word) - rank(b, word) || a.length - b.length);
     const sessions = [...link.rows.values()].filter((r) => r.id !== row.id && r.worker === row.worker && r.title.toLowerCase().includes(word));
+    const places: Hint[] = [];
+    const fits = (...names: string[]) => names.some((name) => name.toLowerCase().startsWith(word));
+    if (terminal && fits("terminal", t("Терминал"))) places.push({ kind: "terminal", label: t("Терминал"), about: t("Что сейчас на экране"), insert: "@terminal " });
+    if (row.pull && fits("pr", "pull request")) places.push({ kind: "pr", label: "Pull request", about: `#${row.pull.number}`, insert: "@pr " });
     return [
+      ...places,
       ...found.slice(0, 9).map((name) => ({ kind: "file", label: name.split("/").pop()!, about: name, insert: `@${name} ` }) as const),
       ...sessions.slice(0, 4).map((r) => ({ kind: "session", label: r.title, about: t("Сессия"), insert: `@session:${r.id} ` }) as const),
     ];
@@ -186,10 +202,12 @@
 
   function changed() {
     keep();
+    const at = typed.startsWith("@");
     const before = text.slice(0, box.selectionStart);
     typed = /(?:^|\s)([@/][^\s]*)$/.exec(before)?.[1] ?? "";
     if (typed.startsWith("/") && before.trimStart() !== typed) typed = "";
     chosen = 0;
+    if (typed.startsWith("@") && !at) askWorker(row.worker, "terminals", row.id).then((all) => (terminal = all.length > 0), () => (terminal = false));
     if (typed.startsWith("@") && !names) {
       names = [];
       askSession(row, "files", null).then((all) => (names = all), () => (names = null));
@@ -245,7 +263,15 @@
     const ready = files.filter((f) => f.path);
     const others = ready.filter((f) => !f.image).map((f) => t("Приложен файл {0}: {1}", f.name, f.path));
     const sessions = [...text.matchAll(/@session:([\w-]+)/g)].map((m) => m[1]!);
-    const about = await Promise.all(sessions.map((id) => askWorker(row.worker, "history", id).catch(() => null)));
+    const [at, of] = [row.worker, row.id];
+    const missed = (what: string) => (e: Error) => {
+      link.problem = t("{0} не приложено: {1}", what, said(e.message));
+      return null;
+    };
+    const about = await Promise.all([
+      ...sessions.map((id) => askWorker(at, "history", id).catch(missed(`@session:${link.rows.get(id)?.title ?? id}`))),
+      ...mentions(text).map(([name, what]) => askWorker(at, "mention", { session: of, what }).catch(missed(name))),
+    ]);
     const context = [...others, ...about.filter((line) => line !== null)].join("\n\n");
     const goal = /^\/goal\s+([\s\S]+)/.exec(text.trim())?.[1];
     return {
@@ -257,11 +283,14 @@
   }
 
   async function send(when: "now" | "next" = "next") {
-    if ((!text.trim() && !files.length) || loading) return;
+    if ((!text.trim() && !files.length) || loading || sending) return;
+    const of = row.id;
+    sending = true;
     const what = await prompt();
-    if (editing) link.to(row.id, { unqueue: editing });
+    sending = false;
+    if (editing) link.to(of, { unqueue: editing });
     editing = null;
-    link.to(row.id, { submit: { prompt: what, when, terminal: null } });
+    link.to(of, { submit: { prompt: what, when, terminal: null } });
     text = "";
     files = [];
     typed = "";
@@ -312,7 +341,7 @@
     <div class="hints" role="listbox" id="{uid}-hints" aria-label={t("Подсказки")}>
       {#each hints as hint, n (hint.insert)}
         <button class={["mi", { on: n === chosen }]} role="option" aria-selected={n === chosen} onpointerdown={(e) => e.preventDefault()} onclick={() => take(hint)}>
-          <Icon name={hint.kind === "file" ? "file" : hint.kind === "session" ? "chat" : "play"} size={14} />
+          <Icon name={({ file: "file", session: "chat", command: "play", terminal: "max", pr: "pr" } as const)[hint.kind]} size={14} />
           <span>{hint.label}</span><span class="mu sm el grow">{hint.about}</span>
         </button>
       {/each}
@@ -326,7 +355,7 @@
       <button class="ib" aria-label={t("Убрать из очереди")} title={t("Убрать")} onclick={() => link.to(row.id, { unqueue: { at, text } })}><Icon name="x" size={14} /></button>
     </div>
   {/each}
-  {#if meta?.queue_paused && meta.queue.length}
+  {#if meta?.queue_paused && !meta.held && meta.queue.length}
     <button class="btn2 resume" onclick={() => link.to(row.id, "resume_queue")}>{t("Продолжить очередь")}</button>
   {/if}
   {#if meta?.goal}
@@ -377,6 +406,7 @@
     bind:this={box}
     {@attach (b) => { if (document.activeElement === document.body && !matchMedia("(pointer: coarse)").matches) b.focus(); }}
     rows="2"
+    readonly={sending}
     aria-label={t("Сообщение агенту")}
     aria-controls="{uid}-hints"
     placeholder={t("Напишите агенту")}
@@ -441,7 +471,7 @@
       {#if canDictate}
         <button class="ib" aria-label={t("Продиктовать")} title={t("Продиктовать")} onclick={dictate}><Icon name="mic" /></button>
       {/if}
-      <button class="btn" disabled={(!text.trim() && !files.length) || loading} title={t("Enter. Ctrl+Enter отправляет сразу, не дожидаясь конца хода")} onclick={() => send()}>{meta?.in_turn ? t("В очередь") : t("Отправить")}</button>
+      <button class="btn" disabled={(!text.trim() && !files.length) || loading || sending} title={t("Enter. Ctrl+Enter отправляет сразу, не дожидаясь конца хода")} onclick={() => send()}>{meta?.in_turn || meta?.held ? t("В очередь") : t("Отправить")}</button>
       <Menu label={t("Отправить позже")} class="ib" up>
         {#snippet button()}<Icon name="chevd" size={14} />{/snippet}
         {#snippet children(close)}

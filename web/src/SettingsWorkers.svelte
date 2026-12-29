@@ -30,7 +30,7 @@
 
   const online = $derived([...link.workers.values()].filter((w) => w.online).map((w) => w.name).join("\n"));
   $effect(() => {
-    void online;
+    void [online, link.workers.size];
     void load();
   });
 </script>
@@ -40,7 +40,7 @@
 {#each list as { name, worker, own } (name)}
   <section aria-label={name}>
     <div class="card">
-      <div>
+      <div class="who">
         <div class="grow">
           <h3 class="el">{name}</h3>
           <p class={["sm", worker?.online ? "mu" : "wa"]}>
@@ -51,6 +51,7 @@
           {/if}
         </div>
         {#each own as key (key.id)}<SettingsRevoke id={key.id} {name} done={load} />{/each}
+        {#if worker && !worker.online}<SettingsRevoke {name} done={load} />{/if}
       </div>
     </div>
     {#if worker?.online}<SettingsTrees worker={name} />{/if}
@@ -64,5 +65,7 @@
 
 <style>
   section { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
+  .who { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+  .who > .grow { min-width: 160px; }
   section + section { margin-top: 10px; }
 </style>

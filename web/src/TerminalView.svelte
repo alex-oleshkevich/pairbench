@@ -5,7 +5,7 @@
   import { onMount } from "svelte";
   import { askWorker } from "./api";
   import { link } from "./link.svelte";
-  import { t } from "./words";
+  import { t, said as serverText } from "./words";
   import type { Shown, Term } from "./wire";
 
   interface Props { session: string; worker: string; id: string; command: string | null; ctrl: boolean; again: () => void }
@@ -131,7 +131,7 @@
     dark.addEventListener("change", recolor);
 
     function finish(why: string | null) {
-      ended = { why };
+      ended = { why: why && serverText(why) };
       lost = false;
       term.write("\x1b[?25l");
       drop();

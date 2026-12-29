@@ -1,20 +1,6 @@
 import { link } from "./link.svelte";
 import type { HostQuery, Of, ProjectAsk, Query, Row } from "./wire";
-import { t } from "./words";
-
-const SAID: [RegExp, string][] = [
-  [/^This code is wrong or too old\.$/, t("Код неверный или устарел. Получите новый.")],
-  [/^The worker (.+) is not connected\.$/, t("Воркер {0} не на связи")],
-  [/^There is no project of (.+) on this worker\. Add it first\.$/, t("На этом воркере нет проекта {0}. Сначала добавьте его.")],
-];
-
-function words(error: string): string {
-  for (const [server, ours] of SAID) {
-    const found = server.exec(error);
-    if (found) return ours.replace("{0}", found[1] ?? "");
-  }
-  return error;
-}
+import { said, t } from "./words";
 
 async function post<T>(path: string, body: unknown, key?: string): Promise<T> {
   let answer: Response;
@@ -28,9 +14,9 @@ async function post<T>(path: string, body: unknown, key?: string): Promise<T> {
     throw new Error(t("Нет связи с хостом."));
   }
   if (answer.status === 403) throw new Error(t("Хост больше не пускает это устройство."));
-  const said = (await answer.json()) as { Ok: T } | { Err: string };
-  if ("Err" in said) throw new Error(words(said.Err));
-  return said.Ok;
+  const result = (await answer.json()) as { Ok: T } | { Err: string };
+  if ("Err" in result) throw new Error(said(result.Err));
+  return result.Ok;
 }
 
 /** Questions without anything to tell are only a name, as the worker reads them. */

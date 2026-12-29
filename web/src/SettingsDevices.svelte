@@ -33,7 +33,7 @@
   <ul class="card" aria-label={t("Устройства")}>
     {#each keys as key (key.id)}
       <li>
-        <div class="grow"><p class="el">{key.name}</p><p class="mu sm">{ago(key.seen) === t("сейчас") ? t("На связи сейчас") : t("Было на связи: {0}", ago(key.seen))}</p></div>
+        <div class="grow"><p class="el">{key.name}{#if key.own}<span class="mu"> ({t("это устройство")})</span>{/if}</p><p class="mu sm">{ago(key.seen) === t("сейчас") ? t("На связи сейчас") : t("Было на связи: {0}", ago(key.seen))}</p></div>
         <SettingsRevoke id={key.id} name={key.name} done={load} />
       </li>
     {/each}

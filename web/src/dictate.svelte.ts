@@ -1,4 +1,4 @@
-import { t } from "./words";
+import { language, t } from "./words";
 
 // Not in the DOM types of TypeScript.
 const Recognition = (globalThis as any).SpeechRecognition ?? (globalThis as any).webkitSpeechRecognition;
@@ -26,7 +26,7 @@ export class Dictation {
     this.seconds = 0;
     let before = "";
     const engine = (this.#engine = new Recognition());
-    engine.lang = navigator.languages.some((l) => l.startsWith("ru")) ? "ru-RU" : navigator.language;
+    engine.lang = language === "ru" ? "ru-RU" : "en-US";
     engine.continuous = engine.interimResults = true;
     engine.onresult = (event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => {
       if (engine !== this.#engine) return;

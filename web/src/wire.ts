@@ -70,6 +70,8 @@ export interface Head {
     pull: Badge | null;
     limit: number | null;
     limit_hit: boolean;
+    /** The session waits because the worker runs its most sessions; the row says `running`. */
+    held: boolean;
     last_turn: { seconds: number; before?: { input: number; cached: number; output: number; cost: number | null } } | null;
     last_end?: "completed" | "interrupted" | { failed: string } | null;
     archived: boolean;
@@ -122,6 +124,8 @@ export interface Row {
   folder: string | null;
   /** The session it is a side chat of. */
   beside: string | null;
+  /** The session that started this one. */
+  parent: string | null;
   pull: Badge | null;
 }
 
@@ -187,9 +191,12 @@ export type FromClient =
   | { command: { id: string; worker: string; what: What } }
   | "beat";
 
+/** A `list` or a `step` that is large comes as a binary frame: the same JSON, gzip. The order of all frames holds. */
 export type ToClient =
   | { list: { workers: Record<string, Worker>; sessions: Row[] } }
   | { worker: Worker }
+  /** The worker was removed. */
+  | { no_worker: string }
   | { row: Row }
   | { gone: string }
   | { step: Step }
@@ -204,6 +211,8 @@ export interface Check { name: string; outcome: "Failed" | "Pending" | "Passed" 
 export interface Pull {
   number: number;
   title: string;
+  /** Markdown, may be empty. */
+  body: string;
   url: string;
   state: PullState;
   base: string;
@@ -256,6 +265,10 @@ export interface Project { trusted: boolean; about: { prepare: string | null; co
 
 /** What a worker is asked, and what it answers. */
 export interface Query {
+  /** By the id of an agent. May take a few seconds the first time. */
+  models: [string, Model[]];
+  /** What `@terminal`, `@pr` (`number: null`) and `@pr:12` stand for, as text for the agent. */
+  mention: [{ session: string; what: "terminal" | { pull: number | null } }, string];
   folders: [string, { dir: string; git: boolean; folders: [string, boolean][] }];
   clone: [{ address: string; into: string }, string];
   trees: [null, Tree[]];
@@ -285,13 +298,15 @@ export interface Query {
   later: [{ session: string; what: [number, string] | null }, [number, string] | null];
 }
 
-export interface Key { id: string; kind: "client" | "worker"; name: string; created: number; seen: number }
+export interface Key { id: string; kind: "client" | "worker"; name: string; created: number; seen: number; own: boolean }
 
 /** What the host is asked, and what it answers. */
 export interface HostQuery {
   offer: ["client" | "worker", { pin: string; code: string; until: number; url: string; link: string; qr: string | null }];
   keys: [null, Key[]];
   revoke: [string, null];
+  /** Removes a worker that is offline, with its sessions in the list and its key. */
+  forget: [string, null];
   ticket: [{ worker: string; session: string; path: string; shared: boolean }, { path: string; until: number; size: number }];
   /** Opens a port of the worker at the host, only for the address of this device. Answers with the port there. */
   port: [{ worker: string; port: number }, number];
@@ -466,7 +481,7 @@ export interface FlowRun {
   started: number;
   state: "running" | "waiting" | "interrupted" | "failed" | "done" | "stopped";
   /** Of the steps that are over. The step at `done.length` goes on now. */
-  done: { output: string; session: string | null; from: number; to: number }[];
+  done: { output: string; session: string | null; from: number; to: number; failed: boolean }[];
   session: string | null;
   since: number;
 }

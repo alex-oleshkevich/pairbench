@@ -10,6 +10,7 @@
   import { parse } from "./DiffParse";
   import DiffView, { place, type Draft, type Note } from "./DiffView.svelte";
   import Icon from "./Icon.svelte";
+  import PullBody from "./PullBody.svelte";
   import Markdown from "./Markdown.svelte";
   import Screen, { noFiles, startSession, type Place } from "./Screen.svelte";
   import { folderName, many } from "./text.svelte";
@@ -219,6 +220,9 @@
           <h1>{pull.title}</h1>
           <p class="mu sm">{STATES[pull.state]}, {pull.head} → {pull.base}{pull.review ? `, ${REVIEWS[pull.review] ?? pull.review}` : ""}</p>
           {#if pull.conflicts}<p class="er sm">{t("Есть конфликты с {0}.", pull.base)}</p>{/if}
+          {#if pull.body.trim()}
+            {#key pull.number}<PullBody text={pull.body} />{/key}
+          {/if}
           {#if pull.checks.length}
             <h2>{t("Проверки")}</h2>
             <ul class="frame">

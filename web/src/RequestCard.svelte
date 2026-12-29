@@ -2,7 +2,7 @@
   import { askHost } from "./api";
   import { link } from "./link.svelte";
   import Markdown from "./Markdown.svelte";
-  import { t } from "./words";
+  import { said, t } from "./words";
   import type { Answer, Request } from "./wire";
 
   interface Props { request: Request; session: string }
@@ -78,8 +78,8 @@
 </script>
 
 <section class="ask" aria-label={t("Агент ждёт ответа")}>
-  <strong>{request.title}</strong>
-  {#if request.reason}<p>{request.reason}</p>{/if}
+  <strong>{said(request.title)}</strong>
+  {#if request.reason}<p>{said(request.reason)}</p>{/if}
   {#if secret?.fresh}
     <p>
       {#if secret.site}

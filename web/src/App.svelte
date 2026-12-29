@@ -11,6 +11,7 @@
   import Issues from "./Issues.svelte";
   import { link } from "./link.svelte";
   import Menu from "./Menu.svelte";
+  import { modelsOf } from "./models.svelte";
   import NewSession from "./NewSession.svelte";
   import Palette from "./Palette.svelte";
   import Reviews from "./Reviews.svelte";
@@ -29,7 +30,11 @@
   const row = $derived(link.current ? link.rows.get(link.current) : undefined);
   const worker = $derived(row && link.workers.get(row.worker));
   const head = $derived(link.copy.head);
-  const model = $derived(head?.models.find((m) => m.id === head.current_model)?.name ?? head?.current_model);
+  const model = $derived.by(() => {
+    if (!head || !row) return null;
+    const id = head.current_model ?? head.meta.model;
+    return modelsOf(head, row.worker, row.agent).find((m) => m.id === id)?.name ?? head.current_model;
+  });
   const unsent = $derived(link.commands.filter((c) => !c.accepted).length);
   const waiting = $derived([...link.rows.values()].filter((r) => r.state === "waiting" && !r.archived));
 
@@ -67,7 +72,7 @@
   }
 
   function renameNow() {
-    if (renamed && title.trim()) link.to(renamed.id, { rename: title.trim() });
+    if (renamed && title.trim() && title.trim() !== renamed.title) link.to(renamed.id, { rename: title.trim() });
   }
 
   function dragged(event: PointerEvent) {

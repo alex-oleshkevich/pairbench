@@ -1,3 +1,18 @@
+<script lang="ts" module>
+  type Seen = (entry: IntersectionObserverEntry) => void;
+  const observers = new WeakMap<Element, IntersectionObserver>();
+  const heard = new WeakMap<Element, Seen>();
+
+  function observerIn(root: Element) {
+    let observer = observers.get(root);
+    if (!observer) {
+      observer = new IntersectionObserver((all) => all.forEach((entry) => heard.get(entry.target)?.(entry)), { root, rootMargin: "1200px 0px" });
+      observers.set(root, observer);
+    }
+    return observer;
+  }
+</script>
+
 <script lang="ts">
   import { getContext, untrack } from "svelte";
   import type { Attachment } from "svelte/attachments";
@@ -41,16 +56,13 @@
 
   // ponytail: the search of the browser finds only what is near; the feed needs a search of its own for the rest.
   const watch: Attachment<HTMLElement> = (part) => {
-    const observer = new IntersectionObserver(
-      ([seen]) => {
-        if (!seen) return;
-        if (near) height = seen.boundingClientRect.height;
-        near = seen.isIntersecting;
-      },
-      { root: part.closest(".feed"), rootMargin: "1200px 0px" },
-    );
+    const observer = observerIn(part.closest(".feed")!);
+    heard.set(part, (seen) => {
+      if (near) height = seen.boundingClientRect.height;
+      near = seen.isIntersecting;
+    });
     observer.observe(part);
-    return () => observer.disconnect();
+    return () => observer.unobserve(part);
   };
 </script>
 

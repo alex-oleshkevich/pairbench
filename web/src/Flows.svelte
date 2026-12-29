@@ -234,13 +234,13 @@ steps:
     step.run !== null && step.run !== undefined ? t("Команда {0}", step.run.trim().split("\n")[0]!) : step.agent ? `${t("Агент")}${step.model ? `, ${step.model}` : ""}` : t("Вопрос вам");
 
   function stateOf(of: FlowRun, i: number): FlowRun["state"] | "pending" {
-    if (i < of.done.length) return of.state === "failed" && i === of.done.length - 1 ? "failed" : "done";
+    if (i < of.done.length) return of.done[i]!.failed || (of.state === "failed" && i === of.done.length - 1) ? "failed" : "done";
     return i === of.done.length && of.state !== "done" && of.state !== "failed" ? of.state : "pending";
   }
 
   function took(from: number, to: number) {
     const s = to - from;
-    return s < 60 ? t("{0} с", s) : s < 3600 ? t("{0} мин", Math.round(s / 60)) : t("{0} ч", (s / 3600).toFixed(1));
+    return s < 60 ? t("{0} с", s) : s < 3600 ? t("{0} мин", Math.round(s / 60)) : t("{0} ч", (s / 3600).toLocaleString(language, { maximumFractionDigits: 1 }));
   }
 
   const short = (f: FlowFile) => (f.error ? t("ошибка") : f.next && f.trusted ? WHEN.format(f.next * 1000) : "");

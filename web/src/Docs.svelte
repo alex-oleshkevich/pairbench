@@ -2,7 +2,7 @@
   import { SvelteMap } from "svelte/reactivity";
   import { t } from "./words";
 
-  const chosen = new SvelteMap<string, string>();
+  export const chosen = new SvelteMap<string, string>();
 
   interface Folder { folders: Map<string, Folder>; files: string[] }
 
@@ -36,7 +36,7 @@
 </script>
 
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { askProject } from "./api";
   import Icon from "./Icon.svelte";
   import { link } from "./link.svelte";
@@ -86,16 +86,18 @@
     }
   }
 
-  function show(of: string) {
-    chosen.set(at.key, of);
-    doc = null;
-    void read(of);
-  }
+  const show = (of: string) => chosen.set(at.key, of);
 
-  onMount(() => {
-    void load();
-    if (path !== null) show(path);
+  $effect(() => {
+    const of = path;
+    if (of === null) return;
+    untrack(() => {
+      doc = null;
+      void read(of);
+    });
   });
+
+  onMount(() => void load());
 
   function clicked(event: MouseEvent) {
     const to = (event.target as HTMLElement).closest(".md a")?.getAttribute("href");

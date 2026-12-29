@@ -10,7 +10,7 @@
   import { view } from "./view.svelte";
   import { many } from "./text.svelte";
   import type { Item } from "./wire";
-  import { t } from "./words";
+  import { said, t } from "./words";
 
   interface Props { item: Item }
   let { item }: Props = $props();
@@ -32,7 +32,7 @@
     return [...images, ...others];
   });
 
-  const said = (text: string) => text.replace(/@session:([\w-]+)/g, (all, id) => (link.rows.get(id)?.title ? `@${link.rows.get(id)!.title}` : all));
+  const named = (text: string) => text.replace(/@session:([\w-]+)/g, (all, id) => (link.rows.get(id)?.title ? `@${link.rows.get(id)!.title}` : all));
 
   function rewrite(files: boolean) {
     const { session } = feed;
@@ -44,7 +44,7 @@
 
 {#if item.kind === "user"}
   <div class="item me" data-item={item.id}>
-    <div class="text">{said(item.text)}</div>{#if attached.length}<span class="attached mu sm">{#each attached as name, n (n)}<span><Icon name="clip" size={12} />{name}</span>{/each}</span>{/if}
+    <div class="text">{named(item.text)}</div>{#if attached.length}<span class="attached mu sm">{#each attached as name, n (n)}<span><Icon name="clip" size={12} />{name}</span>{/each}</span>{/if}
     <span class="again">
       <Menu label={t("Изменить сообщение")} class="ib">
         {#snippet button()}<Icon name="back" />{/snippet}
@@ -97,7 +97,7 @@
 {:else if handoff}
   <div class="item handoff mu sm"><span>{t("{0} передал разговор {1}", handoff[0]!, handoff[1]!)}</span></div>
 {:else}
-  <p class="item sm {item.level}">{item.text}</p>
+  <p class="item sm {item.level}">{said(item.text)}</p>
 {/if}
 
 <style>

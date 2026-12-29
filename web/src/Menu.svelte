@@ -19,11 +19,16 @@
 
   function toggled(event: ToggleEvent) {
     open = event.newState === "open";
+    if (!open) sizes.disconnect();
     if (open) requestAnimationFrame(() => {
       place();
+      // What is in it may arrive later.
+      sizes.observe(box);
       box.querySelector<HTMLElement>("button:not(:disabled), input, select")?.focus();
     });
   }
+
+  const sizes = new ResizeObserver(() => open && place());
 
   function moved(event: KeyboardEvent) {
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;

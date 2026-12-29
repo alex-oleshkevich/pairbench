@@ -2,6 +2,7 @@
   import Icon from "./Icon.svelte";
   import { link } from "./link.svelte";
   import Menu from "./Menu.svelte";
+  import { nested } from "./nest";
   import SessionMenu from "./SessionMenu.svelte";
   import { ago, clock, folderName } from "./text.svelte";
   import { t } from "./words";
@@ -32,9 +33,9 @@
   });
 </script>
 
-{#snippet session(row: Row)}
+{#snippet session(row: Row, depth: number)}
   <div class={["session", { on: row.id === link.current }]}>
-    <button class="open" aria-current={row.id === link.current} onclick={() => link.open(row.id)}>
+    <button class="open" style:margin-left="{depth * 14}px" aria-current={row.id === link.current} onclick={() => link.open(row.id)}>
       <span class="dot {row.state}" title={STATES[row.state]}></span>
       <span class={["grow el", { unread: row.unread }]}>{row.title || t("Новая сессия")}</span>
       <time class="mu sm">{ago(row.updated)}</time>
@@ -53,11 +54,11 @@
   </div>
   {#if pinned.length}
     <h3>{t("Закреплённые")}</h3>
-    {#each pinned as row (row.id)}{@render session(row)}{/each}
+    {#each nested(pinned) as [row, depth] (row.id)}{@render session(row, depth)}{/each}
   {/if}
   {#each projects as [project, rows] (project)}
     <h3 title={project}>{folderName(project)}</h3>
-    {#each rows as row (row.id)}{@render session(row)}{/each}
+    {#each nested(rows) as [row, depth] (row.id)}{@render session(row, depth)}{/each}
   {/each}
   {#if !all.length}<p class="mu none">{t("Сессий пока нет.")}</p>{/if}
   <div class="grow"></div>
@@ -65,7 +66,7 @@
     {#if rows.length}
       <details>
         <summary>{name} <span>{rows.length}</span></summary>
-        {#each rows as row (row.id)}{@render session(row)}{/each}
+        {#each nested(rows) as [row, depth] (row.id)}{@render session(row, depth)}{/each}
       </details>
     {/if}
   {/each}

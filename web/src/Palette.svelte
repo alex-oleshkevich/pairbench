@@ -1,5 +1,8 @@
 <script lang="ts">
-  import { askSession } from "./api";
+  import { untrack } from "svelte";
+  import { askProject, askSession } from "./api";
+  import { chosen as chosenDoc } from "./Docs.svelte";
+  import { chosen as chosenIssue } from "./Issues.svelte";
   import Icon from "./Icon.svelte";
   import type { IconName } from "./icons";
   import { link } from "./link.svelte";
@@ -7,7 +10,7 @@
   import { openSide } from "./SideChat.svelte";
   import { folderName } from "./text.svelte";
   import { view } from "./view.svelte";
-  import type { Row } from "./wire";
+  import type { Issue, Row } from "./wire";
   import { t } from "./words";
 
   interface Props { row: Row | undefined; rename: () => void }
@@ -19,6 +22,9 @@
   let text = $state("");
   let chosen = $state(0);
   let files = $state.raw<string[]>([]);
+  let issues = $state.raw<Issue[]>([]);
+  let docs = $state.raw<string[]>([]);
+  let asked = 0;
   let said = $state.raw<(Entry & { said: true })[]>([]);
 
   $effect(() => {
@@ -26,8 +32,15 @@
     text = "";
     chosen = 0;
     dialog.showModal();
-    files = [];
-    if (row) askSession(row, "files", null).then((all) => (files = all), () => {});
+    files = issues = docs = [];
+    const mine = ++asked;
+    if (!row) return;
+    const { worker, project } = row;
+    untrack(() => {
+      askSession(row, "files", null).then((all) => mine === asked && (files = all), () => {});
+      askProject<Issue[]>(worker, project, "issues").then((all) => mine === asked && (issues = all), () => {});
+      askProject<string[]>(worker, project, "docs").then((all) => mine === asked && (docs = all), () => {});
+    });
   });
 
   const commands = $derived.by((): Entry[] => {
@@ -70,12 +83,23 @@
       .map((r): Entry => ({ icon: "chat", label: r.title || t("Новая сессия"), about: folderName(r.project), run: () => link.open(r.id) })),
   );
 
+  function openIn(screen: "issues" | "docs", id: string) {
+    if (!row) return;
+    const key = `${row.worker}\n${row.project}`;
+    (screen === "docs" ? chosenDoc : chosenIssue).set(key, id);
+    view.project = key;
+    view.keep("project");
+    view.screen = screen;
+  }
+
   const found = $derived.by(() => {
     const words = text.toLowerCase().split(/\s+/).filter(Boolean);
     const fits = (entry: Entry) => words.every((w) => `${entry.label} ${entry.about}`.toLowerCase().includes(w));
     const names = files.map((path): Entry => ({ icon: "file", label: folderName(path), about: path, run: () => view.openFile(path) }));
     if (!words.length) return [...commands.slice(0, 9), ...sessions.slice(0, 6)];
-    return [...commands.filter(fits).slice(0, 9), ...sessions.filter(fits).slice(0, 8), ...names.filter(fits).slice(0, 12), ...said];
+    const tasks = issues.map((i): Entry => ({ icon: "issue", label: i.title, about: i.name, run: () => openIn("issues", i.id) }));
+    const pages = docs.map((path): Entry => ({ icon: "docs", label: folderName(path), about: path, run: () => openIn("docs", path) }));
+    return [...commands.filter(fits).slice(0, 9), ...sessions.filter(fits).slice(0, 8), ...names.filter(fits).slice(0, 12), ...tasks.filter(fits).slice(0, 8), ...pages.filter(fits).slice(0, 8), ...said];
   });
 
   function run(entry: Entry | undefined) {

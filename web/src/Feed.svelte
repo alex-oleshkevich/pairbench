@@ -19,8 +19,8 @@
   import { link } from "./link.svelte";
   import RequestCard from "./RequestCard.svelte";
   import { jump } from "./Search.svelte";
-  import { clock } from "./text.svelte";
-  import { t } from "./words";
+  import { clock, money } from "./text.svelte";
+  import { said, t } from "./words";
 
   interface Props { copy: Copy; session: string }
   let { copy, session }: Props = $props();
@@ -58,7 +58,7 @@
   });
 
   const end = $derived(head?.meta.last_end);
-  const failed = $derived(!head?.meta.in_turn && !head?.requests.length && typeof end === "object" && end ? end.failed : null);
+  const failed = $derived(!head?.meta.in_turn && !head?.meta.held && !head?.requests.length && typeof end === "object" && end ? end.failed : null);
   const echo = $derived.by(() => {
     const last = copy.entries.at(-1)?.item;
     return failed !== null && last?.kind === "notice" && last.text === failed ? last.id : null;
@@ -170,13 +170,13 @@
     {#each head?.requests ?? [] as request (request.id)}
       <RequestCard {request} {session} />
     {/each}
-    {#if head?.meta.in_turn && !head.requests.length}
-      <p class="mu" role="status">{head.interrupting ? t("Останавливаю") : head.status_line || t("Работает")}</p>
+    {#if (head?.meta.in_turn || head?.meta.held) && !head.requests.length}
+      <p class="mu" role="status">{head.interrupting ? t("Останавливаю") : head.meta.held ? t("Ждёт свободного места на воркере") : head.status_line || t("Работает")}</p>
     {/if}
     {#if failed !== null}
       <section class="ask" aria-label={t("Ход не закончился")}>
         <strong>{t("Ход не закончился")}</strong>
-        <p class="why">{failed}</p>
+        <p class="why">{said(failed)}</p>
         {#if plan}<p role="status">{t("Продолжит в {0}", when(plan[0]))}</p>{/if}
         {#if planned.get(session)?.problem}<p class="er" role="alert">{planned.get(session)!.problem}</p>{/if}
         <div class="row">
@@ -191,7 +191,7 @@
     {/if}
     {#if head?.meta.limit_hit}
       <section class="ask" aria-label={t("Предел расходов")}>
-        <strong>{t("Сессия дошла до предела ${0}", head.meta.limit!)}</strong>
+        <strong>{t("Сессия дошла до предела {0}", money(head.meta.limit!))}</strong>
         <div><button class="btn" onclick={() => link.to(session, { limit: null })}>{t("Продолжить без предела")}</button></div>
       </section>
     {/if}

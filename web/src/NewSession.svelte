@@ -1,10 +1,12 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, untrack } from "svelte";
+  import { askWorker } from "./api";
   import AddProject from "./AddProject.svelte";
   import Icon from "./Icon.svelte";
   import ImportTalks from "./ImportTalks.svelte";
   import { link } from "./link.svelte";
   import Menu from "./Menu.svelte";
+  import { askModels, EFFORTS, offered } from "./models.svelte";
   import SettingsOffer from "./SettingsOffer.svelte";
   import { folderName } from "./text.svelte";
   import type { Mode } from "./wire";
@@ -16,7 +18,7 @@
 
   let chosenWorker = $state("");
   let chosenAgent = $state("");
-  let picked = $state(last);
+  let picked = $state("");
   let mode = $state<Mode>("smart");
   let worktree = $state(localStorage.getItem("pairbench.worktree") !== "false");
   let text = $state(localStorage.getItem(DRAFT) ?? "");
@@ -26,23 +28,62 @@
   let importing = $state(false);
   let more = $state<string[]>([]);
   let gone = false;
+  /** The folder that was found to be no git repository. */
+  let plain = $state("");
+  let tuned = $state<Record<string, string>>({});
 
   onDestroy(() => (gone = true));
 
   const workers = $derived([...link.workers.values()]);
+  const used = localStorage.getItem("pairbench.worker");
   const worker = $derived(
     link.workers.get(chosenWorker) ??
-      workers.find((w) => w.online && w.projects.includes(last)) ??
+      workers.find((w) => w.online && w.name === used) ??
       workers.find((w) => w.online) ??
       workers[0],
   );
-  const dir = $derived(picked || worker?.projects[0] || "");
+  const dir = $derived(picked || (worker?.projects.includes(last) ? last : worker?.projects[0]) || "");
   const dirs = $derived([...new Set([...(worker?.projects ?? []), ...(dir ? [dir] : [])])]);
   const others = $derived(worker?.projects.filter((d) => d !== dir) ?? []);
   const extra = $derived(others.filter((d) => more.includes(d)));
   const installed = $derived(worker?.agents.filter((a) => a.installed) ?? []);
   const agent = $derived(installed.find((a) => a.id === chosenAgent) ?? installed.find((a) => a.id === "claude") ?? installed[0]);
   const ready = $derived(!busy && !!text.trim() && !!dir && !!agent);
+
+  const folder = $derived(worker?.online && dir ? `${worker.name}\n${dir}` : "");
+  const noGit = $derived(!!folder && plain === folder);
+  $effect(() => {
+    const key = folder;
+    const [of, at] = key.split("\n");
+    if (!of || !at) return;
+    untrack(() =>
+      askWorker(of, "folders", at).then(
+        (said) => {
+          if (!said.git) plain = key;
+          else if (plain === key) plain = "";
+        },
+        () => {},
+      ),
+    );
+  });
+
+  const asked = $derived(worker?.online && agent ? `${worker.name}\n${agent.id}` : "");
+  $effect(() => {
+    const [of, id] = asked.split("\n");
+    if (of && id) untrack(() => askModels(of, id));
+  });
+  const offer = $derived(worker && agent ? offered(worker.name, agent.id) : undefined);
+
+  const kept = (name: string) => tuned[name] ?? localStorage.getItem(`pairbench.${name}.${agent?.id}`) ?? "";
+
+  function tune(name: "model" | "effort", value: string) {
+    tuned[name] = value;
+    localStorage.setItem(`pairbench.${name}.${agent?.id}`, value);
+  }
+
+  const model = $derived(offer?.list?.find((m) => m.id === kept("model")));
+  const modelId = $derived((offer?.list ? model?.id : kept("model")) || null);
+  const effort = $derived((!offer?.list || model?.efforts.includes(kept("effort")) ? kept("effort") : "") || null);
 
   function keep() {
     if (text) localStorage.setItem(DRAFT, text);
@@ -60,11 +101,12 @@
     error = "";
     const sent = text;
     localStorage.setItem("pairbench.dir", dir);
+    localStorage.setItem("pairbench.worker", worker.name);
     try {
-      const place = worktree ? "new_worktree" : "local";
+      const place = worktree && !noGit ? "new_worktree" : "local";
       const id = await link.create(
         worker.name,
-        { dir, extra, agent: agent.id, mode, model: null, team: { kind: "single" }, tuning: { effort: null, fast: false }, place },
+        { dir, extra, agent: agent.id, mode, model: modelId, team: { kind: "single" }, tuning: { effort, fast: false }, place },
         { text: sent },
       );
       if (localStorage.getItem(DRAFT) === sent) localStorage.removeItem(DRAFT);
@@ -132,12 +174,34 @@
           {#snippet button()}<span class="el">{agent?.name ?? t("Нет агента")}</span><Icon name="chevd" size={12} />{/snippet}
           {#snippet children(close)}
             {#each worker?.agents ?? [] as a (a.id)}
-              <button type="button" class={["mi", { on: a.id === agent?.id }]} disabled={!a.installed} onclick={() => { chosenAgent = a.id; close(); }}>
+              <button type="button" class={["mi", { on: a.id === agent?.id }]} disabled={!a.installed} onclick={() => { chosenAgent = a.id; tuned = {}; close(); }}>
                 {a.name}{#if !a.installed}<span class="sm">{t("не установлен")}</span>{/if}
               </button>
             {/each}
           {/snippet}
         </Menu>
+        <Menu label={t("Модель: {0}", model?.name ?? modelId ?? t("Как у агента"))} title={t("Модель")} class="acc">
+          {#snippet button()}<span class="el">{model?.name ?? modelId ?? t("Модель")}</span><Icon name="chevd" size={12} />{/snippet}
+          {#snippet children(close)}
+            <button type="button" class={["mi", { on: !modelId }]} onclick={() => { tune("model", ""); close(); }}>{t("Как у агента")}</button>
+            {#each offer?.list ?? [] as m (m.id)}
+              <button type="button" class={["mi two", { on: m.id === modelId }]} onclick={() => { tune("model", m.id); close(); }}>
+                <span>{m.name}</span><span class="mu sm">{m.description}</span>
+              </button>
+            {/each}
+            {#if offer?.problem}<p class="er sm also">{offer.problem}</p>{:else if !offer && worker?.online}<p class="mu sm also">{t("Загружаю…")}</p>{/if}
+          {/snippet}
+        </Menu>
+        {#if model?.efforts.length}
+          <Menu label={t("Рассуждения: {0}", effort ? (EFFORTS[effort] ?? effort) : t("как обычно"))} title={t("Рассуждения")} class="acc">
+            {#snippet button()}<span>{effort ? (EFFORTS[effort] ?? effort) : t("Рассуждения")}</span><Icon name="chevd" size={12} />{/snippet}
+            {#snippet children(close)}
+              {#each ["", ...model!.efforts] as value (value)}
+                <button type="button" class={["mi", { on: value === (effort ?? "") }]} onclick={() => { tune("effort", value); close(); }}>{value ? (EFFORTS[value] ?? value) : t("как обычно")}</button>
+              {/each}
+            {/snippet}
+          </Menu>
+        {/if}
         <Menu label={t("Режим: {0}", MODES.find(([m]) => m === mode)![1])} title={t("Режим")} class={["acc", mode === "bypass" ? "danger" : ""].join(" ")}>
           {#snippet button()}<span>{MODES.find(([m]) => m === mode)![1]}</span><Icon name="chevd" size={12} />{/snippet}
           {#snippet children(close)}
@@ -146,11 +210,12 @@
             {/each}
           {/snippet}
         </Menu>
-        <label class="acc"><input type="checkbox" bind:checked={worktree} onchange={() => localStorage.setItem("pairbench.worktree", String(worktree))} />{t("Отдельный worktree")}</label>
+        <label class="acc" title={noGit ? t("Папка не git-репозиторий") : undefined}><input type="checkbox" disabled={noGit} bind:checked={() => worktree && !noGit, (on) => (worktree = on)} onchange={() => localStorage.setItem("pairbench.worktree", String(worktree))} />{t("Отдельный worktree")}</label>
         <span class="grow"></span>
         <button class="btn" disabled={!ready} onclick={start}>{busy ? t("Создаю") : t("Начать")}</button>
       </div>
     </div>
+    {#if noGit}<p class="mu sm">{t("Отдельный worktree выключен: папка не git-репозиторий.")}</p>{/if}
     {#if dir && worker?.online}<button class="btn2 old" onclick={() => (importing = true)}>{t("Продолжить разговор из Claude Code или Codex")}</button>{/if}
     {#if error}<p class="er" role="alert">{error}</p>{/if}
     {#if worker && !worker.online}<p class="wa">{t("Воркер {0} не на связи.", worker.name)}</p>{/if}
@@ -178,6 +243,8 @@
   .tools :global(.acc) { min-width: 0; max-width: 180px; }
   .tools :global(.danger) { color: var(--er); }
   label { gap: 5px; cursor: pointer; white-space: nowrap; }
+  label:has(:disabled) { opacity: 0.5; cursor: default; }
+  .two { padding-block: 4px; flex-direction: column; align-items: start; gap: 0; }
   @media (pointer: coarse) {
     input[type="checkbox"] { width: 20px; height: 20px; }
   }

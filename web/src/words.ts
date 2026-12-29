@@ -1,6 +1,8 @@
 import a from "./en/a.json";
 import b from "./en/b.json";
 import c from "./en/c.json";
+import server from "../../words/said.ru.json";
+import { translator } from "./said";
 
 const EN: Record<string, string> = { ...a, ...b, ...c };
 const KEY = "pairbench.language";
@@ -12,6 +14,11 @@ export const language: Language = (() => {
   if (kept === "ru" || kept === "en") return kept;
   return globalThis.navigator?.language.startsWith("ru") ? "ru" : "en";
 })();
+
+/** A text of the server, which is English. */
+export const said = language === "ru" ? translator(server as [string, string][]) : (text: string) => text;
+
+export const titled = (title: string) => (title.endsWith(" (copy)") || title.startsWith("Side chat: ") ? said(title) : title);
 
 export function speak(next: Language) {
   localStorage.setItem(KEY, next);

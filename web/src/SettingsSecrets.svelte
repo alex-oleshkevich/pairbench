@@ -3,7 +3,7 @@
   import { askHost } from "./api";
   import SecretForm, { inProjects, rowActions } from "./SecretForm.svelte";
   import { ago } from "./text.svelte";
-  import { t } from "./words";
+  import { t, titled } from "./words";
   import type { Vault } from "./wire";
 
   const together = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
@@ -73,7 +73,7 @@
         <li>
           <div class="grow">
             <p class="name">{used.secret}</p>
-            <p class="mu sm">{used.title ?? t("Сессия удалена")}, {used.by === "agent" ? t("выдан агенту") : t("для {0}", used.by)}</p>
+            <p class="mu sm">{used.title === null ? t("Сессия удалена") : titled(used.title)}, {used.by === "agent" ? t("выдан агенту") : t("для {0}", used.by)}</p>
           </div>
           <span class="mu sm">{ago(used.time)}</span>
         </li>

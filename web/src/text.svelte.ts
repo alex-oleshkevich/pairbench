@@ -32,7 +32,13 @@ export function bytes(count: number): string {
     count /= 1000;
     at++;
   }
-  return `${count >= 10 || !at ? Math.round(count) : count.toFixed(1)} ${units[at]}`;
+  return `${(count >= 10 || !at ? Math.round(count) : count).toLocaleString(language, { maximumFractionDigits: 1 })} ${units[at]}`;
+}
+
+/** Dollars. Less than a cent is never shown as nothing. */
+export function money(value: number): string {
+  const sum = t("{0} $", Math.max(value, 0.01).toLocaleString(language, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  return value < 0.01 ? `< ${sum}` : sum;
 }
 
 export { many } from "./words";
