@@ -9,6 +9,8 @@ dependencies:
     - multica-ai/andrej-karpathy-skills/skills/karpathy-guidelines#2c606141936f1eeef17fa3043a72095b4765b9c2
     - alex-oleshkevich/skills/minimal-required-changes#c39c467babfd8a6555f38a8d538396c759506dd5
     - alex-oleshkevich/skills/adversarial-review#c39c467babfd8a6555f38a8d538396c759506dd5
+    - alex-oleshkevich/skills/spec-precision#c39c467babfd8a6555f38a8d538396c759506dd5
+    - alex-oleshkevich/skills/epic-orchestrator#c39c467babfd8a6555f38a8d538396c759506dd5
 
     # Host, worker
     - apollographql/skills/skills/rust-best-practices#7bb6475737811c4e20d6cee177d582b091ad44e0
