@@ -546,6 +546,10 @@ mod tests {
                 format!("bash -c 'touch {out}/new'"),
                 format!("kill {}", std::process::id()),
             ] {
+                // Landlock keeps signals back since Linux 6.12.
+                if version() < 6 && bad.starts_with("kill") {
+                    continue;
+                }
                 let result = run(level, &bad).await;
                 assert_ne!(result.code, Some(0), "{bad}: {}", result.text);
                 assert!(looks_blocked(&result.text), "{bad}: {}", result.text);

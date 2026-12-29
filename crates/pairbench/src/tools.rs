@@ -58,10 +58,10 @@ fn cover(value: &mut Value, hidden: &BTreeSet<String>) -> bool {
         }
         Value::Array(all) => all
             .iter_mut()
-            .fold(false, |any, one| cover(one, hidden) || any),
+            .fold(false, |any, one| any | cover(one, hidden)),
         Value::Object(all) => all
             .values_mut()
-            .fold(false, |any, one| cover(one, hidden) || any),
+            .fold(false, |any, one| any | cover(one, hidden)),
         _ => false,
     }
 }
