@@ -7,10 +7,11 @@ use crate::usage;
 use crate::words::{fill, t};
 use debil_core::event::{Answer, Body, Question, Request, RequestKind, TurnEnd};
 use debil_core::server::Do;
-use debil_core::session::{Remember, When};
+use debil_core::session::{Head, Remember, When};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Disableable as _, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -26,6 +27,14 @@ struct Card {
     busy: bool,
     error: SharedString,
     _typed: Vec<Subscription>,
+}
+
+/// Why the last turn failed, while its card is shown.
+pub fn failed(head: &Head) -> Option<&String> {
+    match &head.meta.last_end {
+        Some(TurnEnd::Failed(why)) if !head.meta.in_turn && head.requests.is_empty() => Some(why),
+        _ => None,
+    }
 }
 
 pub struct Requests {
@@ -381,11 +390,8 @@ impl Requests {
         let text = detail(&request.kind);
         let plan = matches!(request.kind, RequestKind::Plan { .. });
         let card = card.when(!text.is_empty(), |this| {
-            let shown = div()
-                .id(id("detail", own))
-                .w_full()
-                .max_h(px(if plan { 420. } else { 240. }))
-                .overflow_y_scroll();
+            // Never cut: the buttons come after the end of what they allow.
+            let shown = div().w_full();
             this.child(match plan {
                 true => shown.group("code").child(markdown(id("plan", own), &text)),
                 false => shown
@@ -519,12 +525,7 @@ impl Render for Requests {
             return Empty.into_any_element();
         };
         let requests = head.requests.clone();
-        let failed = match &head.meta.last_end {
-            Some(TurnEnd::Failed(why)) if !head.meta.in_turn && requests.is_empty() => {
-                Some(why.clone())
-            }
-            _ => None,
-        };
+        let failed = failed(head).cloned();
         let spent = head.meta.limit.filter(|_| head.meta.limit_hit);
         let now = debil_core::store::now();
         let full = head
@@ -558,21 +559,25 @@ impl Render for Requests {
             .id("requests")
             .w_full()
             .flex_none()
-            .max_h(window.viewport_size().height * 0.6)
-            .overflow_y_scroll()
-            .px(px(16.))
-            .py(px(6.))
             .border_t_1()
             .border_color(line)
             .child(
-                v_flex()
+                div()
                     .w_full()
-                    .max_w(px(828.))
-                    .mx_auto()
-                    .gap(px(8.))
-                    .children(cards)
-                    .children(failed)
-                    .children(limit),
+                    .max_h(window.viewport_size().height * 0.6)
+                    .px(px(16.))
+                    .py(px(6.))
+                    .child(
+                        v_flex()
+                            .w_full()
+                            .max_w(px(828.))
+                            .mx_auto()
+                            .gap(px(8.))
+                            .children(cards)
+                            .children(failed)
+                            .children(limit),
+                    )
+                    .overflow_y_scrollbar(),
             )
             .into_any_element()
     }

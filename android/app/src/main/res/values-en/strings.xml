@@ -59,6 +59,8 @@
     <string name="tool_failed">error</string>
     <string name="tool_declined">declined</string>
     <string name="tool_stopped">stopped</string>
+    <string name="plan_declined">declined</string>
+    <string name="plan_stopped">stopped</string>
     <string name="allow">Allow</string>
     <string name="allow_session">Allow such commands until the session ends</string>
     <string name="deny">Deny</string>

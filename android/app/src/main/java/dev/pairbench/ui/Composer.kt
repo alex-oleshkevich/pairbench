@@ -535,13 +535,14 @@ private fun Agent(state: State, row: Row, head: Head, modifier: Modifier) {
     val model = models.find { it.id == wanted }
     if (switch != null || head.models.isEmpty() && wanted != null) LaunchedEffect(row.worker, next) { state.models(row.worker, next) }
     fun tune(model: String?, tuning: Tuning) = link.to(row.id, Do.models(model, tuning))
-    Drop(model?.let { modelName(it) } ?: agents.find { it.id == next }?.name ?: next, modifier) { close ->
+    // Until the switch, the tuning is still of the agent that works now.
+    val chosen = if (switch != null) switch.effort else meta.tuning.effort
+    val name = model?.let { modelName(it) } ?: agents.find { it.id == next }?.name ?: next
+    Drop(chosen?.let { "$name · ${effortName(it)}" } ?: name, modifier) { close ->
         if (head.models.isEmpty()) LaunchedEffect(next) { state.models(row.worker, next) }
         for (agent in agents) Choice(agent.name, if (agent.installed) null else stringResource(R.string.not_installed), agent.id == next, enabled = agent.installed) {
             if (agent.id != next) link.switchTo(row.id, agent.id)
         }
-        // Until the switch, the tuning is still of the agent that works now.
-        val chosen = if (switch != null) switch.effort else meta.tuning.effort
         fun think(effort: String?) {
             close()
             if (switch != null) link.switchTo(row.id, next, switch.model, effort) else tune(meta.model, meta.tuning.copy(effort = effort))

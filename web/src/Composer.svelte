@@ -593,8 +593,9 @@
         </Menu>
       {/if}
       {const shown = $derived(model ? modelName(model) : ((!meta.switch && meta.model) || name(next)))}
-      <Menu label={t("Агент и модель")} title={shown} class="acc" up>
-        {#snippet button()}<span class="el">{shown}</span><Icon name="chevd" size={12} />{/snippet}
+      {const thinking = $derived(effort && (EFFORTS[effort] ?? effort))}
+      <Menu label={t("Агент и модель")} title={thinking ? `${shown}. ${t("Рассуждения: {0}", thinking)}` : shown} class="acc" up>
+        {#snippet button()}<span class="el">{shown}{thinking ? ` · ${thinking}` : ""}</span><Icon name="chevd" size={12} />{/snippet}
         {#snippet children(close)}
           {#each agents as agent (agent.id)}
             <button class={["mi", { on: agent.id === next }]} disabled={!agent.installed} onclick={() => agent.id !== next && choose(agent.id)}>

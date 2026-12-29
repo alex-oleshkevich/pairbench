@@ -60,6 +60,8 @@
     <string name="tool_failed">ошибка</string>
     <string name="tool_declined">отклонено</string>
     <string name="tool_stopped">остановлено</string>
+    <string name="plan_declined">отклонён</string>
+    <string name="plan_stopped">остановлен</string>
     <string name="allow">Разрешить</string>
     <string name="allow_session">Разрешать такие команды до конца сессии</string>
     <string name="deny">Отклонить</string>

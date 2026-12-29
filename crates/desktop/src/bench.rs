@@ -472,7 +472,12 @@ impl Bench {
             )
             .children(screens().map(|(screen, name, symbol)| {
                 let on = self.screen == Some(screen);
+                let count = if screen == Screen::Flows { runs } else { 0 };
                 icon(name, symbol, name, cx)
+                    .when(count > 0, |this| {
+                        this.label(count.to_string())
+                            .accessibility_label(fill("{0}, ждут вас: {1}", &[&name, &count]))
+                    })
                     .when(on, |this| this.text_color(p.accent))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.want(Want::Screen(Some(screen)), window, cx)

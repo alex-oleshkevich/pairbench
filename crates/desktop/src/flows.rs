@@ -5,7 +5,7 @@ use crate::theme::palette;
 use crate::ui::{self, blank, folder_name, icon, moment, muted, plain, solid};
 use crate::words::{fill, is_english, t};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::input::{Escape, Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -769,6 +769,7 @@ impl Flows {
             .w_full()
             .font_family(mono)
             .text_size(ui::SMALL)
+            .on_action(|_: &Escape, window, cx| window.focus_next(cx))
             .child(
                 Textarea::new(&self.editor)
                     .h(relative(1.))

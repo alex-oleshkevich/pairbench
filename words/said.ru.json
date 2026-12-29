@@ -501,7 +501,6 @@
 ["{0} is not a file.", "{0} не файл."],
 ["{0} is not a folder", "{0} не папка"],
 ["{0} is not a folder inside of it", "{0} не папка внутри него"],
-["no git remotes found", "У этой папки нет удалённого репозитория. Добавьте: `git remote add`."],
 ["{0} is not a git repository", "{0} не git-репозиторий"],
 ["{0} is not a path in the project", "{0} не путь в проекте"],
 ["{0} is not a program debil can fetch", "debil не умеет скачивать {0}"],

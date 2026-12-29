@@ -309,7 +309,11 @@ private fun PlanCard(state: State, item: Item) {
         Row(Modifier.fillMaxWidth().clickable { open = !open }.heightIn(min = 48.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Mark(if (open) Glyph.Chevron else Glyph.Right, 14.dp, colors.mu)
             Text(stringResource(R.string.plan), Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
-            Status(if (stopped(item)) "stopped" else item.status)
+            when {
+                stopped(item) -> Muted(stringResource(R.string.plan_stopped))
+                item.status == "declined" -> Text(stringResource(R.string.plan_declined), color = colors.wa, style = MaterialTheme.typography.bodySmall)
+                else -> Status(item.status)
+            }
         }
         if (open) Box(Modifier.padding(12.dp)) { Markdown(text, state::show) }
     }

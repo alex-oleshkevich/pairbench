@@ -128,7 +128,7 @@
   {/if}
 {:else if item.kind === "tool" && item.name === "ExitPlanMode" && item.input?.plan}
   <details class="item tool" data-item={item.id}>
-    <summary class="row"><span class="grow">{t("План")}</span><span class="sm {status}">{status === "declined" ? t("отклонён") : TOOL[status]}</span></summary>
+    <summary class="row"><span class="grow">{t("План")}</span><span class="sm {status}">{status === "declined" ? t("отклонён") : status === "stopped" ? t("остановлен") : TOOL[status]}</span></summary>
     <div class="under"><Markdown text={item.input.plan} /></div>
   </details>
   {#if answer}<div class="item me"><div class="text">{answer}</div></div>{/if}

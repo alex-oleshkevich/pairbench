@@ -1454,6 +1454,10 @@ impl Composer {
                 None => head.agent_options.clone(),
             },
         };
+        let label = match &choices.tuning.effort {
+            Some(effort) => format!("{label} · {}", effort_name(effort)),
+            None => label,
+        };
         let button = quiet("model", cx)
             .label(label.clone())
             .accessibility_label(format!("{}: {label}", t("Агент и модель")))

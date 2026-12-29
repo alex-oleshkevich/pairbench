@@ -240,6 +240,7 @@
   "идёт": "running",
   "ошибка": "error",
   "отклонено": "declined",
+  "остановлен": "stopped",
   "остановлено": "stopped",
   "Изменить сообщение": "Edit message",
   "Изменить, файлы оставить": "Edit, keep the files",

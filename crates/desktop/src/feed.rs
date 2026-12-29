@@ -1,5 +1,6 @@
 use crate::files::download;
 use crate::hub::{Hub, Told, Want, when_done};
+use crate::request;
 use crate::theme::palette;
 use crate::ui::{self, icon, many, markdown, muted, quiet, visible};
 use crate::usage;
@@ -422,7 +423,9 @@ impl Feed {
             {
                 this.follow(changed, *all, cx);
             }
-            if matches!(told, Told::Artifacts) {
+            if matches!(told, Told::Artifacts)
+                || matches!(told, Told::Head(session) if *session == this.session)
+            {
                 cx.notify();
             }
         });
@@ -755,6 +758,7 @@ impl Feed {
         };
         let status = match tool.status {
             ToolStatus::Declined => Some(muted(t("отклонён"), cx).text_color(palette(cx).warning)),
+            _ if stopped(tool) => Some(muted(t("остановлен"), cx)),
             _ => Self::status(tool, cx),
         };
         let line = h_flex()
@@ -1284,8 +1288,15 @@ impl Feed {
                     .and_then(first)
                     .is_some_and(|before| before < *side)
         });
-        let items = self.hub.read(cx).items(&self.session);
+        let hub = self.hub.read(cx);
+        let items = hub.items(&self.session);
+        let failed = hub.head(&self.session).and_then(request::failed);
+        let echo = |at: usize| {
+            at + 1 == items.len()
+                && matches!(&items[at].0.body, Body::Notice { text, .. } if Some(text) == failed)
+        };
         let inside = match self.blocks.get(at) {
+            Some(Block::One(at)) if echo(*at) => None,
             Some(Block::One(at)) => items.get(*at).map(|(item, _)| self.item(item, items, cx)),
             Some(Block::Deeds(all)) => Some(self.deeds(all, items, cx)),
             None => None,
