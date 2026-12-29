@@ -1243,8 +1243,15 @@ impl Files {
         let Some(file) = self.current() else {
             return div();
         };
-        let all = lines(&file.patch);
         let here = |note: &&Note| note.path == file.path && note.dir == self.dir;
+        let draft = self.draft.as_ref().filter(|draft| draft.path == file.path);
+        // A scroll draws this on every frame, and a patch can hold thousands of lines.
+        let needed = draft.is_some() || self.notes.iter().any(|note| here(&note));
+        let all = if needed {
+            lines(&file.patch)
+        } else {
+            Vec::new()
+        };
         let (notes, lost): (Vec<Note>, Vec<Note>) = self
             .notes
             .iter()
@@ -1271,7 +1278,6 @@ impl Files {
         };
         self.diff.update(cx, |diff, cx| diff.set_mode(mode, cx));
 
-        let draft = self.draft.as_ref().filter(|draft| draft.path == file.path);
         let draft = draft.and_then(|draft| {
             let (a, b) = (find(&all, draft.start)?, find(&all, draft.end)?);
             Some((anchor(&all[a.max(b)]), draft.input.clone()))

@@ -113,7 +113,7 @@ class SmokeTest {
         compose.onNodeWithContentDescription("Ввод в терминал", useUnmergedTree = true).performTextInput("  echo pair\$((40+2)) && printf '\\033[31mred\\033[0m\\n'\n")
         pass(2000)
         shot("4-terminal")
-        press("Агенту")
+        press("Вставить в сообщение")
         see("pair42")
 
         tapNamed("Рабочая зона")

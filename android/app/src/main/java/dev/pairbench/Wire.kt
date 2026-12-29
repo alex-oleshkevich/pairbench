@@ -34,6 +34,7 @@ val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
     val text: String,
     val options: List<List<String>> = emptyList(),
     val multiple: Boolean = false,
+    val secret: Boolean = false,
 )
 
 @Serializable data class RequestKind(
@@ -71,9 +72,10 @@ val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
 )
 
 @Serializable data class Tuning(val effort: String? = null, val fast: Boolean = false)
-@Serializable data class Switch(val agent: String, val model: String? = null)
+@Serializable data class Switch(val agent: String, val model: String? = null, val effort: String? = null)
 @Serializable data class Queued(val text: String = "", val images: List<String> = emptyList(), val context: String? = null, val goal: String? = null)
-@Serializable data class Editing(val at: Int, val queued: Queued)
+@Serializable data class Editing(val at: Int, val queued: Queued, val before: String = "")
+@Serializable data class Rewrite(val item: String, val files: Boolean, val before: String = "")
 @Serializable data class Usage(
     val context: Long = 0,
     val window: Long = 0,
@@ -118,6 +120,8 @@ val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
     val held: Boolean = false,
     @SerialName("last_turn") val lastTurn: LastTurn? = null,
     @SerialName("last_end") val lastEnd: JsonElement? = null,
+    val created: Long = 0,
+    val worktree: JsonElement? = null,
     val seen: String? = null,
 ) {
     val failed: String? get() = ((lastEnd as? JsonObject)?.get("failed") as? JsonPrimitive)?.contentOrNull
@@ -151,6 +155,7 @@ val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
     val project: String = "",
     val branch: String? = null,
     val state: String = "ready",
+    val commands: Int = 0,
     val unread: Boolean = false,
     val archived: Boolean = false,
     val updated: Long = 0,
@@ -158,16 +163,21 @@ val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
     val beside: String? = null,
     val parent: String? = null,
     val pull: Badge? = null,
-)
+) {
+    val ready: Boolean get() = state == "ready" && commands == 0
+}
 @Serializable data class Badge(val number: Long)
 
-@Serializable data class AgentInfo(val id: String, val name: String = id, val installed: Boolean = true, @SerialName("own_modes") val ownModes: Boolean = false)
+@Serializable data class AgentInfo(val id: String, val name: String = id, val installed: Boolean = true, @SerialName("own_modes") val ownModes: Boolean = false, val cools: Boolean = false)
 @Serializable data class Worker(
     val name: String,
     val agents: List<AgentInfo> = emptyList(),
     val projects: List<String> = emptyList(),
     val online: Boolean = false,
     val waiting: Int = 0,
+    val failed: Int = 0,
+    val android: List<String> = emptyList(),
+    val compact: String = "never",
 )
 
 @Serializable data class Commit(val hash: String, val time: Long = 0, val subject: String = "")
@@ -206,7 +216,7 @@ val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
 
 @Serializable data class Talk(val agent: String = "", val id: String = "", val title: String = "", val cwd: String = "", val updated: Long = 0, val file: String)
 @Serializable data class Tree(val path: String, val branch: String? = null, val sessions: List<String> = emptyList(), val size: Long = 0, val kept: String? = null)
-@Serializable data class Rules(val on: Boolean = false, @SerialName("done_days") val doneDays: Int = 0, @SerialName("idle_days") val idleDays: Int = 0)
+@Serializable data class Rules(val on: Boolean = false, @SerialName("done_days") val doneDays: Int = 0, @SerialName("idle_days") val idleDays: Int = 0, val compact: String = "return")
 @Serializable data class Brief(val number: Long, val title: String = "", val author: String = "", val url: String = "", val draft: Boolean = false, val day: String = "")
 @Serializable data class Sources(val issues: String = "github", val team: String = "", val docs: String? = null)
 @Serializable data class Comment(val author: String? = null, val text: String = "", val time: String = "")
@@ -246,6 +256,7 @@ val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
     val state: String = "running",
     val done: List<StepDone> = emptyList(),
     val session: String? = null,
+    val seen: Boolean = false,
 )
 @Serializable data class Flows(val flows: List<FlowFile> = emptyList(), val runs: List<FlowRun> = emptyList())
 @Serializable data class Hit(val item: String, val text: String = "")
@@ -278,6 +289,7 @@ val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
     val message: String? = null,
     val accepted: Boolean = false,
     val done: Boolean = false,
+    val secret: Boolean = false,
 )
 
 fun obj(vararg pairs: Pair<String, Any?>): JsonObject = JsonObject(pairs.associate { it.first to json(it.second) })
@@ -300,7 +312,8 @@ object Out {
 
     fun to(session: String, what: JsonElement) = obj("ask" to obj("to" to listOf(session, what)))
     fun create(session: JsonObject, prompt: JsonObject) = obj("ask" to obj("create" to listOf(session, prompt)))
-    fun switch(session: String, agent: String, model: String?) = obj("own" to obj("switch" to obj("session" to session, "to" to obj("agent" to agent, "model" to model))))
+    fun switch(session: String, agent: String, model: String?, effort: String? = null) =
+        obj("own" to obj("switch" to obj("session" to session, "to" to obj("agent" to agent, "model" to model, "effort" to effort))))
     fun rewind(session: String, item: String, files: Boolean) = obj("own" to obj("rewind" to obj("session" to session, "item" to item, "files" to files)))
 
     fun import(session: String, file: String) = obj("own" to obj("import" to obj("session" to session, "file" to file)))
@@ -339,6 +352,7 @@ object Do {
     fun acceptFiles(dir: String, tree: String, paths: List<String>) =
         obj("accept_some" to listOf(dir, obj("files" to listOf(tree, paths))))
 
+    val compact get() = submit(Out.prompt("/compact"), false)
     fun submit(prompt: JsonObject, now: Boolean, place: Int? = null) = obj(
         "submit" to obj("prompt" to prompt, "when" to (place?.let { obj("place" to it) } ?: if (now) "now" else "next"), "terminal" to null),
     )
@@ -362,11 +376,13 @@ object Do {
 
 object Answer {
     fun allow() = obj("allow" to obj("command" to null))
-    fun deny() = obj("deny" to obj("feedback" to null))
+    fun deny(feedback: String? = null) = obj("deny" to obj("feedback" to feedback))
     fun option(id: String) = obj("option" to id)
     fun questions(answers: List<List<String>>) = obj("questions" to answers)
 }
 
+fun tidy(path: String, files: Boolean) = mapOf("path" to path, "files" to files)
+
 // The worker reads a question without anything to tell as its bare name, except `rules`.
 fun named(name: String, about: JsonElement = JsonNull): JsonElement =
-    if (about is JsonNull && name != "rules") JsonPrimitive(name) else obj(name to about)
+    if (about is JsonNull && name != "rules" && name != "push") JsonPrimitive(name) else obj(name to about)

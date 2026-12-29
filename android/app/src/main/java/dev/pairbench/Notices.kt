@@ -18,13 +18,15 @@ const val SESSION = "dev.pairbench.session"
 private const val REQUEST = "request"
 private const val ANSWER = "answer"
 private const val WORKER = "worker"
+const val FLOW = "flow"
 
 /** What a notice says, if the step from [was] to [row] is worth one. */
 fun news(was: Row?, row: Row): Int? = when {
-    row.archived || row.beside != null || was?.state == row.state -> null
+    row.beside != null || row.archived && row.state != "waiting" -> null
+    row.ready && (was?.state == "running" || was != null && was.commands > 0) -> R.string.state_ready
+    was?.state == row.state -> null
     row.state == "waiting" -> R.string.state_waiting
     row.state == "failed" && was != null -> R.string.state_failed
-    row.state == "ready" && was?.state == "running" -> R.string.state_ready
     else -> null
 }
 
@@ -63,6 +65,23 @@ class Notices(private val context: Context, private val link: Link) {
         }
         if (seen(row.id) || !allowed()) return
         manager.notify(row.id, 0, builder(row, context.getString(said)).build())
+    }
+
+    fun flow(state: String) {
+        if (!allowed() || link.visible) return
+        val said = context.getString(if (state == "waiting") R.string.flow_waits else R.string.flow_broke)
+        manager.notify(FLOW, 0, builder(Row(FLOW, title = context.getString(R.string.flows)), said).build())
+    }
+
+    /** The host has woken the app. The link may have said the same already, or may not be there. */
+    fun woken(session: String, state: String) {
+        if (session == FLOW) return flow(state)
+        val row = link.rows[session]
+        if (row != null && (row.state != state || seen(session)) || !allowed()) return
+        if (manager.activeNotifications.any { it.tag == session }) return
+        val said = when (state) { "waiting" -> R.string.state_waiting; "failed" -> R.string.state_failed; else -> R.string.state_ready }
+        val about = row ?: Row(session, title = context.getString(R.string.app_name))
+        manager.notify(session, 0, builder(about, context.getString(said)).build())
     }
 
     fun requests(session: String, requests: List<Request>) {

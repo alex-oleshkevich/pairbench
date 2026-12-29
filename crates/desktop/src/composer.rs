@@ -1345,7 +1345,7 @@ impl Composer {
             .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
                 modes().iter().fold(menu, |menu, &(own, label, about)| {
                     let (hub, session) = (hub.clone(), session.clone());
-                    let item = PopupMenuItem::element(move |_, cx| two_lines(label, about, cx));
+                    let item = two_lines(label, about);
                     menu.item(item.checked(own == mode).on_click(move |_, _, cx| {
                         hub.update(cx, |hub, cx| hub.tell(&session, Do::Mode(own), cx));
                     }))
@@ -1373,9 +1373,7 @@ impl Composer {
                 modes.iter().fold(menu, |menu, mode| {
                     let (hub, session) = (hub.clone(), session.clone());
                     let (name, about) = (mode.name.clone(), mode.description.clone());
-                    let item = PopupMenuItem::element(move |_, cx| {
-                        two_lines(name.clone(), about.clone(), cx)
-                    });
+                    let item = two_lines(name, about);
                     let what = Do::AgentMode(mode.id.clone());
                     let on = Some(&mode.id) == chosen.as_ref();
                     menu.item(item.checked(on).on_click(move |_, _, cx| {
@@ -1599,7 +1597,7 @@ fn other_models(
     }
     for model in &models {
         let (name, about) = (model_name(model), model.description.clone());
-        let item = PopupMenuItem::element(move |_, cx| two_lines(name.clone(), about.clone(), cx));
+        let item = two_lines(name, about);
         let id = Some(model.id.clone());
         menu = menu.item(switch_to(item, hub, session, agent, id, None));
     }
@@ -1652,7 +1650,10 @@ impl Choices {
         cx: &mut Context<PopupMenu>,
     ) -> PopupMenu {
         menu = menu.max_h(px(420.)).scrollable(true);
-        for agent in &self.agents {
+        // The menu scrolls to its first checked row, which would hide the agents above it.
+        let mut agents: Vec<_> = self.agents.iter().collect();
+        agents.sort_by_key(|agent| agent.id != self.next);
+        for agent in agents {
             if !agent.installed {
                 let label = format!("{} ({})", agent.name, t("не установлен"));
                 menu = menu.item(PopupMenuItem::new(label).disabled(true));
@@ -1726,16 +1727,16 @@ impl Choices {
         }
         for model in &self.models {
             let (name, about) = (model_name(model), model.description.clone());
-            let item =
-                PopupMenuItem::element(move |_, cx| two_lines(name.clone(), about.clone(), cx));
+            let item = two_lines(name, about);
             let on = self.model.as_ref().is_some_and(|own| own.id == model.id);
             let item = item.checked(on);
+            let kept = self.tuning.effort.clone();
+            let effort = kept.filter(|effort| model.efforts.contains(effort));
             menu = menu.item(if self.switching {
-                let kept = self.tuning.effort.clone();
-                let effort = kept.filter(|effort| model.efforts.contains(effort));
                 self.switch_model(item, model, effort)
             } else {
-                item.on_click(self.tune(Some(model.id.clone()), self.tuning.clone()))
+                let fast = self.tuning.fast && model.fast.is_some();
+                item.on_click(self.tune(Some(model.id.clone()), Tuning { effort, fast }))
             });
         }
         for option in &self.options {

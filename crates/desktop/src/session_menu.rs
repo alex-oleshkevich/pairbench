@@ -131,12 +131,11 @@ pub fn fill(
     menu = menu
         .item(tell(t("Отметить непрочитанной").into(), Do::Unread(true)))
         .item(
-            PopupMenuItem::element(|_, cx| {
-                two_lines(t("Копия разговора"), t("Файлы общие с этой сессией"), cx)
-            })
-            .on_click(move |_, _, cx| {
-                forked.update(cx, |hub, cx| hub.copy_of(&fork_id, Do::Duplicate, cx))
-            }),
+            two_lines(t("Копия разговора"), t("Файлы общие с этой сессией")).on_click(
+                move |_, _, cx| {
+                    forked.update(cx, |hub, cx| hub.copy_of(&fork_id, Do::Duplicate, cx))
+                },
+            ),
         );
     if let Some((extra, free)) = folders {
         if working {
@@ -194,13 +193,18 @@ pub fn fill(
         )
 }
 
-struct Left(Option<(usize, PathBuf)>);
+enum Left {
+    Asking,
+    Clean,
+    Dirty(usize, PathBuf),
+    Unknown,
+}
 
 impl Left {
     fn new(hub: &Entity<Hub>, id: &str, cx: &mut Context<Self>) -> Self {
         let state = hub.read(cx);
         let Some(row) = state.rows.get(id).cloned() else {
-            return Self(None);
+            return Self::Unknown;
         };
         let meta = state.head(id).map(|head| &head.meta);
         let own = meta.map(|meta| {
@@ -210,28 +214,31 @@ impl Left {
         let api = state.api.clone();
         let count = api.session::<usize>(&row.worker, &row.id, None, Of::Dirty);
         cx.spawn(async move |this, cx| {
-            let dirty = count.await.unwrap_or(0);
-            if dirty == 0 {
-                return;
-            }
-            let path = match own {
-                Some(path) => path,
-                None => {
-                    let trees = api.worker::<Value>(&row.worker, Query::Trees);
-                    let trees = match row.branch {
-                        Some(_) => trees.await.ok(),
-                        None => None,
+            let left = match count.await {
+                Ok(0) => Self::Clean,
+                Ok(dirty) => {
+                    let path = match own {
+                        Some(path) => path,
+                        None => {
+                            let trees = api.worker::<Value>(&row.worker, Query::Trees);
+                            let trees = match row.branch {
+                                Some(_) => trees.await.ok(),
+                                None => None,
+                            };
+                            tree_of(trees.unwrap_or_default(), &row.id).unwrap_or(row.project)
+                        }
                     };
-                    tree_of(trees.unwrap_or_default(), &row.id).unwrap_or(row.project)
+                    Self::Dirty(dirty, path)
                 }
+                Err(_) => Self::Unknown,
             };
             let _ = this.update(cx, |this, cx| {
-                this.0 = Some((dirty, path));
+                *this = left;
                 cx.notify();
             });
         })
         .detach();
-        Self(None)
+        Self::Asking
     }
 }
 
@@ -246,16 +253,25 @@ fn tree_of(trees: Value, session: &str) -> Option<PathBuf> {
 
 impl Render for Left {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().children(self.0.as_ref().map(|(count, path)| {
-            let path = visible(&path.display().to_string());
-            let words = crate::words::fill(
-                "Не закоммичено файлов: {0}. Они останутся в папке сессии: {1}",
-                &[count, &path],
-            );
-            div()
-                .text_color(crate::theme::palette(cx).warning)
-                .child(words)
-        }))
+        let p = crate::theme::palette(cx);
+        let (words, colour) = match &*self {
+            Self::Clean => return div(),
+            Self::Asking => (t("Проверяю незакоммиченные файлы…").to_owned(), p.muted),
+            Self::Unknown => (
+                t("Не удалось проверить незакоммиченные файлы. Если они есть, то останутся в папке сессии.")
+                    .to_owned(),
+                p.warning,
+            ),
+            Self::Dirty(count, path) => {
+                let path = visible(&path.display().to_string());
+                let words = crate::words::fill(
+                    "Не закоммичено файлов: {0}. Они останутся в папке сессии: {1}",
+                    &[count, &path],
+                );
+                (words, p.warning)
+            }
+        };
+        div().text_color(colour).child(words)
     }
 }
 
@@ -278,11 +294,16 @@ pub fn delete(hub: Entity<Hub>, id: String, window: &mut Window, cx: &mut App) {
     });
 }
 
-pub fn two_lines(label: impl Into<SharedString>, about: impl Into<SharedString>, cx: &App) -> Div {
-    v_flex()
-        .py(px(2.))
-        .child(label.into())
-        .child(muted(about, cx))
+pub fn two_lines(label: impl Into<SharedString>, about: impl Into<SharedString>) -> PopupMenuItem {
+    let (label, about): (SharedString, SharedString) = (label.into(), about.into());
+    let name = label.clone();
+    PopupMenuItem::element(move |_, cx| {
+        v_flex()
+            .py(px(2.))
+            .child(label.clone())
+            .child(muted(about.clone(), cx))
+    })
+    .accessibility_label(name)
 }
 
 pub fn rename(hub: Entity<Hub>, row: &Row, window: &mut Window, cx: &mut App) {

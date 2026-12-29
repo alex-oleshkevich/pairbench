@@ -300,9 +300,16 @@ impl Issues {
             fill("Закрыть {0} в {1}?", &[&issue.name, &self.service_name()]),
         );
         let this = cx.weak_entity();
-        screen::confirm(title, t("Закрыть"), window, cx, move |window, cx| {
-            let _ = this.update(cx, |this, cx| this.close(id.clone(), window, cx));
-        });
+        screen::confirm(
+            title,
+            t("Закрыть"),
+            false,
+            window,
+            cx,
+            move |window, cx| {
+                let _ = this.update(cx, |this, cx| this.close(id.clone(), window, cx));
+            },
+        );
     }
 
     fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {

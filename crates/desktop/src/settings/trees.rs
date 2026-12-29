@@ -317,9 +317,16 @@ impl Render for Trees {
                     );
                     let title = fill("Удалить папку и {0}? Вернуть их будет нельзя.", &[&words]);
                     let (own, this) = (own.clone(), this.clone());
-                    screen::confirm(title, t("Удалить"), window, cx, move |_, cx| {
-                        let _ = this.update(cx, |this, cx| this.tidy(own.clone(), true, cx));
-                    });
+                    screen::confirm(
+                        title,
+                        t("Удалить"),
+                        true,
+                        window,
+                        cx,
+                        move |_, cx| {
+                            let _ = this.update(cx, |this, cx| this.tidy(own.clone(), true, cx));
+                        },
+                    );
                 })
             });
             line().child(about).children(remove).children(delete)

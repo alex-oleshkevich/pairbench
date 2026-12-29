@@ -98,6 +98,11 @@
     localStorage.setItem(`pairbench.${name}.${agent?.id}`, value);
   }
 
+  function pick(id: string, efforts: string[] = []) {
+    tune("model", id);
+    if (!efforts.includes(kept("effort"))) tune("effort", "");
+  }
+
   const model = $derived(offer?.list?.find((m) => m.id === kept("model")));
   const modelId = $derived((offer?.list ? model?.id : kept("model")) || null);
   const usual = $derived(offer?.list?.find((m) => m.id === "default"));
@@ -203,9 +208,9 @@
         <Menu label={t("Модель: {0}", modelLabel)} title={t("Модель")} class="acc">
           {#snippet button()}<span class="el">{modelLabel}</span><Icon name="chevd" size={12} />{/snippet}
           {#snippet children(close)}
-            {#if !usual}<button type="button" class={["mi", { on: !modelId }]} onclick={() => { tune("model", ""); close(); }}>{t("Как у агента")}</button>{/if}
+            {#if !usual}<button type="button" class={["mi", { on: !modelId }]} onclick={() => { pick(""); close(); }}>{t("Как у агента")}</button>{/if}
             {#each offer?.list ?? [] as m (m.id)}
-              <button type="button" class={["mi two", { on: m === shownModel }]} onclick={() => { tune("model", m.id); close(); }}>
+              <button type="button" class={["mi two", { on: m === shownModel }]} onclick={() => { pick(m.id, m.efforts); close(); }}>
                 <span>{modelName(m)}</span><span class="mu sm">{m.description}</span>
               </button>
             {/each}

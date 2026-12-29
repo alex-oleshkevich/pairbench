@@ -619,13 +619,20 @@ impl Flows {
         let Some(file) = self.file() else { return };
         let title = fill("Удалить файл {0}?", &[&ui::visible(&file.file)]);
         let (this, on) = (cx.weak_entity(), self.selected.clone());
-        screen::confirm(title, t("Удалить"), window, cx, move |window, cx| {
-            let _ = this.update(cx, |this, cx| {
-                if this.selected == on {
-                    this.remove(window, cx);
-                }
-            });
-        });
+        screen::confirm(
+            title,
+            t("Удалить"),
+            true,
+            window,
+            cx,
+            move |window, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    if this.selected == on {
+                        this.remove(window, cx);
+                    }
+                });
+            },
+        );
     }
 
     fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1040,6 +1047,8 @@ impl Flows {
             );
         let project = file.project.clone();
         let mut editing = v_flex()
+            .id("flow-editing")
+            .overflow_y_scroll()
             .flex_1()
             .min_w_0()
             .min_h_0()

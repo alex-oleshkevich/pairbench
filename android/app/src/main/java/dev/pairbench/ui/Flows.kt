@@ -24,8 +24,8 @@ private val STATES = mapOf(
 )
 
 private val EXAMPLE = """name: Разбор новых задач
-when:
-  schedule: workdays 09:00
+# when:
+#   schedule: workdays 09:00
 steps:
   - agent: |
       Прочитай новые задачи. Для каждой найди причину в коде и напиши, что менять.
@@ -55,11 +55,18 @@ fun Flows(state: State, spot: Spot, phone: Boolean) {
         }
     }
 
-    val runs = online.flatMap { worker -> told[worker]?.runs.orEmpty().map { worker to it } }
-    val going = runs.filter { it.second.state in listOf("running", "waiting", "interrupted") }
+    val runs = told.keys.sorted().flatMap { worker -> told[worker]?.runs.orEmpty().map { worker to it } }
+    val going = runs.filter { it.second.state in listOf("running", "waiting", "interrupted") || it.second.state == "failed" && !it.second.seen }
     val files = told[spot.worker]?.flows?.filter { it.project == spot.dir }
     val run = if (kind == "run") runs.find { it.first == pick[1] && it.second.id == pick[3] }?.second else null
     val file = if (kind == "file") told[pick[1]]?.flows?.find { it.project == pick[2] && it.file == pick[3] } else null
+
+    LaunchedEffect(run?.id, run?.state) {
+        if (run?.state == "failed" && !run.seen) {
+            val worker = pick!![1]
+            attempt { state.api.worker<JsonElement>(worker, "seen_flow", run.id) }.onSuccess { read(worker) }
+        }
+    }
 
     val draft = "flow.${pick?.joinToString("\n")}"
     var edited by remember(draft) { mutableStateOf(state.store.get(draft)) }

@@ -4,7 +4,7 @@ use chrono::{DateTime, Datelike as _, Local};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::clipboard::Clipboard;
-use gpui_kit::component::text::TextView;
+use gpui_kit::component::text::{TextView, TextViewStyle};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -182,7 +182,10 @@ pub fn document(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Text
 }
 
 fn view(id: impl Into<ElementId>, text: String) -> TextView {
+    let mut table = StyleRefinement::default();
+    table.overflow.x = Some(Overflow::Scroll);
     TextView::markdown(id, text)
+        .style(TextViewStyle::default().table(table))
         .selectable(true)
         .image_source(|_| ImageSource::from("icons/image-off.svg"))
         .on_link_click(|url, click, _, cx| {
