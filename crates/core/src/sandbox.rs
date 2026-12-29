@@ -47,6 +47,7 @@ impl Drop for Temp {
     }
 }
 
+#[cfg(target_os = "linux")]
 const DEVICES: &[&str] = &[
     "/dev/null",
     "/dev/zero",
@@ -429,6 +430,7 @@ fn entries(dir: &Path) -> Vec<PathBuf> {
 
 /// Everything but these places, in as few pieces as possible. What appears later beside one of
 /// them is missing, which is the safe side.
+#[cfg(target_os = "linux")]
 fn around(hidden: &[PathBuf]) -> Vec<PathBuf> {
     let (mut open, mut left) = (Vec::new(), vec![PathBuf::from("/")]);
     while let Some(path) = left.pop() {
