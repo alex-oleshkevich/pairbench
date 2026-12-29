@@ -328,4 +328,16 @@ class SaidTest {
         assertEquals("0,50 $", money(0.5, russian))
         assertEquals("< 0.01 $", money(0.004, Locale.ENGLISH))
     }
+
+    @Test fun `a queued message keeps its files and other context`() {
+        val file = "Приложен файл a.txt: /w/files/0abc1234-a.txt"
+        assertEquals(listOf("/w/files/0abc1234-a.txt") to "issue text\n\nmore", carried("$file\n\nissue text\n\nmore"))
+        assertEquals("new\n\nissue text", recontext("new", Queued("fix", context = "$file\n\nissue text")))
+        assertEquals("", recontext("", Queued("see @terminal", context = "old screen")))
+    }
+
+    @Test fun `a long message is folded`() {
+        assertEquals("short", folded("short"))
+        assertEquals("x\n".repeat(19) + "x…", folded("x\n".repeat(50)))
+    }
 }

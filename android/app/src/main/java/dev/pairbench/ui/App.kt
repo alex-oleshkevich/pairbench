@@ -173,7 +173,7 @@ fun ConnectionNote(state: State) {
     if (link.status == Status.Open) return
     val unsent = link.commands.count { !it.accepted }
     Text(
-        stringResource(R.string.no_link_to_host) + if (unsent > 0) " " + stringResource(R.string.unsent, unsent) else "",
+        stringResource(R.string.no_link_to, link.host.substringAfter("://")) + if (unsent > 0) " " + stringResource(R.string.unsent, unsent) else "",
         Modifier.fillMaxWidth().background(colors.was).padding(16.dp, 8.dp), colors.wa, style = MaterialTheme.typography.bodySmall,
     )
 }

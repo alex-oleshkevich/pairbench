@@ -180,8 +180,10 @@ fun Failure(text: String, retry: () -> Unit) = Row(verticalAlignment = Alignment
 
 suspend fun startSession(state: State, spot: Spot, prompt: kotlinx.serialization.json.JsonObject, none: String) {
     val agents = state.link.workers[spot.worker]?.agents.orEmpty().filter { it.installed }
-    val agent = agents.find { it.id == "claude" } ?: agents.firstOrNull() ?: error(none)
+    val agent = agents.find { it.id == state.store.get("agent") } ?: agents.find { it.id == "claude" } ?: agents.firstOrNull() ?: error(none)
+    val model = state.store.get("model.${agent.id}")
+    val effort = state.store.get("effort.${agent.id}")
     val from = state.screen
-    val id = state.link.create(spot.worker, Out.newSession(spot.dir, agent.id, "smart", true), prompt)
+    val id = state.link.create(spot.worker, Out.newSession(spot.dir, agent.id, "smart", true, model = model, effort = effort), prompt)
     if (state.screen == from) state.open(id)
 }

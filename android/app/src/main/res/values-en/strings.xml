@@ -63,6 +63,7 @@
     <string name="allow">Allow</string>
     <string name="allow_session">For the whole session</string>
     <string name="deny">Deny</string>
+    <string name="question">Question</string>
     <string name="own_answer">Own answer</string>
     <string name="answer">Answer</string>
     <string name="skip">Skip</string>
@@ -276,6 +277,7 @@
     <string name="bad_message">The host sent something unclear:</string>
     <string name="session_gone">The session is gone.</string>
     <string name="no_link_to_host">No connection to the host.</string>
+    <string name="no_link_to">No connection to the host %1$s.</string>
     <string name="unsent">Waiting to be sent: %1$d.</string>
     <string name="channel_sessions">Sessions</string>
     <string name="channel_watch">Background connection</string>
@@ -513,6 +515,7 @@
     <string name="change_secret">Change secret</string>
     <string name="same_machine">The host and the worker are on one machine: the agent can read the host database, with the secrets in it.</string>
     <string name="no_secrets">No secrets yet. The agent will ask for the one it needs, or you can add it in advance.</string>
+    <string name="secret_mcp">Only for MCP servers</string>
     <string name="secret_given">Given to the agent after permission</string>
     <string name="secret_put">The host puts it into requests to %1$s</string>
     <string name="last_uses">Recent uses</string>
@@ -525,7 +528,6 @@
     <string name="yes_delete">Yes, delete</string>
     <string name="projects_none_all">Projects (none selected: all)</string>
     <string name="name_exists">This name is already taken.</string>
-    <string name="need_site">Enter at least one site.</string>
     <string name="bad_header">The header is written as “X-Api-Key: {}”.</string>
     <string name="name_capitals">Name: capital Latin letters, digits and _</string>
     <string name="how_to_use">How to use</string>
@@ -621,6 +623,7 @@
     <string name="model_usual">As the agent has it</string>
     <string name="not_git">The folder is not a git repository</string>
     <string name="show_all">Show all</string>
+    <string name="show_full">Show in full</string>
     <string name="show_less">Show less</string>
     <string name="forget">Remove from the list</string>
     <string name="forget_title">Remove “%1$s” from the list?</string>

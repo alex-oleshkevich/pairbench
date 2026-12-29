@@ -64,6 +64,7 @@
     <string name="allow">Разрешить</string>
     <string name="allow_session">Для всей сессии</string>
     <string name="deny">Отклонить</string>
+    <string name="question">Вопрос</string>
     <string name="own_answer">Свой ответ</string>
     <string name="answer">Ответить</string>
     <string name="skip">Пропустить</string>
@@ -277,6 +278,7 @@
     <string name="bad_message">Хост прислал непонятное:</string>
     <string name="session_gone">Сессии больше нет.</string>
     <string name="no_link_to_host">Нет связи с хостом.</string>
+    <string name="no_link_to">Нет связи с хостом %1$s.</string>
     <string name="unsent">Ждут отправки: %1$d.</string>
     <string name="channel_sessions">Сессии</string>
     <string name="channel_watch">Связь в фоне</string>
@@ -289,13 +291,13 @@
     </plurals>
     <plurals name="changed_files">
         <item quantity="one">изменён %d файл</item>
-        <item quantity="few">изменено %d файла</item>
+        <item quantity="few">изменены %d файла</item>
         <item quantity="many">изменено %d файлов</item>
         <item quantity="other">изменено %d файла</item>
     </plurals>
     <plurals name="commands">
         <item quantity="one">выполнена %d команда</item>
-        <item quantity="few">выполнено %d команды</item>
+        <item quantity="few">выполнены %d команды</item>
         <item quantity="many">выполнено %d команд</item>
         <item quantity="other">выполнено %d команды</item>
     </plurals>
@@ -528,6 +530,7 @@
     <string name="change_secret">Изменить секрет</string>
     <string name="same_machine">Хост и воркер на одной машине: агент может прочитать базу хоста вместе с секретами.</string>
     <string name="no_secrets">Секретов пока нет. Агент попросит нужный сам, или добавьте его заранее.</string>
+    <string name="secret_mcp">Только для MCP-серверов</string>
     <string name="secret_given">Выдаётся агенту после разрешения</string>
     <string name="secret_put">Хост подставляет в запросы к %1$s</string>
     <string name="last_uses">Последние обращения</string>
@@ -540,7 +543,6 @@
     <string name="yes_delete">Да, удалить</string>
     <string name="projects_none_all">Проекты (ничего не отмечено: все)</string>
     <string name="name_exists">Такое имя уже есть.</string>
-    <string name="need_site">Укажите хотя бы один сайт.</string>
     <string name="bad_header">Заголовок пишется как «X-Api-Key: {}».</string>
     <string name="name_capitals">Название: заглавные латинские буквы, цифры и _</string>
     <string name="how_to_use">Как использовать</string>
@@ -644,6 +646,7 @@
     <string name="model_usual">Как у агента</string>
     <string name="not_git">Папка не git-репозиторий</string>
     <string name="show_all">Показать всё</string>
+    <string name="show_full">Показать полностью</string>
     <string name="show_less">Свернуть</string>
     <string name="forget">Убрать из списка</string>
     <string name="forget_title">Убрать «%1$s» из списка?</string>

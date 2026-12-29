@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -207,10 +209,13 @@ private fun FeedItem(state: State, row: Row, copy: Copy, entry: Entry) {
             fun rewrite(files: Boolean) {
                 menu = false
                 state.link.rewind(row.id, item.id, files)
-                state.insert = Insert(row.id, item.text, item.images)
+                state.insert = Insert(row.id, item.text, item.images, carried(item.context).first)
             }
+            var whole by rememberSaveable(item.id) { mutableStateOf(false) }
+            val short = remember(item.text) { folded(item.text) }
             Box {
-                Bubble(item.text, Modifier.combinedClickable(onLongClick = { menu = true }) { menu = true }) {
+                Bubble(if (whole) item.text else short, Modifier.combinedClickable(onLongClick = { menu = true }) { menu = true }) {
+                    if (short != item.text) TextButton({ whole = !whole }) { Text(stringResource(if (whole) R.string.show_less else R.string.show_full)) }
                     if (item.images.isNotEmpty()) Muted(pluralStringResource(R.plurals.images, item.images.size, item.images.size))
                 }
                 DropdownMenu(menu, { menu = false }) {
@@ -298,13 +303,13 @@ private fun Deeds(state: State, entries: List<Entry>, wanted: String?) {
     val failed = tools.count { it.status == "failed" }
     Column {
         Row(
-            Modifier.clip(RoundedCornerShape(8.dp)).clickable { open = !open }.heightIn(min = 40.dp),
+            Modifier.clip(RoundedCornerShape(8.dp)).clickable { open = !open }.heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (running != null) {
                 Dot(colors.ac)
-                Muted("${running.name}: ${running.title}", Modifier.weight(1f, false), lines = 1)
+                Muted(called(running), Modifier.weight(1f, false), lines = 1)
             } else {
                 val files = tools.filter { it.tool == "edit" }.map { it.title }.toSet().size
                 val commands = tools.count { it.tool == "execute" }
@@ -331,10 +336,11 @@ private fun Deed(item: Item, wanted: Boolean) {
     val thought = item.kind == "thought"
     if (thought && item.text.isEmpty()) return
     Card {
-        Row(Modifier.fillMaxWidth().clickable { open = !open }.heightIn(min = 40.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Muted(if (thought) stringResource(R.string.thinking) else item.name)
+        val asked = item.name == "AskUserQuestion"
+        Row(Modifier.fillMaxWidth().clickable { open = !open }.heightIn(min = 48.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Muted(if (thought) stringResource(R.string.thinking) else if (asked) stringResource(R.string.question) else item.name)
             Spacer(Modifier.width(8.dp))
-            Text(if (thought) "" else item.title, Modifier.weight(1f), fontFamily = Mono, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (thought) "" else if (asked) question(item).orEmpty() else item.title, Modifier.weight(1f), fontFamily = if (asked) null else Mono, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Status(item.status)
         }
         if (open) {
@@ -344,6 +350,10 @@ private fun Deed(item: Item, wanted: Boolean) {
         }
     }
 }
+
+@Composable
+private fun called(tool: Item) = if (tool.name != "AskUserQuestion") "${tool.name}: ${tool.title}"
+else listOfNotNull(stringResource(R.string.question), question(tool)).joinToString(": ")
 
 /** Monospace text that scrolls sideways; a diff is coloured by line. */
 @Composable
@@ -497,19 +507,22 @@ private fun Questions(questions: List<Question>, send: (List<List<String>>) -> U
         for (option in question.options) {
             val label = option.getOrElse(0) { "" }
             val on = label in chosen[n].orEmpty()
-            Column(
+            Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (on) colors.acs else colors.sf)
-                    .border(1.dp, if (on) colors.ac else colors.ln, RoundedCornerShape(10.dp))
-                    .clickable {
+                    .border(if (on) 2.dp else 1.dp, if (on) colors.ac else colors.ln, RoundedCornerShape(10.dp))
+                    .selectable(on, role = if (question.multiple) Role.Checkbox else Role.RadioButton) {
                         val old = chosen[n].orEmpty()
                         chosen[n] = if (!question.multiple) listOf(label) else if (on) old - label else old + label
                         if (!question.multiple) own.remove(n)
                     }
                     .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-                Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(plain(label), style = MaterialTheme.typography.labelLarge)
-                option.getOrNull(1)?.takeIf { it.isNotEmpty() }?.let { Muted(it) }
+                Column(Modifier.weight(1f)) {
+                    Text(plain(label), style = MaterialTheme.typography.labelLarge)
+                    option.getOrNull(1)?.takeIf { it.isNotEmpty() }?.let { Muted(it) }
+                }
+                if (on) Mark(Glyph.Check, 18.dp, colors.ac)
             }
         }
         Field(own[n].orEmpty(), { own[n] = it; if (!question.multiple) chosen.remove(n) }, stringResource(R.string.own_answer))
@@ -565,7 +578,14 @@ fun Markdown(text: String, open: (String, Int?) -> Unit, modifier: Modifier = Mo
             for (block in blocks) when (block) {
                 is Block.Paragraph -> Text(styled(block.spans), style = MaterialTheme.typography.bodyLarge)
                 is Block.Heading -> Text(styled(block.spans), style = if (block.level <= 2) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall)
-                is Block.Code -> Box(Modifier.clip(RoundedCornerShape(8.dp))) { Code(block.text) }
+                is Block.Code -> Column(Modifier.clip(RoundedCornerShape(8.dp)).background(colors.bg)) {
+                    val context = LocalContext.current
+                    Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Muted(block.language, Modifier.weight(1f), lines = 1)
+                        Tap(Glyph.Copy, stringResource(R.string.copy)) { context.copy(block.text) }
+                    }
+                    Code(block.text)
+                }
                 is Block.Entry -> Row(Modifier.padding(start = (block.depth * 16).dp)) {
                     Text(block.marker, Modifier.widthIn(min = 20.dp).padding(end = 4.dp), colors.mu, style = MaterialTheme.typography.bodyLarge)
                     Text(styled(block.spans), style = MaterialTheme.typography.bodyLarge)

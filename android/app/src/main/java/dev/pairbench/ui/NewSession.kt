@@ -27,7 +27,7 @@ fun NewSession(state: State, back: (() -> Unit)? = null, modifier: Modifier = Mo
     val link = state.link
     val last = remember { state.store.get("dir").orEmpty() }
     var chosenWorker by rememberSaveable { mutableStateOf("") }
-    var chosenAgent by rememberSaveable { mutableStateOf("") }
+    var chosenAgent by rememberSaveable { mutableStateOf(state.store.get("agent").orEmpty()) }
     var picked by rememberSaveable { mutableStateOf("") }
     var mode by rememberSaveable { mutableStateOf("smart") }
     var worktree by rememberSaveable { mutableStateOf(state.store.get("worktree") != "false") }
@@ -115,6 +115,7 @@ fun NewSession(state: State, back: (() -> Unit)? = null, modifier: Modifier = Mo
                 Pick(stringResource(R.string.agent), agent?.name ?: stringResource(R.string.no_agent)) { close ->
                     for (a in worker.agents) Choice(a.name, if (a.installed) null else stringResource(R.string.not_installed), a.id == agent?.id, enabled = a.installed) {
                         chosenAgent = a.id
+                        state.store.put("agent", a.id)
                         close()
                     }
                 }
@@ -145,7 +146,7 @@ fun NewSession(state: State, back: (() -> Unit)? = null, modifier: Modifier = Mo
                     }
                 }
                 val modes = MODES.filter { it.first != "code" }
-                Pick(stringResource(R.string.mode), stringResource(modes.find { it.first == mode }!!.second), if (mode == "bypass") colors.er else colors.ink) { close ->
+                if (agent?.ownModes != true) Pick(stringResource(R.string.mode), stringResource(modes.find { it.first == mode }!!.second), if (mode == "bypass") colors.er else colors.ink) { close ->
                     for ((id, name, about) in modes) Choice(stringResource(name), stringResource(about), id == mode, if (id == "bypass") colors.er else colors.ink) {
                         mode = id
                         close()

@@ -21,7 +21,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import okhttp3.OkHttpClient
 
-data class Insert(val session: String, val text: String, val images: List<String> = emptyList())
+data class Insert(val session: String, val text: String, val images: List<String> = emptyList(), val files: List<String> = emptyList())
 data class Target(val path: String, val line: Int? = null)
 data class Plan(val what: Pair<Long, String>?, val problem: String? = null)
 
@@ -29,6 +29,7 @@ data class Plan(val what: Pair<Long, String>?, val problem: String? = null)
 class Box {
     val files = mutableStateListOf<Upload>()
     var sending by mutableStateOf(false)
+    var begun = false
 }
 
 /** What is open on this device. */

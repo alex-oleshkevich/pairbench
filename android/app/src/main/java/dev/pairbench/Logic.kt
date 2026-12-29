@@ -203,6 +203,31 @@ private val KEPT_FILE = Regex("""/[^\n]*/files/[0-9a-z]{8}-[^/\n]+$""", RegexOpt
 fun attachments(prompt: Queued): List<Pair<String, Boolean>> =
     prompt.images.map { it to true } + KEPT_FILE.findAll(prompt.context.orEmpty()).map { it.value to false }
 
+private val CARRIED = Regex("""^[^\n]*?: (/[^\n]*/files/[0-9a-z]{8}-[^/\n]+)$""")
+
+/** The files that open the context of a message, one paragraph each, and what follows them. */
+fun carried(context: String?): Pair<List<String>, String> {
+    val parts = context.orEmpty().split("\n\n")
+    val files = parts.asSequence().map { CARRIED.find(it)?.groupValues?.get(1) }.takeWhile { it != null }.filterNotNull().toList()
+    return files to parts.drop(files.size).joinToString("\n\n")
+}
+
+val SESSION_MENTION = Regex("""@session:([\w-]+)""")
+
+/** The context of a queued message as it is sent again: what was read from its text is read anew, anything else stays. */
+fun recontext(made: String, old: Queued?): String {
+    val rest = old?.takeUnless { SESSION_MENTION.containsMatchIn(it.text) || mentions(it.text).isNotEmpty() }?.let { carried(it.context).second }
+    return listOfNotNull(made, rest).filter { it.isNotEmpty() }.joinToString("\n\n")
+}
+
+fun folded(text: String): String {
+    val lines = text.split('\n')
+    return if (text.length < 4000 && lines.size < 40) text else lines.take(20).joinToString("\n").take(2000) + "…"
+}
+
+fun question(item: Item): String? = (((item.input as? JsonObject)?.get("questions") as? JsonArray)?.firstOrNull() as? JsonObject)
+    ?.let { (it["question"] as? JsonPrimitive)?.contentOrNull }
+
 fun fileName(path: String) = path.substringAfterLast('/').replace(Regex("^[0-9a-z]{8}-"), "")
 
 /** The tool call of each background task: a task has no id of it, only the same words. */

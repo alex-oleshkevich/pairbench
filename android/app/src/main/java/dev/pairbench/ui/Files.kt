@@ -80,10 +80,12 @@ private fun FilesOf(state: State, row: Row, dir: String?, modifier: Modifier) {
 
     LaunchedEffect(state.file) { if (state.file != null) mode = "all" }
 
+    fun latest() = state.link.copy.head?.meta?.snapshots?.let { known -> state.link.copy.entries.lastOrNull { it.kind == "user" && it.id in known }?.id }
+
     LaunchedEffect(row.id, span, spaces, version, mode) {
-        snapshotFlow { state.link.copy.head?.meta?.let { listOf(it.updated, it.inTurn, it.seen, it.extra) } }.conflate().collect {
+        snapshotFlow { state.link.copy.head?.meta?.let { listOf(it.updated, it.inTurn, it.seen, it.extra, latest()) } }.conflate().collect {
             attempt { state.api.session<List<Commit>>(row, "commits", dir = dir) }.onSuccess { commits = it }
-            val wanted: Any = span?.second ?: "all"
+            val wanted: Any = span?.second?.let { if (it == json("last")) obj("turn" to latest()) else it } ?: "all"
             attempt { state.api.session<Changes>(row, "changes", mapOf("span" to wanted, "spaces" to spaces), dir) }
                 .onSuccess {
                     val files = diff(it.text)
@@ -125,7 +127,7 @@ private fun FilesOf(state: State, row: Row, dir: String?, modifier: Modifier) {
                 Drop(span?.first ?: whole, Modifier.weight(1f)) { close ->
                     Choice(whole, on = span == null) { pick(null, null); close() }
                     Choice(unseen) { pick(unseen, json("unseen")); close() }
-                    Choice(last, enabled = turns.isNotEmpty()) { pick(last, obj("turn" to turns[0].id)); close() }
+                    Choice(last, enabled = turns.isNotEmpty()) { pick(last, json("last")); close() }
                     if (turns.size > 1) {
                         Rule()
                         Muted(stringResource(R.string.turns), Modifier.padding(12.dp, 6.dp))

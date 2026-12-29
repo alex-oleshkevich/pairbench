@@ -181,4 +181,30 @@ class FramesTest {
         assertEquals(listOf("первое", "второе", "третье"), seen)
         assertNull(link.problem)
     }
+
+    @Test fun `pieces of a large message are put together`() {
+        lateinit var listener: WebSocketListener
+        val socket = object : WebSocket {
+            override fun request() = Request.Builder().url("http://host").build()
+            override fun queueSize() = 0L
+            override fun send(text: String) = true
+            override fun send(bytes: ByteString) = true
+            override fun close(code: Int, reason: String?) = true
+            override fun cancel() {}
+        }
+        val scope = CoroutineScope(Job() + Dispatchers.Unconfined)
+        val link = Link(scope, { _, heard -> listener = heard; socket }, Memory()) { "#$it" }
+        val random = java.util.Random(1)
+        val title = String(CharArray(200_000) { 'a' + random.nextInt(26) })
+        val packed = ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write("""{"row":{"id":"s","title":"$title"}}""".toByteArray()) } }.toByteArray()
+        assertTrue(packed.size > 2 * PIECE)
+        val seen = mutableListOf<String>()
+        link.onRow = { _, now -> seen += now.title }
+        link.enter("http://host", "k")
+        for (from in packed.indices step PIECE) listener.onMessage(socket, packed.copyOfRange(from, minOf(from + PIECE, packed.size)).toByteString())
+        link.stop()
+        scope.cancel()
+        assertEquals(listOf(title), seen)
+        assertNull(link.problem)
+    }
 }

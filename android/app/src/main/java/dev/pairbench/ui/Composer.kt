@@ -105,11 +105,23 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
 
     fun set(text: String, cursor: Int = text.length) = change(TextFieldValue(text, TextRange(cursor)))
 
+    fun bring(images: List<String>, others: List<String>) {
+        for ((path, image) in images.map { it to true } + others.map { it to false }) {
+            if (files.none { it.path == path }) files.add(Upload(fileName(path), image, 0, path))
+        }
+    }
+
+    // The files of a message that is being edited do not outlive the process by themselves.
+    LaunchedEffect(row.id) {
+        if (!box.begun) editing?.queued?.let { bring(it.images, carried(it.context).first) }
+        box.begun = true
+    }
+
     LaunchedEffect(state.insert, row.id) {
         val wanted = state.insert?.takeIf { it.session == row.id } ?: return@LaunchedEffect
         val old = field.text
         if (wanted.text.isNotEmpty()) set(if (old.isBlank()) wanted.text else "${old.trimEnd()}\n\n${wanted.text}")
-        for (path in wanted.images) files.add(Upload(path.substringAfterLast('/'), true, 0, path))
+        bring(wanted.images, wanted.files)
         state.insert = null
     }
 
@@ -138,6 +150,7 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
         val find = word.drop(1).lowercase()
         if (word.startsWith("/")) {
             (listOf(Model("goal", description = goalAbout)) + head?.agentCommands.orEmpty())
+                .distinctBy { it.id }
                 .filter { find in it.id.lowercase() }
                 .sortedBy { listOf("goal", "compact", "clear").indexOf(it.id).let { at -> if (at < 0) 3 else at } }.take(12)
                 .map { Hint("/${it.id}", it.description, "/${it.id} ") }
@@ -205,7 +218,7 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
         val others = kept.filter { !it.image }.map { attached.format(it.name, it.path) }
         suspend fun asked(mention: String, name: String, about: Any) = attempt { state.api.worker<String>(row.worker, name, about) }
             .onFailure { link.problem = "$mention: ${it.message}" }.getOrNull()
-        val sessions = Regex("""@session:([\w-]+)""").findAll(text).toList().mapNotNull { asked(it.value, "history", it.groupValues[1]) }
+        val sessions = SESSION_MENTION.findAll(text).toList().mapNotNull { asked(it.value, "history", it.groupValues[1]) }
         val named = mentions(text).mapNotNull { (mention, what) -> asked(mention, "mention", mapOf("session" to row.id, "what" to what)) }
         return (others + sessions + named).joinToString("\n\n")
     }
@@ -237,7 +250,7 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
                 val said = (goal ?: text).trim()
                 // A message taken out of the queue keeps what it had besides its text.
                 val asGoal = goal ?: old?.queued?.let { q -> said.takeIf { q.goal != null && q.goal == q.text } }
-                val prompt = Out.prompt(said, kept.filter { it.image }.map { it.path }, context(text, kept).ifEmpty { old?.queued?.context.orEmpty() }, asGoal)
+                val prompt = Out.prompt(said, kept.filter { it.image }.map { it.path }, recontext(context(text, kept), old?.queued), asGoal)
                 var place: Int? = null
                 if (old != null) {
                     if (now) link.to(row.id, Do.unqueue(old.at, old.queued.text))
@@ -288,7 +301,7 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
                                 menu = false
                                 edit(Editing(at, queued))
                                 set(queued.text)
-                                for (path in queued.images) files.add(Upload(path.substringAfterLast('/'), true, 0, path))
+                                bring(queued.images, carried(queued.context).first)
                                 link.to(row.id, Do.edit(at, queued.text))
                             }
                             Choice(stringResource(R.string.unqueue), color = colors.er) { menu = false; link.to(row.id, Do.unqueue(at, queued.text)) }
@@ -352,11 +365,19 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
                 }
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     if (meta != null) {
-                        val mode = MODES.find { it.first == meta.mode } ?: MODES[3]
-                        Drop(stringResource(mode.second), Modifier.weight(1f, false)) { close ->
-                            for ((id, name, about) in MODES) Choice(stringResource(name), stringResource(about), id == meta.mode) {
-                                close()
-                                link.to(row.id, Do.mode(id))
+                        val own = head.agentModes
+                        if (own.isNotEmpty() || worker?.agents?.find { it.id == row.agent }?.ownModes != true) {
+                            val label = if (own.isEmpty()) stringResource((MODES.find { it.first == meta.mode } ?: MODES[3]).second)
+                            else own.find { it.id == meta.agentMode }?.name ?: stringResource(R.string.mode)
+                            Drop(label, Modifier.weight(1f, false)) { close ->
+                                for (mode in own) Choice(mode.name, mode.description, mode.id == meta.agentMode) {
+                                    close()
+                                    link.to(row.id, Do.agentMode(mode.id))
+                                }
+                                if (own.isEmpty()) for ((id, name, about) in MODES) Choice(stringResource(name), stringResource(about), id == meta.mode) {
+                                    close()
+                                    link.to(row.id, Do.mode(id))
+                                }
                             }
                         }
                         Agent(state, row, head, Modifier.weight(1f, false))
@@ -445,6 +466,18 @@ private fun Agent(state: State, row: Row, head: Head, modifier: Modifier) {
         model?.fast?.let { fast ->
             Rule()
             Choice(fast, on = meta.tuning.fast) { close(); tune(meta.model, meta.tuning.copy(fast = !meta.tuning.fast)) }
+        }
+        for (option in head.agentOptions) {
+            fun choose(value: String) {
+                close()
+                link.to(row.id, Do.agentOption(option.id, value))
+            }
+            Rule()
+            if (option.values.map { it.id } == listOf("true", "false")) Choice(option.name, on = option.value == "true") { choose((option.value != "true").toString()) }
+            else {
+                Muted(option.name, Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                for (value in option.values) Choice(value.name, on = value.id == option.value) { choose(value.id) }
+            }
         }
     }
 }

@@ -105,6 +105,7 @@ val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
     val snapshots: Map<String, String> = emptyMap(),
     val updated: Long = 0,
     val mode: String = "smart",
+    @SerialName("agent_mode") val agentMode: String? = null,
     val model: String? = null,
     @SerialName("in_turn") val inTurn: Boolean = false,
     val queue: List<Queued> = emptyList(),
@@ -122,6 +123,8 @@ val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
     val failed: String? get() = ((lastEnd as? JsonObject)?.get("failed") as? JsonPrimitive)?.contentOrNull
 }
 
+@Serializable data class AgentOption(val id: String, val name: String = id, val values: List<Model> = emptyList(), val value: String = "")
+
 @Serializable data class Head(
     val meta: Meta = Meta(),
     val requests: List<Request> = emptyList(),
@@ -129,6 +132,8 @@ val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
     val plan: List<PlanEntry> = emptyList(),
     val models: List<Model> = emptyList(),
     @SerialName("agent_commands") val agentCommands: List<Model> = emptyList(),
+    @SerialName("agent_modes") val agentModes: List<Model> = emptyList(),
+    @SerialName("agent_options") val agentOptions: List<AgentOption> = emptyList(),
     @SerialName("current_model") val currentModel: String? = null,
     @SerialName("status_line") val statusLine: String = "",
     val interrupting: Boolean = false,
@@ -156,7 +161,7 @@ val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
 )
 @Serializable data class Badge(val number: Long)
 
-@Serializable data class AgentInfo(val id: String, val name: String = id, val installed: Boolean = true)
+@Serializable data class AgentInfo(val id: String, val name: String = id, val installed: Boolean = true, @SerialName("own_modes") val ownModes: Boolean = false)
 @Serializable data class Worker(
     val name: String,
     val agents: List<AgentInfo> = emptyList(),
@@ -335,6 +340,8 @@ object Do {
     fun answer(request: String, answer: JsonObject, forSession: Boolean = false) =
         obj("answer" to obj("request" to request, "answer" to answer, "remember" to if (forSession) "session" else "once"))
     fun mode(mode: String) = obj("mode" to mode)
+    fun agentMode(id: String) = obj("agent_mode" to id)
+    fun agentOption(id: String, value: String) = obj("agent_option" to listOf(id, value))
     fun unread(value: Boolean) = obj("unread" to value)
     fun sendNow(at: Int, text: String) = obj("send_now" to obj("at" to at, "text" to text))
     fun unqueue(at: Int, text: String) = obj("unqueue" to obj("at" to at, "text" to text))

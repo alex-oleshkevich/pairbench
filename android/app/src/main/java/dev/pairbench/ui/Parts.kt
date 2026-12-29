@@ -55,6 +55,7 @@ enum class Glyph(val path: String) {
     File("M6 3h8l4 4v14H6zM14 3v4h4"),
     Folder("M3 6h6l2 2h10v11H3z"),
     Check("M5 12.5l4.5 4.5L19 7.5"),
+    Copy("M9 9h11v11H9zM5 15H4V4h11v1"),
     Reload("M19 12a7 7 0 1 1-2-5M19 4v4h-4"),
     Link("M10 14l4-4M8 11l-2 2a3.5 3.5 0 0 0 5 5l2-2M16 13l2-2a3.5 3.5 0 0 0-5-5l-2 2"),
     More("M6 12h.01M12 12h.01M18 12h.01"),

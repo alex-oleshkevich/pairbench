@@ -80,7 +80,11 @@ fun Secrets(state: State) {
         }
         if (vault.secrets.isEmpty()) Muted(stringResource(R.string.no_secrets))
         for ((name, secret) in vault.secrets) {
-            val how = if (secret.give) stringResource(R.string.secret_given) else stringResource(R.string.secret_put, secret.sites.joinToString())
+            val how = when {
+                secret.give -> stringResource(R.string.secret_given)
+                secret.sites.isEmpty() -> stringResource(R.string.secret_mcp)
+                else -> stringResource(R.string.secret_put, secret.sites.joinToString())
+            }
             Entry(name, "$how. ${inProjects(secret.projects)}", { editing = name }) { held.drop("secret", name) }
         }
         if (vault.uses.isNotEmpty()) {
@@ -108,7 +112,6 @@ private fun SecretForm(state: State, old: String, vault: Vault, close: () -> Uni
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val exists = stringResource(R.string.name_exists)
-    val noSite = stringResource(R.string.need_site)
     val badHeader = stringResource(R.string.bad_header)
     val ready = !busy && name.isNotEmpty() && (old.isNotEmpty() || value.isNotEmpty() && name.matches(Regex("[A-Z0-9_]+")))
 
@@ -116,7 +119,6 @@ private fun SecretForm(state: State, old: String, vault: Vault, close: () -> Uni
         val to = sites(sites)
         error = when {
             old.isEmpty() && name in vault.secrets -> exists
-            !give && to.isEmpty() -> noSite
             !give && header.isNotEmpty() && !(':' in header && "{}" in header) -> badHeader
             else -> ""
         }
