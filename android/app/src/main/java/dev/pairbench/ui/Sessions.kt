@@ -1,0 +1,244 @@
+package dev.pairbench.ui
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.pairbench.Do
+import dev.pairbench.R
+import dev.pairbench.Row
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+data class Groups(val pinned: List<Row>, val projects: List<Pair<String, List<Row>>>, val later: List<Row>, val done: List<Row>)
+
+fun isLater(row: Row, now: Long) =
+    row.folder?.startsWith("later:") == true && (row.folder.drop(6).toLongOrNull() ?: 0) > now && row.state != "waiting"
+
+fun groups(rows: Collection<Row>, now: Long, find: String = ""): Groups {
+    val all = rows.filter { it.beside == null }
+        .filter { find.isBlank() || it.title.contains(find.trim(), true) || it.project.contains(find.trim(), true) || it.branch?.contains(find.trim(), true) == true }
+        .sortedByDescending { it.updated }
+    val open = all.filter { !it.archived }
+    return Groups(
+        open.filter { it.folder == "pinned" },
+        open.filter { it.folder != "pinned" && !isLater(it, now) }.groupBy { it.project }.toList(),
+        open.filter { it.folder != "pinned" && isLater(it, now) },
+        all.filter { it.archived },
+    )
+}
+
+fun folderName(path: String) = path.trimEnd('/').substringAfterLast('/').ifEmpty { path }
+
+@Composable
+fun ago(time: Long, now: Long): String {
+    val seconds = maxOf(0, now - time)
+    val locale = Locale.forLanguageTag("ru")
+    return when {
+        seconds < 60 -> stringResource(R.string.now)
+        seconds < 3600 -> stringResource(R.string.minutes, seconds / 60)
+        seconds < 86400 -> stringResource(R.string.hours, seconds / 3600)
+        seconds < 172800 -> stringResource(R.string.yesterday)
+        else -> SimpleDateFormat(if (seconds < 604800) "EE" else "d MMM", locale).format(Date(time * 1000))
+    }
+}
+
+@Composable
+fun SessionList(state: State, modifier: Modifier = Modifier) {
+    val link = state.link
+    val now = now()
+    var finding by rememberSaveable { mutableStateOf(false) }
+    var find by rememberSaveable { mutableStateOf("") }
+    var renamed by remember { mutableStateOf<Row?>(null) }
+    var openLater by rememberSaveable { mutableStateOf(false) }
+    var openDone by rememberSaveable { mutableStateOf(false) }
+    val groups by remember(now) { derivedStateOf { groups(link.rows.values, now, find) } }
+
+    Column(modifier.fillMaxSize()) {
+        Header(stringResource(R.string.sessions)) {
+            Tap(Glyph.Search, stringResource(R.string.search)) { finding = !finding; find = "" }
+            Tap(Glyph.Gear, stringResource(R.string.settings)) { state.settings = "" }
+            Tap(Glyph.Plus, stringResource(R.string.new_session)) { state.open(null); state.creating = true }
+        }
+        if (finding) Field(find, { find = it }, stringResource(R.string.search_sessions), Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+        ConnectionNote(state)
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+            @Composable
+            fun row(row: Row) = SessionRow(state, row, now) { renamed = row }
+            if (groups.pinned.isNotEmpty()) {
+                item("h-pinned") { Group(stringResource(R.string.pinned)) }
+                items(groups.pinned, { it.id }) { row(it) }
+            }
+            for ((project, rows) in groups.projects) {
+                item("h-$project") { Group(folderName(project)) }
+                items(rows, { it.id }) { row(it) }
+            }
+            if (link.rows.isEmpty()) item("empty") {
+                Muted(stringResource(if (link.status == dev.pairbench.Status.Open) R.string.no_sessions else R.string.loading), Modifier.padding(16.dp), MaterialTheme.typography.bodyMedium)
+            }
+            if (groups.later.isNotEmpty()) {
+                item("h-later") { Group(stringResource(R.string.later), groups.later.size, openLater) { openLater = !openLater } }
+                if (openLater) items(groups.later, { it.id }) { row(it) }
+            }
+            if (groups.done.isNotEmpty()) {
+                item("h-done") { Group(stringResource(R.string.done_group), groups.done.size, openDone) { openDone = !openDone } }
+                if (openDone || find.isNotBlank()) items(groups.done, { it.id }) { row(it) }
+            }
+        }
+    }
+    renamed?.let { RenameDialog(state, it) { renamed = null } }
+}
+
+@Composable
+private fun Group(name: String, count: Int? = null, open: Boolean = false, onClick: (() -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .heightIn(min = 40.dp).padding(start = 16.dp, end = 16.dp, top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(name, style = MaterialTheme.typography.labelMedium, color = colors.mu, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (count != null) {
+            Muted("  $count")
+            Spacer(Modifier.width(4.dp))
+            Mark(if (open) Glyph.Chevron else Glyph.Right, 14.dp, colors.mu)
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SessionRow(state: State, row: Row, now: Long, rename: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    val current = state.link.current == row.id
+    val swipe = rememberSwipeToDismissBoxState()
+    val scope = rememberCoroutineScope()
+    SwipeToDismissBox(
+        swipe,
+        onDismiss = {
+            if (it == SwipeToDismissBoxValue.StartToEnd) state.link.to(row.id, Do.folder(if (row.folder == "pinned") null else "pinned"))
+            else if (it == SwipeToDismissBoxValue.EndToStart) state.link.to(row.id, Do.done(!row.archived))
+            scope.launch { swipe.reset() }
+        },
+        backgroundContent = {
+            val end = swipe.dismissDirection == SwipeToDismissBoxValue.EndToStart
+            if (swipe.dismissDirection != SwipeToDismissBoxValue.Settled) {
+                Box(Modifier.fillMaxSize().background(colors.acs).padding(horizontal = 20.dp), if (end) Alignment.CenterEnd else Alignment.CenterStart) {
+                    Text(
+                        stringResource(if (end) if (row.archived) R.string.undone else R.string.finish else if (row.folder == "pinned") R.string.unpin else R.string.pin),
+                        color = colors.ac, style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
+        },
+    ) {
+        Box(Modifier.background(colors.sf)) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 6.dp).clip(RoundedCornerShape(10.dp))
+                    .background(if (current) colors.acs else Color.Transparent)
+                    .combinedClickable(onLongClick = { menu = true }) { state.open(row.id) }
+                    .heightIn(min = 56.dp).padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.width(16.dp)) {
+                    when (row.state) {
+                        "running" -> CircularProgressIndicator(Modifier.size(10.dp), colors.ac, 1.5.dp)
+                        "waiting" -> Dot(colors.wa)
+                        "failed" -> Dot(colors.er)
+                        else -> if (row.unread) Dot(colors.ac)
+                    }
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        row.title.ifEmpty { stringResource(R.string.new_session) },
+                        style = MaterialTheme.typography.bodyLarge, fontWeight = if (row.unread) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    val (word, color) = when (row.state) {
+                        "waiting" -> stringResource(R.string.state_waiting) to colors.wa
+                        "failed" -> stringResource(R.string.state_failed) to colors.er
+                        "running" -> stringResource(R.string.state_running) to colors.mu
+                        else -> stringResource(R.string.state_ready) to colors.mu
+                    }
+                    val place = row.branch ?: folderName(row.project)
+                    Text("$word · $place", color = color, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.width(8.dp))
+                Muted(ago(row.updated, now))
+            }
+            SessionMenu(state, row, menu, { menu = false }, rename)
+        }
+    }
+}
+
+private fun later(hours: Int): Long = Calendar.getInstance().run {
+    if (hours > 0) add(Calendar.HOUR_OF_DAY, hours)
+    else {
+        add(Calendar.DAY_OF_MONTH, 1)
+        set(Calendar.HOUR_OF_DAY, 9)
+        set(Calendar.MINUTE, 0)
+    }
+    timeInMillis / 1000
+}
+
+@Composable
+fun SessionMenu(state: State, row: Row, open: Boolean, close: () -> Unit, rename: () -> Unit) {
+    var sure by remember(open) { mutableStateOf(false) }
+    val link = state.link
+    val context = LocalContext.current
+    fun run(work: () -> Unit) {
+        close()
+        work()
+    }
+    DropdownMenu(open, close) {
+        if (sure) {
+            Muted(stringResource(R.string.delete_sure), Modifier.widthIn(max = 260.dp).padding(horizontal = 12.dp, vertical = 8.dp), MaterialTheme.typography.bodyMedium)
+            Choice(stringResource(R.string.delete), color = colors.er) { run { link.to(row.id, Do.delete) } }
+            Choice(stringResource(R.string.cancel)) { sure = false }
+        } else {
+            Choice(stringResource(R.string.rename)) { run(rename) }
+            Choice(stringResource(if (row.folder == "pinned") R.string.unpin else R.string.pin)) { run { link.to(row.id, Do.folder(if (row.folder == "pinned") null else "pinned")) } }
+            if (row.folder?.startsWith("later:") == true) {
+                Choice(stringResource(R.string.unsnooze)) { run { link.to(row.id, Do.folder(null)) } }
+            } else {
+                Choice(stringResource(R.string.later_hours)) { run { link.to(row.id, Do.folder("later:${later(3)}")) } }
+                Choice(stringResource(R.string.later_tomorrow)) { run { link.to(row.id, Do.folder("later:${later(0)}")) } }
+            }
+            Choice(stringResource(R.string.mark_unread)) { run { link.to(row.id, Do.unread(true)) } }
+            Choice(stringResource(R.string.duplicate)) { run { state.run { state.open(link.duplicate(row.id)) } } }
+            Choice(stringResource(if (row.archived) R.string.undone else R.string.finish)) { run { link.to(row.id, Do.done(!row.archived)) } }
+            Rule()
+            Choice(stringResource(R.string.delete), color = colors.er) { sure = true }
+        }
+    }
+}
+
+@Composable
+fun RenameDialog(state: State, row: Row, close: () -> Unit) {
+    var title by remember(row.id) { mutableStateOf(row.title) }
+    fun save() {
+        if (title.isNotBlank()) state.link.to(row.id, Do.rename(title.trim()))
+        close()
+    }
+    Sheet(stringResource(R.string.session_title), close, stringResource(R.string.save), title.isNotBlank(), ::save) {
+        Field(title, { title = it }, stringResource(R.string.session_title), onDone = ::save)
+    }
+}

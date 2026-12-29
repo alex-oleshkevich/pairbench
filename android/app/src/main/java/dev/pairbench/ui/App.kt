@@ -1,0 +1,190 @@
+package dev.pairbench.ui
+
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import dev.pairbench.R
+import dev.pairbench.Row
+import dev.pairbench.Status
+import kotlinx.coroutines.CancellationException
+
+@Composable
+fun App(state: State) {
+    val dark = when (state.theme) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
+    Theme(dark) {
+        Surface(Modifier.fillMaxSize(), color = colors.sf) {
+            Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                val link = state.link
+                if (link.status == Status.Out || link.status == Status.Refused || state.entrance != null) {
+                    PredictiveBackHandler(state.entrance != null) { it.collect {}; state.entrance = null }
+                    Enter(state)
+                } else Workspace(state)
+                link.problem?.let { problem ->
+                    Snackbar(
+                        Modifier.align(Alignment.BottomCenter).padding(12.dp),
+                        action = { TextButton({ link.problem = null }) { Text(stringResource(R.string.close)) } },
+                    ) { Text(problem) }
+                }
+            }
+        }
+    }
+}
+
+/** Follows the finger of the system back gesture. */
+@Composable
+private fun Returning(enabled: Boolean, back: () -> Unit, content: @Composable () -> Unit) {
+    var progress by remember { mutableFloatStateOf(0f) }
+    PredictiveBackHandler(enabled) { events ->
+        try {
+            events.collect { progress = it.progress }
+            back()
+        } catch (e: CancellationException) {
+            throw e
+        } finally {
+            progress = 0f
+        }
+    }
+    Box(Modifier.fillMaxSize().graphicsLayer { translationX = progress * size.width * .15f; scaleX = 1 - progress * .05f; scaleY = 1 - progress * .05f }) { content() }
+}
+
+@Composable
+fun Workspace(state: State) {
+    val link = state.link
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val width = maxWidth
+        val row = link.current?.let { link.rows[it] }
+        if (state.settings != null) {
+            val back = { state.settings = if (state.settings.isNullOrEmpty()) null else "" }
+            Returning(true, back) { Settings(state, back) }
+        } else if (width >= 600.dp) {
+            Row(Modifier.fillMaxSize()) {
+                SessionList(state, Modifier.width(if (width >= 840.dp) 280.dp else 260.dp))
+                VerticalDivider(color = colors.ln)
+                if (row == null) NewSession(state, modifier = Modifier.weight(1f))
+                else key(row.id) {
+                    if (width >= 840.dp) Split(state, row, Modifier.weight(1f))
+                    else Returning(state.work, { state.work = false }) { Single(state, row, null, Modifier.fillMaxSize()) }
+                }
+            }
+        } else if (row != null) {
+            val back = { if (state.work) state.work = false else state.open(null) }
+            Returning(true, back) { key(row.id) { Single(state, row, back, Modifier.fillMaxSize()) } }
+        } else if (state.creating || link.current != null) {
+            Returning(true, { state.open(null) }) {
+                if (link.current != null) Column {
+                    Header(stringResource(R.string.loading), { state.open(null) })
+                    ConnectionNote(state)
+                } else NewSession(state, { state.open(null) })
+            }
+        } else SessionList(state)
+    }
+}
+
+/** Agent and working area side by side; the border between them is dragged. */
+@Composable
+private fun Split(state: State, row: Row, modifier: Modifier) {
+    var panel by remember { mutableStateOf(true) }
+    BoxWithConstraints(modifier) {
+        val total = constraints.maxWidth.toFloat()
+        Row(Modifier.fillMaxSize()) {
+            Column(if (panel) Modifier.fillMaxWidth(state.split) else Modifier.weight(1f)) {
+                AgentHeader(state, row, null, panel) { panel = !panel }
+                Agent(state, row, Modifier.weight(1f))
+            }
+            if (panel) {
+                val name = stringResource(R.string.agent_width)
+                Box(
+                    Modifier.width(16.dp).fillMaxHeight().semantics { contentDescription = name }.pointerInput(total) {
+                        detectHorizontalDragGestures(onDragEnd = { state.store.put("split", state.split.toString()) }) { _, by ->
+                            state.split = (state.split + by / total).coerceIn(.25f, .75f)
+                        }
+                    },
+                    Alignment.Center,
+                ) {
+                    VerticalDivider(color = colors.ln)
+                    Box(Modifier.size(5.dp, 36.dp).background(colors.ln, androidx.compose.foundation.shape.CircleShape))
+                }
+                Work(state, row, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/** One of the two parts at a time. */
+@Composable
+private fun Single(state: State, row: Row, back: (() -> Unit)?, modifier: Modifier) {
+    Column(modifier) {
+        AgentHeader(state, row, back ?: if (state.work) ({ state.work = false }) else null, state.work) { state.work = !state.work }
+        if (state.work) Work(state, row, Modifier.weight(1f)) else Agent(state, row, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun AgentHeader(state: State, row: Row, back: (() -> Unit)?, on: Boolean, toggle: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    Header(row.title.ifEmpty { stringResource(R.string.new_session) }, back, listOfNotNull(folderName(row.project), row.branch).joinToString(" · ")) {
+        Tap(Glyph.Panel, stringResource(R.string.work_area), tint = if (on) colors.ac else colors.ink, onClick = toggle)
+        Box {
+            Tap(Glyph.More, stringResource(R.string.session_menu)) { menu = true }
+            SessionMenu(state, row, menu, { menu = false }) { renaming = true }
+        }
+    }
+    Rule()
+    if (renaming) RenameDialog(state, row) { renaming = false }
+}
+
+@Composable
+fun ConnectionNote(state: State) {
+    val link = state.link
+    if (link.status == Status.Open) return
+    val unsent = link.commands.count { !it.accepted }
+    Text(
+        stringResource(R.string.no_link_to_host) + if (unsent > 0) " " + stringResource(R.string.unsent, unsent) else "",
+        Modifier.fillMaxWidth().background(colors.was).padding(16.dp, 8.dp), colors.wa, style = MaterialTheme.typography.bodySmall,
+    )
+}
+
+@Composable
+private fun Agent(state: State, row: Row, modifier: Modifier) {
+    val link = state.link
+    Column(modifier.fillMaxWidth()) {
+        ConnectionNote(state)
+        val worker = link.workers[row.worker]
+        if (link.status == Status.Open && worker?.online == false) Text(stringResource(R.string.worker_offline, row.worker), Modifier.padding(16.dp, 6.dp), colors.wa)
+        Feed(state, row, Modifier.weight(1f))
+        Column(Modifier.widthIn(max = 860.dp).align(Alignment.CenterHorizontally)) { Composer(state, row) }
+    }
+}
+
+@Composable
+fun Work(state: State, row: Row, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxSize()) {
+        Tabs(
+            listOf(
+                "files" to stringResource(R.string.tab_files), "terminal" to stringResource(R.string.tab_terminal), "pull" to "PR",
+                "browser" to stringResource(R.string.tab_browser), "device" to stringResource(R.string.tab_device),
+            ),
+            state.tab,
+        ) { state.tab = it }
+        when (state.tab) {
+            "terminal" -> Terminals(state, row)
+            "pull" -> PullPanel(state, row)
+            "browser" -> Remote(state, row, false)
+            "device" -> Remote(state, row, true)
+            else -> Files(state, row)
+        }
+    }
+}

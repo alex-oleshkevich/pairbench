@@ -1,0 +1,336 @@
+package dev.pairbench.ui
+
+import androidx.compose.ui.platform.LocalResources
+import dev.pairbench.R
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.pairbench.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+val MODES = listOf(
+    Triple("ask", R.string.mode_ask, R.string.mode_ask_about),
+    Triple("plan", R.string.mode_plan, R.string.mode_plan_about),
+    Triple("code", R.string.mode_code, R.string.mode_code_about),
+    Triple("smart", R.string.mode_smart, R.string.mode_smart_about),
+    Triple("bypass", R.string.mode_bypass, R.string.mode_bypass_about),
+)
+private val EFFORTS = mapOf(
+    "minimal" to R.string.effort_minimal, "low" to R.string.effort_low, "medium" to R.string.effort_medium,
+    "high" to R.string.effort_high, "xhigh" to R.string.effort_xhigh, "max" to R.string.effort_max,
+)
+private const val PART = 192 * 1024
+
+private class Upload(val name: String, val image: Boolean, val size: Long, path: String = "") {
+    var path by mutableStateOf(path)
+    var done by mutableLongStateOf(0L)
+    var error by mutableStateOf<String?>(null)
+}
+
+private data class Hint(val label: String, val about: String, val insert: String)
+
+/** The `@word` or `/word` that ends at the cursor. */
+fun typed(before: String): String {
+    val word = Regex("""(?:^|\s)([@/]\S*)$""").find(before)?.groupValues?.get(1).orEmpty()
+    return if (word.startsWith("/") && before.trimStart() != word) "" else word
+}
+
+@Composable
+fun Composer(state: State, row: Row, modifier: Modifier = Modifier) {
+    val link = state.link
+    val head = link.copy.head
+    val meta = head?.meta
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val worker = link.workers[row.worker]
+    val draft = "draft.${row.id}"
+    var field by remember(row.id) { mutableStateOf(state.store.get(draft).orEmpty().let { TextFieldValue(it, TextRange(it.length)) }) }
+    val files = remember(row.id) { mutableStateListOf<Upload>() }
+    var names by remember(row.id) { mutableStateOf<List<String>?>(null) }
+    var editing by remember(row.id) { mutableStateOf<Pair<Int, String>?>(null) }
+    var sending by remember(row.id) { mutableStateOf(false) }
+    val loading = files.any { it.path.isEmpty() && it.error == null }
+    val ready = (field.text.isNotBlank() || files.any { it.path.isNotEmpty() }) && !loading && !sending
+
+    fun change(value: TextFieldValue) {
+        field = value
+        state.store.put(draft, value.text.ifEmpty { null })
+    }
+
+    fun set(text: String, cursor: Int = text.length) = change(TextFieldValue(text, TextRange(cursor)))
+
+    LaunchedEffect(state.insert, row.id) {
+        val wanted = state.insert?.takeIf { it.session == row.id } ?: return@LaunchedEffect
+        val old = field.text
+        set(if (old.isBlank()) wanted.text else "${old.trimEnd()}\n\n${wanted.text}")
+        for (path in wanted.images) files.add(Upload(path.substringAfterLast('/'), true, 0, path))
+        state.insert = null
+    }
+
+    val word = typed(field.text.take(field.selection.start))
+    LaunchedEffect(word.startsWith("@"), row.id) {
+        if (word.startsWith("@") && names == null) names = attempt { state.api.session<List<String>>(row, "files") }.getOrNull()
+    }
+    val goalAbout = stringResource(R.string.goal_about)
+    val sessionAbout = stringResource(R.string.session)
+    val hints = if (word.isEmpty()) emptyList() else {
+        val find = word.drop(1).lowercase()
+        if (word.startsWith("/")) {
+            (listOf(Model("goal", description = goalAbout)) + head?.agentCommands.orEmpty())
+                .filter { find in it.id.lowercase() }.take(12)
+                .map { Hint("/${it.id}", it.description, "/${it.id} ") }
+        } else {
+            val found = names.orEmpty().filter { find in it.lowercase() }
+                .sortedWith(compareBy({ !it.substringAfterLast('/').lowercase().startsWith(find) }, { it.length }))
+            found.take(9).map { Hint(it.substringAfterLast('/'), it, "@$it ") } +
+                link.rows.values.filter { it.id != row.id && it.worker == row.worker && find in it.title.lowercase() }.take(4)
+                    .map { Hint(it.title, sessionAbout, "@session:${it.id} ") }
+        }
+    }
+
+    fun add(uris: List<Uri>) {
+        for (uri in uris) state.run {
+            val resolver = context.contentResolver
+            var name = "file"
+            var size = 0L
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use {
+                if (it.moveToFirst()) {
+                    name = it.getString(0) ?: name
+                    size = it.getLong(1)
+                }
+            }
+            name = name.replace('/', '_')
+            val shown = Upload(name, resolver.getType(uri)?.startsWith("image/") == true, size)
+            files.add(shown)
+            val unique = "${System.currentTimeMillis().toString(36)}-$name"
+            attempt {
+                val stream = withContext(Dispatchers.IO) { resolver.openInputStream(uri) } ?: error(resources.getString(R.string.unreadable))
+                stream.use {
+                    var from = 0L
+                    var path = ""
+                    val part = ByteArray(PART)
+                    do {
+                        val count = withContext(Dispatchers.IO) {
+                            var got = 0
+                            while (got < PART) {
+                                val more = stream.read(part, got, PART - got)
+                                if (more < 0) break
+                                got += more
+                            }
+                            got
+                        }
+                        if (count == 0 && from > 0) break
+                        val data = Base64.encodeToString(part, 0, count, Base64.NO_WRAP)
+                        path = state.api.session(row, "keep", mapOf("name" to unique, "from" to from, "data" to data))
+                        from += count
+                        shown.done = from
+                    } while (count == PART)
+                    shown.path = path
+                }
+            }.onFailure { shown.error = it.message }
+        }
+    }
+
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { add(it) }
+    val documents = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { add(it) }
+    val attached = stringResource(R.string.attached_file)
+
+    fun send(now: Boolean) {
+        if (!ready) return
+        sending = true
+        val text = field.text.trim()
+        val kept = files.filter { it.path.isNotEmpty() }
+        state.run {
+            try {
+                val others = kept.filter { !it.image }.map { attached.format(it.name, it.path) }
+                val about = Regex("""@session:([\w-]+)""").findAll(text).map { it.groupValues[1] }.toList()
+                    .mapNotNull { attempt { state.api.worker<String>(row.worker, "history", it) }.getOrNull() }
+                val goal = Regex("""^/goal\s+([\s\S]+)""").find(text)?.groupValues?.get(1)
+                val prompt = Out.prompt((goal ?: text).trim(), kept.filter { it.image }.map { it.path }, (others + about).joinToString("\n\n"), goal)
+                editing?.let { link.to(row.id, Do.unqueue(it.first, it.second)) }
+                editing = null
+                link.to(row.id, Do.submit(prompt, now))
+                set("")
+                files.clear()
+            } finally {
+                sending = false
+            }
+        }
+    }
+
+    Column(modifier.fillMaxWidth().padding(horizontal = 10.dp).padding(bottom = 10.dp), Arrangement.spacedBy(6.dp)) {
+        if (hints.isNotEmpty()) Card(Modifier.heightIn(max = 260.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                for (hint in hints) Column(
+                    Modifier.fillMaxWidth().clickable {
+                        val end = field.selection.start
+                        val start = end - word.length
+                        set(field.text.substring(0, start) + hint.insert + field.text.substring(end), start + hint.insert.length)
+                    }.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 6.dp),
+                    Arrangement.Center,
+                ) {
+                    Text(hint.label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (hint.about.isNotEmpty()) Muted(hint.about, lines = 1)
+                }
+            }
+        }
+        val input = RoundedCornerShape(14.dp)
+        Column(Modifier.fillMaxWidth().clip(input).background(colors.sf).border(1.dp, colors.ln, input).padding(6.dp)) {
+            for ((at, queued) in meta?.queue.orEmpty().withIndex()) {
+                Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Muted(queued.text, Modifier.weight(1f), MaterialTheme.typography.bodyMedium, 1)
+                    TextButton({ link.to(row.id, Do.sendNow(at, queued.text)) }) { Text(stringResource(R.string.send_now)) }
+                    Drop("") { close ->
+                        Choice(stringResource(R.string.change)) {
+                            close()
+                            editing = at to queued.text
+                            set(queued.text)
+                            link.to(row.id, Do.edit(at, queued.text))
+                        }
+                        Choice(stringResource(R.string.unqueue), color = colors.er) { close(); link.to(row.id, Do.unqueue(at, queued.text)) }
+                    }
+                }
+                Rule()
+            }
+            if (meta?.queuePaused == true && meta.queue.isNotEmpty()) TextButton({ link.to(row.id, Do.resumeQueue) }) { Text(stringResource(R.string.resume_queue)) }
+            meta?.goal?.let { Note(stringResource(R.string.goal, it), stringResource(R.string.drop)) { link.to(row.id, Do.dropGoal) } }
+            meta?.switch?.let { switch ->
+                val name = worker?.agents?.find { it.id == switch.agent }?.name ?: switch.agent
+                Note(stringResource(R.string.next_agent, name), stringResource(R.string.cancel)) { link.switchTo(row.id, row.agent) }
+            }
+            for (file in files) {
+                Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Mark(Glyph.File, 16.dp, colors.mu)
+                    Spacer(Modifier.width(8.dp))
+                    Text(file.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    when {
+                        file.error != null -> Text(stringResource(R.string.not_uploaded), color = colors.er, style = MaterialTheme.typography.bodySmall)
+                        file.path.isEmpty() -> Muted("${if (file.size > 0) file.done * 100 / file.size else 0} %")
+                    }
+                    Tap(Glyph.Close, stringResource(R.string.remove)) { files.remove(file) }
+                }
+                file.error?.let { Problem(it, Modifier.padding(start = 8.dp)) }
+            }
+            val style = MaterialTheme.typography.bodyLarge.copy(color = colors.ink)
+            val placeholder = stringResource(R.string.write_agent)
+            BasicTextField(
+                field, ::change,
+                Modifier.fillMaxWidth().heightIn(max = 160.dp).padding(horizontal = 8.dp, vertical = 8.dp).semantics { contentDescription = placeholder },
+                textStyle = style,
+                cursorBrush = SolidColor(colors.ac),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                decorationBox = { inner ->
+                    Box {
+                        if (field.text.isEmpty()) Text(placeholder, color = colors.mu, style = style)
+                        inner()
+                    }
+                },
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                var attaching by remember { mutableStateOf(false) }
+                Box {
+                    Tap(Glyph.Clip, stringResource(R.string.attach)) { attaching = true }
+                    DropdownMenu(attaching, { attaching = false }) {
+                        Choice(stringResource(R.string.from_gallery)) {
+                            attaching = false
+                            gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                        }
+                        Choice(stringResource(R.string.from_files)) { attaching = false; documents.launch(arrayOf("*/*")) }
+                    }
+                }
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    if (meta != null) {
+                        val mode = MODES.find { it.first == meta.mode } ?: MODES[3]
+                        Drop(stringResource(mode.second), Modifier.weight(1f, false)) { close ->
+                            for ((id, name, about) in MODES) Choice(stringResource(name), stringResource(about), id == meta.mode) {
+                                close()
+                                link.to(row.id, Do.mode(id))
+                            }
+                        }
+                        Agent(state, row, head, Modifier.weight(1f, false))
+                    }
+                }
+                if (meta?.inTurn == true) {
+                    Tap(Glyph.Stop, stringResource(R.string.stop), enabled = head.interrupting != true) { link.to(row.id, Do.stop) }
+                    if (ready) Tap(Glyph.Play, stringResource(R.string.send_now), tint = colors.ac) { send(true) }
+                }
+                val sendName = stringResource(if (meta?.inTurn == true) R.string.enqueue else R.string.send)
+                FilledIconButton(
+                    { send(false) }, Modifier.size(44.dp).semantics { contentDescription = sendName },
+                    enabled = ready, shape = RoundedCornerShape(12.dp),
+                    colors = IconButtonDefaults.filledIconButtonColors(colors.ac, colors.on, colors.bg, colors.mu),
+                ) { Mark(Glyph.Up) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Note(text: String, action: String, onClick: () -> Unit) {
+    Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, Modifier.weight(1f), colors.ac, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        TextButton(onClick) { Text(action) }
+    }
+}
+
+@Composable
+private fun Agent(state: State, row: Row, head: Head, modifier: Modifier) {
+    val link = state.link
+    val meta = head.meta
+    val agents = link.workers[row.worker]?.agents.orEmpty()
+    val next = meta.switch?.agent ?: row.agent
+    val model = head.models.find { it.id == (head.currentModel ?: meta.model) }
+    fun tune(model: String?, tuning: Tuning) = link.to(row.id, Do.models(model, tuning))
+    Drop(model?.name ?: agents.find { it.id == next }?.name ?: next, modifier) { close ->
+        for (agent in agents) Choice(agent.name, if (agent.installed) null else stringResource(R.string.not_installed), agent.id == next, enabled = agent.installed) {
+            close()
+            link.switchTo(row.id, agent.id)
+        }
+        if (head.models.isNotEmpty()) Rule()
+        for (m in head.models) Choice(m.name, m.description, m.id == model?.id) {
+            close()
+            tune(m.id, meta.tuning)
+        }
+        if (!model?.efforts.isNullOrEmpty()) {
+            Rule()
+            Muted(stringResource(R.string.reasoning), Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+            Choice(stringResource(R.string.effort_usual), on = meta.tuning.effort == null) { close(); tune(meta.model, meta.tuning.copy(effort = null)) }
+            for (effort in model.efforts) Choice(EFFORTS[effort]?.let { stringResource(it) } ?: effort, on = meta.tuning.effort == effort) {
+                close()
+                tune(meta.model, meta.tuning.copy(effort = effort))
+            }
+        }
+        model?.fast?.let { fast ->
+            Rule()
+            Choice(fast, on = meta.tuning.fast) { close(); tune(meta.model, meta.tuning.copy(fast = !meta.tuning.fast)) }
+        }
+    }
+}

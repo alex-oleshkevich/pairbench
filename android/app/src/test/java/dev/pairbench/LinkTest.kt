@@ -1,0 +1,149 @@
+package dev.pairbench
+
+import kotlinx.coroutines.*
+import okhttp3.OkHttpClient
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.Executors
+import kotlin.concurrent.thread
+
+private fun free() = ServerSocket(0).use { it.localPort }
+
+/** The fake host of the web client, on a port of its own. */
+class Host : AutoCloseable {
+    private val script = File(System.getProperty("host.script").orEmpty())
+    val port = free()
+    private val process: Process
+
+    init {
+        assumeTrue("pass -Phost=/path/to/host.py", script.isFile)
+        process = ProcessBuilder("uv", "run", "--with", "aiohttp", "python", script.path, "$port")
+            .redirectErrorStream(true).redirectOutput(File.createTempFile("host", ".log").apply { deleteOnExit() }).start()
+        val end = System.currentTimeMillis() + 20_000
+        while (runCatching { Socket("127.0.0.1", port).close() }.isFailure) {
+            check(System.currentTimeMillis() < end) { "the host does not listen" }
+            Thread.sleep(50)
+        }
+    }
+
+    override fun close() {
+        process.destroy()
+        process.waitFor()
+    }
+}
+
+/** Stands between, so that the connection can be cut. */
+private class Proxy(private val to: Int) {
+    private val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+    private val sockets = mutableListOf<Socket>()
+    @Volatile var up = true
+    val port = server.localPort
+
+    init {
+        thread(isDaemon = true) {
+            while (!server.isClosed) {
+                val near = runCatching { server.accept() }.getOrNull() ?: break
+                if (!up) { near.close(); continue }
+                val far = Socket("127.0.0.1", to)
+                synchronized(sockets) { sockets += near; sockets += far }
+                for ((from, into) in listOf(near to far, far to near)) thread(isDaemon = true) {
+                    runCatching { from.getInputStream().copyTo(into.getOutputStream()) }
+                    runCatching { into.close() }
+                }
+            }
+        }
+    }
+
+    fun cut() {
+        up = false
+        synchronized(sockets) { sockets.forEach { it.close() }; sockets.clear() }
+    }
+
+    fun close() {
+        cut()
+        server.close()
+    }
+}
+
+class Memory : Store {
+    val map = HashMap<String, String>()
+    override fun get(name: String) = map[name]
+    override fun put(name: String, value: String?) { if (value == null) map.remove(name) else map[name] = value }
+}
+
+class LinkTest {
+    private suspend fun until(what: String, check: () -> Boolean) {
+        withTimeoutOrNull(20_000) { while (!check()) delay(20) } ?: fail("never: $what")
+    }
+
+    @Test fun `entering, watching, commands, and a cut connection`() {
+        val host = Host()
+        val proxy = Proxy(host.port)
+        val thread = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+        val scope = CoroutineScope(SupervisorJob() + thread)
+        val client = OkHttpClient()
+        val store = Memory()
+        val link = Link(scope, client, store) { "#$it" }
+        val api = Api(client, link) { "#$it" }
+        try {
+            runBlocking {
+                val address = "http://127.0.0.1:${proxy.port}"
+
+                assertTrue(runCatching { api.pair(address, "000000", "test") }.exceptionOrNull()!!.message!!.contains("wrong"))
+                val key = api.pair(address, "402817", "test")
+                assertEquals("k", key)
+                withContext(thread) {
+                    link.visible = true
+                    link.enter(address, key)
+                }
+                until("the list") { link.status == Status.Open && link.rows.size == 4 && link.workers.isNotEmpty() }
+                assertEquals("waiting", link.rows["s1"]!!.state)
+                assertEquals("home-server", link.workers.keys.single())
+
+                withContext(thread) { link.open("s0") }
+                until("the conversation") { link.copy.entries.size == 7 }
+                assertEquals("user", link.copy.entries[0].kind)
+
+                withContext(thread) { link.to("s0", Do.submit(Out.prompt("первое"), false)) }
+                until("the message comes back") { link.copy.entries.lastOrNull()?.item?.text == "первое" }
+                until("nothing is on its way") { link.commands.isEmpty() }
+
+                val files = api.session<List<String>>(link.rows["s0"]!!, "files")
+                assertTrue("justfile" in files)
+
+                proxy.cut()
+                until("the loss is noticed") { link.status == Status.Connecting }
+                withContext(thread) { link.to("s0", Do.submit(Out.prompt("пока нет связи"), false)) }
+                assertEquals(1, link.commands.size)
+                assertTrue("it survives the process", "пока нет связи" in store.map["outbox"]!!)
+                delay(600)
+                proxy.up = true
+                until("sent again and heard") { link.status == Status.Open && link.copy.entries.lastOrNull()?.item?.text == "пока нет связи" }
+                until("done") { link.commands.isEmpty() }
+                assertEquals(1, link.copy.entries.count { it.item.text == "пока нет связи" })
+
+                val copy = withContext(thread) { async { link.duplicate("s0") } }.await()
+                until("the copy is listed") { copy in link.rows }
+                withContext(thread) { link.to(copy, Do.delete) }
+                until("and gone") { copy !in link.rows }
+                withContext(thread) { link.to("s1", Do.answer("r", Answer.allow())) }
+                until("answered") { link.rows["s1"]!!.state != "waiting" }
+
+                withContext(thread) { link.enter(address, "not the key") }
+                until("refused") { link.status == Status.Refused }
+            }
+        } finally {
+            link.stop()
+            scope.cancel()
+            thread.close()
+            proxy.close()
+            host.close()
+            client.dispatcher.executorService.shutdown()
+        }
+    }
+}
