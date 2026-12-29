@@ -655,15 +655,6 @@ mod tests {
         let mut vault = vault();
         let hub = || Target::Secret("HUB".into());
         let work = Path::new("/work");
-        let everywhere = Tool {
-            url: "https://hub.test/mcp".into(),
-            headers: [("X-Key".to_owned(), "${secret:DB}".to_owned())].into(),
-            ..Tool::default()
-        };
-        vault.tools.insert("own".into(), everywhere);
-        let own = to(Target::Tool("own".into()), "");
-        assert!(vault.plan(&own, work).is_ok());
-        assert!(vault.plan(&own, Path::new("/other")).is_err());
         let plan = vault
             .plan(&to(hub(), "/api.hub.test/repos?x=1"), work)
             .unwrap();
@@ -698,6 +689,20 @@ mod tests {
                 .unwrap()
                 .contains("s3cret")
         );
+    }
+
+    #[test]
+    fn a_server_gets_a_secret_only_in_its_projects() {
+        let mut vault = vault();
+        let everywhere = Tool {
+            url: "https://hub.test/mcp".into(),
+            headers: [("X-Key".to_owned(), "${secret:DB}".to_owned())].into(),
+            ..Tool::default()
+        };
+        vault.tools.insert("own".into(), everywhere);
+        let own = to(Target::Tool("own".into()), "");
+        assert!(vault.plan(&own, Path::new("/work")).is_ok());
+        assert!(vault.plan(&own, Path::new("/other")).is_err());
     }
 
     #[test]
