@@ -33,7 +33,7 @@ pub(super) fn names() -> Vec<&'static str> {
     KEYS.iter().map(|(name, ..)| *name).collect()
 }
 
-pub(super) fn known(name: &str) -> Result<&'static str> {
+pub fn known(name: &str) -> Result<&'static str> {
     let found = KEYS.iter().find(|(known, ..)| *known == name);
     let found = found
         .with_context(|| format!("there is no key {name}. There are {}", names().join(", ")))?;

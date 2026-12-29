@@ -96,7 +96,7 @@ fn open(size: Size) -> std::io::Result<(File, File)> {
     Ok((master, slave))
 }
 
-fn resize(master: &File, size: Size) -> std::io::Result<()> {
+pub fn resize(master: &File, size: Size) -> std::io::Result<()> {
     let size = libc::winsize {
         ws_row: size.rows as u16,
         ws_col: size.columns as u16,

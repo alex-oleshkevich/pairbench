@@ -82,7 +82,7 @@ pub struct Pointer {
 }
 
 /// The open list of a `<select>`.
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Choice {
     /// Where it stands, in pixels of the page: left, top, width, height.
     pub place: [f64; 4],
@@ -94,7 +94,7 @@ pub struct Choice {
     context: i64,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Choosable {
     pub text: String,
     pub group: String,
@@ -109,7 +109,7 @@ pub struct FileWish {
 }
 
 /// What `alert`, `confirm`, `prompt` or leaving a page with unsaved text asks.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Dialog {
     pub kind: String,
     pub text: String,
@@ -128,7 +128,8 @@ const MAX_VISITS: usize = 500;
 /// More pages than this are not opened by an agent at the same time.
 const MAX_PAGES: usize = 10;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum LogLevel {
     Info,
     Warning,
@@ -136,7 +137,7 @@ pub enum LogLevel {
 }
 
 /// A line of the console.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct LogLine {
     pub level: LogLevel,
     pub text: String,
@@ -145,7 +146,7 @@ pub struct LogLine {
 }
 
 /// Something the page loaded.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Load {
     id: String,
     pub method: String,
@@ -316,7 +317,7 @@ fn place(frame: &Value) -> String {
 }
 
 /// What a click in selection mode found.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Element {
     pub selector: String,
     pub html: String,
@@ -326,7 +327,8 @@ pub struct Element {
     pub rect: [f64; 4],
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Input {
     Move {
         x: f64,

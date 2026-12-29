@@ -1,7 +1,7 @@
 //! Android emulators that the person and the agents use together: one screen, one queue of
 //! touches, one log.
 
-mod keys;
+pub mod keys;
 mod log;
 mod sdk;
 mod tools;

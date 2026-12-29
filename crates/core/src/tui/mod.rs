@@ -5,7 +5,7 @@
 
 pub mod keys;
 #[cfg(unix)]
-mod pty;
+pub mod pty;
 pub mod screen;
 
 use crate::event::{Tool, ToolKind};
