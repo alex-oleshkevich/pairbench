@@ -30,6 +30,17 @@ Pairbench запускает кодинг-агентов (Claude Code и Codex) 
 
 Опции программы передаются после `--`: `./install.sh -- --sessions 3 --backup /mnt/backup`. Повторный запуск заменяет настройки сервиса, поэтому перечисляйте все нужные опции. `--dry-run` показывает команды без выполнения, `--program` и `--web` берут готовые сборки, `--remove` убирает сервисы, программу и веб, но не данные.
 
+### Готовая сборка
+
+Архивы для Linux x86_64 и macOS arm64 лежат в [релизах](https://github.com/alex-oleshkevich/pairbench/releases). В распакованном архиве:
+
+```sh
+./install.sh --program bin/pairbench --web share/pairbench/web   # Linux
+bin/pairbench up                                                 # macOS
+```
+
+Программы для macOS не подписаны, после загрузки браузером нужен `xattr -dr com.apple.quarantine <папка>`. Проверить, что архив собран в этом репозитории: `gh attestation verify <архив> --repo alex-oleshkevich/pairbench`.
+
 ## Открыть с телефона
 
 Микрофону, уведомлениям и буферу обмена в браузере нужен HTTPS. Два способа:
@@ -129,6 +140,8 @@ just test
 ```
 
 `just pair` и `just pair-worker` показывают коды подключения, `just install` то же, что `./install.sh`.
+
+Релиз выпускает тег: `git tag v0.1.0 && git push origin v0.1.0`. Тег с дефисом (`v0.2.0-rc.1`) выходит как предварительный.
 
 - `crates/core`: копия `debil-core` с коммита `880af7c`. Наши правки видны как `git diff 8a12fcb -- crates/core`.
 - `crates/pairbench`: программа `pairbench`, хост и воркер.
