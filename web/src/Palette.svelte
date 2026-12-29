@@ -198,7 +198,7 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <dialog bind:this={dialog} aria-label={t("Команды")} onclose={() => (view.palette = false)} onclick={(e) => e.target === dialog && dialog.close()}>
-  <input aria-label={t("Команда, сессия или файл")} placeholder={t("Команда, сессия, файл или слова из разговора")} role="combobox" aria-expanded="true" aria-controls="found" aria-activedescendant={found.length ? `found-${chosen}` : undefined} bind:value={text} oninput={() => (chosen = 0)} onkeydown={pressed} />
+  <input aria-label={t("Команда, сессия или файл")} placeholder={t("Команда, сессия, файл, разговор")} role="combobox" aria-expanded="true" aria-controls="found" aria-activedescendant={found.length ? `found-${chosen}` : undefined} bind:value={text} oninput={() => (chosen = 0)} onkeydown={pressed} />
   <div id="found" role="listbox" aria-label={t("Найдено")}>
     {#each found as entry, n (n)}
       {#if entry.said && !found[n - 1]?.said}<p class="mu sm group" role="presentation">{t("В разговорах")}</p>{/if}

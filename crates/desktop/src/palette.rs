@@ -708,7 +708,7 @@ impl Render for Palette {
             .bordered(false)
             .filterable(false)
             .max_h(px(400.))
-            .placeholder(t("Команда, сессия, файл или слова из разговора"))
+            .placeholder(t("Команда, сессия, файл, разговор"))
             .aria_label(t("Команда, сессия или файл"))
             .empty(|_, _, cx| muted(t("Ничего не нашлось."), cx).p(px(12.)));
         // The kit counts sections by the groups it was given, so empty ones are left out.

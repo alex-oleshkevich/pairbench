@@ -421,7 +421,7 @@
     <string name="never_ran">Never run.</string>
     <string name="gone">This no longer exists.</string>
     <string name="delete_file_sure">Delete file %1$s?</string>
-    <string name="palette_hint">Command, session, file or words from a conversation</string>
+    <string name="palette_hint">Command, session, file, message</string>
     <string name="in_talks">In conversations</string>
     <string name="session_list">Session list</string>
     <string name="files_and_changes">Files and changes</string>

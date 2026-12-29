@@ -436,7 +436,7 @@
     <string name="never_ran">Ещё не запускался.</string>
     <string name="gone">Этого больше нет.</string>
     <string name="delete_file_sure">Удалить файл %1$s?</string>
-    <string name="palette_hint">Команда, сессия, файл или слова из разговора</string>
+    <string name="palette_hint">Команда, сессия, файл, разговор</string>
     <string name="in_talks">В разговорах</string>
     <string name="session_list">Список сессий</string>
     <string name="files_and_changes">Файлы и изменения</string>
