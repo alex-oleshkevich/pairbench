@@ -259,6 +259,7 @@
   dialog label { gap: 4px; }
   @media (pointer: coarse) {
     .app { grid-template-rows: 52px minmax(0, 1fr) 48px; }
+    .waits { min-height: 44px; }
     footer .ib { height: 44px; }
     header :global(.name), .find { height: 44px; }
     .find { min-width: 44px; justify-content: center; }

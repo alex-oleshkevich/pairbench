@@ -5,6 +5,12 @@
   import { language, said, t } from "./words";
   import type { Row } from "./wire";
 
+  /** What is written but not sent stays when another session is looked at. */
+  const attached = new Map<string, File[]>();
+
+  interface File { name: string; path: string; image: boolean; done: number; size: number; error?: string }
+  type Editing = { at: number; text: string; images?: string[]; context?: string; goal?: string };
+
   export const planned = new SvelteMap<string, { what?: [number, string] | null; problem?: string }>();
   const asked = new Map<string, number>();
 
@@ -59,7 +65,6 @@
   };
   const PART = 192 * 1024;
 
-  interface File { name: string; path: string; image: boolean; done: number; size: number; error?: string }
   interface Hint { kind: "file" | "session" | "command" | "terminal" | "pr"; label: string; about: string; insert: string }
 
   const uid = $props.id();
@@ -68,13 +73,24 @@
   let text = $state(localStorage.getItem(draft) ?? "");
   let box: HTMLTextAreaElement;
   let picker: HTMLInputElement;
-  let files = $state<File[]>([]);
+  // svelte-ignore state_referenced_locally
+  let files = $state<File[]>(attached.get(row.id) ?? []);
+  // svelte-ignore state_referenced_locally
+  attached.set(row.id, files);
   let names = $state.raw<string[] | null>(null);
   let typed = $state("");
   let chosen = $state(0);
   let terminal = $state(false);
   let sending = $state(false);
-  let editing = $state<{ at: number; text: string } | null>(null);
+  // svelte-ignore state_referenced_locally
+  const changing = `pairbench.editing.${row.id}`;
+  let editing = $state.raw<Editing | null>(JSON.parse(localStorage.getItem(changing) ?? "null"));
+
+  function change(next: Editing | null) {
+    editing = next;
+    if (next) localStorage.setItem(changing, JSON.stringify(next));
+    else localStorage.removeItem(changing);
+  }
 
   const meta = $derived(copy.head?.meta);
   // The list is of the agent that works now, not of the one that is next.
@@ -100,7 +116,9 @@
 
   const dictation = new Dictation();
   let warned = $state(false);
-  onDestroy(() => dictation.stop());
+  onDestroy(() => {
+    if (dictation.on) heard(true);
+  });
 
   function dictate() {
     warned = !localStorage.getItem("pairbench.dictated");
@@ -134,8 +152,9 @@
   async function defer(second: number) {
     if (!deferrable || !(second * 1000 > Date.now())) return;
     const sent = text;
+    const of = row;
     const { context } = await prompt();
-    const done = await later(row, [second, context ? `${sent.trim()}\n\n${context}` : sent.trim()]);
+    const done = await later(of, [second, context ? `${sent.trim()}\n\n${context}` : sent.trim()]);
     if (done && text === sent) {
       text = "";
       keep();
@@ -202,6 +221,10 @@
 
   function changed() {
     keep();
+    if (!text && editing) {
+      link.to(row.id, { edit: null });
+      change(null);
+    }
     const at = typed.startsWith("@");
     const before = text.slice(0, box.selectionStart);
     typed = /(?:^|\s)([@/][^\s]*)$/.exec(before)?.[1] ?? "";
@@ -227,6 +250,7 @@
   }
 
   async function add(list: Iterable<globalThis.File>) {
+    const of = row;
     for (const file of list) {
       const shown = $state<File>({ name: file.name, path: "", image: file.type.startsWith("image/"), done: 0, size: file.size });
       files.push(shown);
@@ -237,7 +261,7 @@
           const part = new Uint8Array(await file.slice(from, from + PART).arrayBuffer());
           let raw = "";
           for (const byte of part) raw += String.fromCharCode(byte);
-          path = await askSession(row, "keep", { name: unique, from, data: btoa(raw) });
+          path = await askSession(of, "keep", { name: unique, from, data: btoa(raw) });
           shown.done = Math.min(file.size, from + PART);
         }
         shown.path = path;
@@ -288,11 +312,23 @@
     sending = true;
     const what = await prompt();
     sending = false;
-    if (editing) link.to(of, { unqueue: editing });
-    editing = null;
-    link.to(of, { submit: { prompt: what, when, terminal: null } });
+    let place: { place: number } | undefined;
+    if (editing) {
+      const { at, text: was, images, context, goal } = editing;
+      // A message taken out of the queue keeps what it had besides its text.
+      what.context ??= context;
+      if (goal && goal === was) what.goal ??= what.text;
+      if (when === "now") link.to(of, { unqueue: { at, text: was } });
+      else {
+        // Again, as another window or a restarted worker may have let it go.
+        link.to(of, { edit: { at, text: was } });
+        place = { place: at };
+      }
+      change(null);
+    }
+    link.to(of, { submit: { prompt: what, when: place ?? when, terminal: null } });
     text = "";
-    files = [];
+    files.splice(0);
     typed = "";
     keep();
   }
@@ -325,33 +361,37 @@
     link.to(row.id, { models: { model: id, team: { kind: "single" }, tuning } });
   }
 
-  function edit(queued: { at: number; text: string }) {
-    editing = queued;
+  function edit(at: number, queued: Prompt) {
+    change({ at, ...queued });
     text = queued.text;
-    link.to(row.id, { edit: queued });
+    for (const path of queued.images ?? []) files.push({ name: path.split("/").pop()!, path, image: true, done: 0, size: 0 });
+    keep();
+    link.to(row.id, { edit: { at, text: queued.text } });
     box.focus();
   }
 </script>
 
-<svelte:window onkeydowncapture={escaped} />
+<!-- A second window shows the same draft, so that it is not sent from both. -->
+<svelte:window onkeydowncapture={escaped} onstorage={(e) => e.key === draft && !sending && (text = e.newValue ?? "")} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="composer" ondragover={(e) => e.preventDefault()} ondrop={dropped}>
   {#if hints.length}
     <div class="hints" role="listbox" id="{uid}-hints" aria-label={t("Подсказки")}>
       {#each hints as hint, n (hint.insert)}
-        <button class={["mi", { on: n === chosen }]} role="option" aria-selected={n === chosen} onpointerdown={(e) => e.preventDefault()} onclick={() => take(hint)}>
+        <button class={["mi", { on: n === chosen }]} role="option" id="{uid}-hint-{n}" aria-selected={n === chosen} onpointerdown={(e) => e.preventDefault()} onclick={() => take(hint)}>
           <Icon name={({ file: "file", session: "chat", command: "play", terminal: "max", pr: "pr" } as const)[hint.kind]} size={14} />
           <span>{hint.label}</span><span class="mu sm el grow">{hint.about}</span>
         </button>
       {/each}
     </div>
   {/if}
-  {#each meta?.queue ?? [] as { text }, at (at)}
+  {#each meta?.queue ?? [] as queued, at (at)}
+    {const { text } = $derived(queued)}
     <div class="row queued">
       <span class="grow el">{text}</span>
       <button class="btn2" onclick={() => link.to(row.id, { send_now: { at, text } })}>{t("Отправить сейчас")}</button>
-      <button class="ib" aria-label={t("Изменить")} title={t("Изменить")} onclick={() => edit({ at, text })}><Icon name="edit" size={14} /></button>
+      <button class="ib" aria-label={t("Изменить")} title={t("Изменить")} onclick={() => edit(at, queued)}><Icon name="edit" size={14} /></button>
       <button class="ib" aria-label={t("Убрать из очереди")} title={t("Убрать")} onclick={() => link.to(row.id, { unqueue: { at, text } })}><Icon name="x" size={14} /></button>
     </div>
   {/each}
@@ -409,6 +449,7 @@
     readonly={sending}
     aria-label={t("Сообщение агенту")}
     aria-controls="{uid}-hints"
+    aria-activedescendant={hints.length ? `${uid}-hint-${chosen}` : undefined}
     placeholder={t("Напишите агенту")}
     bind:value={text}
     oninput={changed}
@@ -510,6 +551,11 @@
   .own { padding: 4px 9px; display: flex; flex-wrap: wrap; align-items: end; gap: 6px; }
   .own label { display: grid; gap: 2px; }
   .own input { height: 26px; border: 1px solid var(--ln); border-radius: 4px; background: var(--sf); }
-  @media (pointer: coarse) { .own input, textarea { min-height: 44px; } }
   select { height: 24px; border: 1px solid var(--ln); border-radius: 4px; background: var(--sf); }
+  @media (pointer: coarse) {
+    .own input, textarea, select { min-height: 44px; }
+    .note button { min-height: 44px; min-width: 44px; }
+    .file { height: 44px; padding-right: 0; }
+    .file button { width: 44px; height: 44px; text-align: center; }
+  }
 </style>

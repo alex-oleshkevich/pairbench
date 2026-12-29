@@ -2,7 +2,7 @@
   import { askHost } from "./api";
   import { link } from "./link.svelte";
   import Markdown from "./Markdown.svelte";
-  import { said, t } from "./words";
+  import { plain, said, t } from "./words";
   import type { Answer, Request } from "./wire";
 
   interface Props { request: Request; session: string }
@@ -61,6 +61,15 @@
     }
   });
 
+  // Until the host says otherwise, one answer is on its way and a second would contradict it.
+  const answered = $derived(
+    link.commands.some((c) => {
+      if (c.done || !("ask" in c.what) || !("to" in c.what.ask)) return false;
+      const to = c.what.ask.to[1];
+      return typeof to === "object" && "answer" in to && to.answer.request === request.id && c.what.ask.to[0] === session;
+    }),
+  );
+
   function answer(answer: Answer, remember: "once" | "session" = "once") {
     link.to(session, { answer: { request: request.id, answer, remember } });
   }
@@ -71,6 +80,12 @@
     answers[question] = multiple ? added : [value];
   }
 
+  /** An answer of one's own stands beside the chosen ones, or instead of the only one. */
+  function own(n: number, question: { options: [string, string][]; multiple: boolean }, value: string) {
+    const picked = question.multiple ? (answers[n] ?? []).filter((v) => question.options.some(([label]) => label === v)) : [];
+    answers[n] = value ? [...picked, value] : picked;
+  }
+
   function send() {
     if (kind.kind !== "questions") return;
     answer({ questions: kind.questions.map((_, n) => $state.snapshot(answers[n]) ?? []) });
@@ -78,8 +93,10 @@
 </script>
 
 <section class="ask" aria-label={t("Агент ждёт ответа")}>
-  <strong>{said(request.title)}</strong>
-  {#if request.reason}<p>{said(request.reason)}</p>{/if}
+  <strong>{plain(said(request.title))}</strong>
+  {#if request.reason}<p>{plain(said(request.reason))}</p>{/if}
+  {#if answered}<p class="mu" role="status">{t("Отправляется")}</p>{/if}
+  <fieldset class="all" disabled={answered}>
   {#if secret?.fresh}
     <p>
       {#if secret.site}
@@ -105,11 +122,11 @@
   {:else if kind.kind === "questions"}
     {#each kind.questions as question, n (question.id)}
       <fieldset>
-        <legend>{question.text}</legend>
+        <legend>{plain(question.text)}</legend>
         {#each question.options as [label, about] (label)}
-          <button class="btn2" aria-pressed={answers[n]?.includes(label) ?? false} title={about} onclick={() => choose(n, label, question.multiple)}>{label}</button>
+          <button class="btn2" aria-pressed={answers[n]?.includes(label) ?? false} title={about} onclick={() => choose(n, label, question.multiple)}>{plain(label)}</button>
         {/each}
-        <input class="field" aria-label={t("Свой ответ")} placeholder={t("Свой ответ")} onchange={(e) => (answers[n] = [e.currentTarget.value])} />
+        <input class="field" aria-label={t("Свой ответ")} placeholder={t("Свой ответ")} onchange={(e) => own(n, question, e.currentTarget.value)} />
       </fieldset>
     {/each}
     <div class="row">
@@ -117,14 +134,14 @@
       <button class="btn2" onclick={() => answer({ deny: { feedback: null } })}>{t("Пропустить")}</button>
     </div>
   {:else}
-    {#if kind.kind === "plan"}<div class="plan"><Markdown text={kind.text} /></div>{:else if detail}<pre>{detail}</pre>{/if}
+    {#if kind.kind === "plan"}<div class="plan"><Markdown text={kind.text} /></div>{:else if detail}<pre>{plain(detail)}</pre>{/if}
     {#if !request.options?.length}
       <input class="field" aria-label={t("Что сделать вместо этого")} placeholder={t("Что сделать вместо этого")} bind:value={instead} />
     {/if}
     <div class="row">
       {#if request.options?.length}
         {#each request.options as option (option.id)}
-          <button class="btn2" onclick={() => answer({ option: option.id })}>{option.label}</button>
+          <button class="btn2" onclick={() => answer({ option: option.id })}>{plain(option.label)}</button>
         {/each}
       {:else}
         <button class="btn" onclick={() => answer({ allow: { command: null } })}>{kind.kind === "plan" ? t("Реализовать") : t("Разрешить")}</button>
@@ -135,6 +152,7 @@
       {/if}
     </div>
   {/if}
+  </fieldset>
 </section>
 
 <style>
@@ -144,6 +162,7 @@
   form { display: grid; gap: 8px; }
   label { display: grid; gap: 4px; font-size: 12px; font-weight: 500; }
   fieldset { border: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+  .all { display: grid; gap: 8px; min-width: 0; }
   legend { padding: 0 0 6px; }
   [aria-pressed="true"] { border-color: var(--ac); background: var(--acs); }
 </style>

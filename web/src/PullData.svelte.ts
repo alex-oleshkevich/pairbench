@@ -18,6 +18,7 @@ class Panel {
     all: true,
     message: null as string | null,
   });
+  answers = $state<Record<string, string>>({});
   #asked = 0;
   readonly dir: string | undefined;
 

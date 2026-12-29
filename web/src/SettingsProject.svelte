@@ -3,7 +3,7 @@
   import { askWorker } from "./api";
   import SettingsSources from "./SettingsSources.svelte";
   import { folderName } from "./text.svelte";
-  import { t } from "./words";
+  import { plain, t } from "./words";
   import type { Project } from "./wire";
 
   interface Props { worker: string; dir: string }
@@ -67,9 +67,9 @@ buttons:
         </details>
       {:else}
         <dl class="sm">
-          {#if project.about.prepare}<dt class="mu">{t("Подготовка")}</dt><dd><code>{project.about.prepare}</code></dd>{/if}
+          {#if project.about.prepare}<dt class="mu">{t("Подготовка")}</dt><dd><code>{plain(project.about.prepare)}</code></dd>{/if}
           {#if project.about.copy.length}<dt class="mu">{t("Копируются")}</dt><dd><code>{project.about.copy.join(", ")}</code></dd>{/if}
-          {#each buttons as [name, command] (name)}<dt class="mu">{t("Кнопка «{0}»", name)}</dt><dd><code>{command}</code></dd>{/each}
+          {#each buttons as [name, command] (name)}<dt class="mu">{t("Кнопка «{0}»", name)}</dt><dd><code>{plain(command)}</code></dd>{/each}
         </dl>
       {/if}
     </div>

@@ -32,8 +32,10 @@
 
   let panel = $state<HTMLElement>();
 
+  const shown = $derived(row?.id);
+  // By the id, or every change of the row would take the focus back.
   $effect(() => {
-    if (row?.id) panel?.querySelector("textarea")?.focus();
+    if (shown) panel?.querySelector("textarea")?.focus();
   });
 
   function pressed(event: KeyboardEvent) {

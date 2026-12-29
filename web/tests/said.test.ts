@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { translator } from "../src/said.ts";
+import { plain, translator } from "../src/said.ts";
 
 const said = translator([
   ["Stopped", "Остановлено"],
@@ -16,4 +16,8 @@ test("server texts are said in Russian, others stay", () => {
   assert.equal(said("Fix $& (copy)"), "Fix $& (копия)");
   assert.equal(said("No main in a.b (yet)."), "В a.b пока нет main.");
   assert.equal(said("No main in ab (yet)!"), "No main in ab (yet)!");
+});
+
+test("marks that reorder a command are shown", () => {
+  assert.equal(plain("rm \u202etxt.a\nls"), "rm ⟨U+202E⟩txt.a\nls");
 });

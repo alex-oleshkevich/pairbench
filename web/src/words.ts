@@ -4,6 +4,8 @@ import c from "./en/c.json";
 import server from "../../words/said.ru.json";
 import { translator } from "./said";
 
+export { plain } from "./said";
+
 const EN: Record<string, string> = { ...a, ...b, ...c };
 const KEY = "pairbench.language";
 

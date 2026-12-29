@@ -48,7 +48,9 @@
 
   async function fork() {
     try {
-      link.open(await link.copyOf(row.id, "duplicate"));
+      const at = link.current;
+      const copy = await link.copyOf(row.id, "duplicate");
+      if (link.current === at) link.open(copy);
     } catch (e) {
       link.problem = (e as Error).message;
     }

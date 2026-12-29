@@ -28,6 +28,7 @@ steps:
   import Icon from "./Icon.svelte";
   import { link } from "./link.svelte";
   import Screen, { type Place } from "./Screen.svelte";
+  import { plain } from "./words";
   import { folderName } from "./text.svelte";
   import type { FlowFile, FlowRun, FlowStep, Query } from "./wire";
 
@@ -159,7 +160,8 @@ steps:
     void act("save", s.worker, async () => {
       await askWorker(s.worker, "write_flow", { project: s.project, file: fileName, text: written });
       await read(s.worker);
-      drafts.delete(key);
+      // What was typed while it was being saved stays.
+      if (drafts.get(key) === written) drafts.delete(key);
       if (s.kind === "new" && selected === s) show({ kind: "file", worker: s.worker, project: s.project, file: fileName });
     });
   }
@@ -263,7 +265,7 @@ steps:
       <h3>{t("Идут")}</h3>
       {#each going as { worker, run: r } (`${worker} ${r.id}`)}
         <button class="item" aria-current={selected?.kind === "run" && selected.id === r.id} title={t("{0} на {1}", folderName(r.project), worker)} onclick={() => show({ kind: "run", worker, id: r.id })}>
-          <i class={["dot", r.state]} title={STATES[r.state]}></i><span class="grow el">{r.flow.name || r.file}</span>
+          <i class={["dot", r.state]} role="img" aria-label={STATES[r.state]} title={STATES[r.state]}></i><span class="grow el">{r.flow.name || r.file}</span>
           {#if r.project !== at.dir}<span class="num">{folderName(r.project)}</span>{/if}
         </button>
       {/each}
@@ -317,7 +319,7 @@ steps:
         {@render wrong()}
         {#if run.state === "waiting"}
           <div class="ask">
-            <h2 class="pre">{step?.ask}</h2>
+            <h2 class="pre">{plain(step?.ask ?? "")}</h2>
             <div class="row">
               <button class="btn" disabled={!!busy} onclick={() => answer(true)}>{t("Да, продолжить")}</button>
               <button class="btn2" disabled={!!busy} onclick={() => answer(false)}>{t("Остановить")}</button>

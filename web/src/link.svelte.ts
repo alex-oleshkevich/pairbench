@@ -11,6 +11,8 @@ const OPEN = "pairbench.open";
 /** The host says something every ten seconds. */
 const SILENCE = 25_000;
 const LONGEST_PAUSE = 1_000;
+const COPIES = 10;
+export const NEW_DRAFT = "pairbench.new";
 
 interface Command {
   id: string;
@@ -30,6 +32,24 @@ function takeKey(): string {
   if (location.hash) history.replaceState(null, "", location.pathname);
   if (key) localStorage.setItem(KEY, key);
   return key ?? localStorage.getItem(KEY) ?? "";
+}
+
+function stored(): Command[] {
+  try {
+    return JSON.parse(localStorage.getItem(OUTBOX) ?? "[]");
+  } catch {
+    localStorage.removeItem(OUTBOX);
+    return [];
+  }
+}
+
+function promptOf(what: What): Prompt | undefined {
+  if (!("ask" in what)) return;
+  if ("create" in what.ask) return what.ask.create[1];
+  if ("to" in what.ask) {
+    const to = what.ask.to[1];
+    if (typeof to === "object" && "submit" in to) return to.submit.prompt;
+  }
 }
 
 class Link {
@@ -56,13 +76,16 @@ class Link {
   #silence = 0;
   #retry = 0;
   #key = takeKey();
+  /** Texts this window has sent, for those that come back unsent. */
+  #mine = new Set<string>();
 
   constructor() {
-    try {
-      this.commands = JSON.parse(localStorage.getItem(OUTBOX) ?? "[]");
-    } catch {
-      localStorage.removeItem(OUTBOX);
-    }
+    // Those that are done were on their way to the screen, which is read anew.
+    this.commands = stored().filter((c) => !c.done);
+    for (const c of this.commands) this.#remember(c.what);
+    addEventListener("storage", (e) => {
+      if (e.key === OUTBOX) this.commands = stored();
+    });
     if (this.code) this.state = "refused";
     else this.#connect();
     setInterval(() => this.#send("beat"), 10_000);
@@ -108,8 +131,13 @@ class Link {
   }
 
   #copyOfSession(id: string): Copy {
-    let copy = this.#copies.get(id);
-    if (!copy) this.#copies.set(id, (copy = new Copy()));
+    const copy = this.#copies.get(id) ?? new Copy();
+    this.#copies.delete(id);
+    this.#copies.set(id, copy);
+    for (const old of this.#copies.keys()) {
+      if (this.#copies.size <= COPIES) break;
+      if (old !== this.current && old !== this.beside) this.#copies.delete(old);
+    }
     return copy;
   }
 
@@ -166,8 +194,24 @@ class Link {
   #command(worker: string, what: What, message?: Command["message"]): string {
     const command: Command = { id: crypto.randomUUID(), worker, what, ...(message && { message }) };
     this.#keep([...this.commands, command]);
+    this.#remember(what);
     if (this.state === "open") this.#send({ command: { id: command.id, worker, what } });
     return command.id;
+  }
+
+  #remember(what: What) {
+    const prompt = promptOf(what);
+    if (prompt) this.#mine.add(prompt.text);
+  }
+
+  /** Puts a message that was not sent back where it was written. */
+  #giveBack(session: string | null, prompt: Prompt) {
+    const text = prompt.goal ? `/goal ${prompt.goal}` : prompt.text;
+    const shown = session && (session === this.current || session === this.beside) && !view.screen && view.settings === null;
+    if (shown) return void (view.insert = { session, text, images: prompt.images });
+    const key = session ? `pairbench.draft.${session}` : NEW_DRAFT;
+    const old = localStorage.getItem(key);
+    if (!old?.includes(text)) localStorage.setItem(key, old ? `${old}\n\n${text}` : text);
   }
 
   #keep(commands: Command[]) {
@@ -290,9 +334,15 @@ class Link {
   }
 
   #done(id: string, answer: Result) {
+    const waited = this.#answers.has(id);
     this.#answers.get(id)?.(answer);
     this.#answers.delete(id);
     if ("Err" in answer) this.problem = said(answer.Err);
+    const sent = this.commands.find((c) => c.id === id);
+    const prompt = sent && promptOf(sent.what);
+    // Who waits for a new session still has what it was to be told.
+    if (prompt && "Err" in answer && (sent!.message || !waited)) this.#giveBack(sent!.message?.session ?? null, prompt);
+    else if (prompt && !sent!.message && localStorage.getItem(NEW_DRAFT) === prompt.text) localStorage.removeItem(NEW_DRAFT);
     const keep = (c: Command) => c.id !== id || (c.message && "Ok" in answer);
     this.#keep(this.commands.filter(keep).map((c) => (c.id === id ? { ...c, accepted: true, done: true } : c)));
     // It is in the conversation by then, or will never be.
@@ -310,6 +360,9 @@ class Link {
   #news(news: Record<string, unknown>) {
     const message = news.message as [string, string] | undefined;
     if (message && message[0] !== "info") this.problem = said(message[1]);
+    const back = (news.unsent ?? news.refused) as [string, Prompt] | undefined;
+    // Every window hears of it, only the one that sent it takes it back.
+    if (back && this.#mine.delete(back[1].text)) this.#giveBack(back[0], back[1]);
   }
 
   #take(row: Row): Row {

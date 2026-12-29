@@ -2,6 +2,8 @@
   import { SvelteMap } from "svelte/reactivity";
 
   const chosen = new SvelteMap<string, number>();
+  const summaries = new Map<string, string>();
+  const replies = new Map<string, Record<string, string>>();
 </script>
 
 <script lang="ts">
@@ -40,7 +42,7 @@
   let summary = $state("");
   let sending = $state(false);
   let sendError = $state("");
-  let answers = $state<Record<string, string>>({});
+  let answers = $state.raw<Record<string, string>>({});
   let replying = $state("");
   let replyError = $state.raw<{ id: string; text: string } | null>(null);
   let starting = $state(false);
@@ -84,10 +86,16 @@
   function show(n: number) {
     chosen.set(at.key, n);
     pull = diff = draft = replyError = null;
-    path = summary = sendError = startError = "";
+    path = sendError = startError = "";
+    summary = summaries.get(store(n)) ?? "";
     verdict = "comment";
     side = "about";
-    answers = {};
+    let kept = replies.get(store(n));
+    if (!kept) {
+      const fresh = $state({});
+      replies.set(store(n), (kept = fresh));
+    }
+    answers = kept;
     try {
       notes = JSON.parse(localStorage.getItem(store(n)) ?? "[]");
     } catch {
@@ -120,9 +128,13 @@
     });
     try {
       await askPulls(at.worker, at.dir, "submit", { pull: of, review: { verdict, text: summary.trim(), comments } });
-      localStorage.removeItem(store(of.number));
+      // A note left while it was being sent stays.
+      const rest = (JSON.parse(localStorage.getItem(store(of.number)) ?? "[]") as Note[]).filter((n) => !sent.some((s) => s.id === n.id));
+      if (rest.length) localStorage.setItem(store(of.number), JSON.stringify(rest));
+      else localStorage.removeItem(store(of.number));
+      summaries.delete(store(of.number));
       if (number === of.number) {
-        notes = [];
+        notes = rest;
         summary = "";
         dialog?.close();
         void read(of.number);
@@ -298,7 +310,7 @@
         <label><input type="radio" {value} bind:group={verdict} />{name}</label>
       {/each}
     </fieldset>
-    <textarea class="field" rows="4" aria-label={t("Общий текст")} placeholder={t("Что сказать в целом")} bind:value={summary}></textarea>
+    <textarea class="field" rows="4" aria-label={t("Общий текст")} placeholder={t("Что сказать в целом")} bind:value={summary} oninput={() => number !== null && summaries.set(store(number), summary)}></textarea>
     {#if notes.length}
       <ul>
         {#each notes as note (note.id)}

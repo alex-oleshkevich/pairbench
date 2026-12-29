@@ -132,7 +132,7 @@
     });
   });
 
-  const answers = $state<Record<string, string>>({});
+  const answers = $derived(panel.answers);
 
   function reply(thread: NonNullable<Pull["remarks"][number]["thread"]>, text: string, resolve: boolean) {
     const at = row;

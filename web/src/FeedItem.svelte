@@ -114,7 +114,7 @@
   .tool summary { padding: 4px 10px; cursor: pointer; }
   .under { padding: 8px 10px; display: grid; gap: 6px; border-top: 1px solid var(--ln); }
   .under > :global(*) { min-width: 0; }
-  @media (pointer: coarse) { .tool summary { min-height: 44px; } }
+  @media (pointer: coarse) { summary { min-height: 44px; } }
   pre { max-height: 320px; overflow: auto; padding: 8px 10px; border-top: 1px solid var(--ln); white-space: pre-wrap; overflow-wrap: anywhere; }
   .failed, .error { color: var(--er); }
   .declined, .stopped, .warning { color: var(--wa); }

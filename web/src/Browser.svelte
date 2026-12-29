@@ -238,7 +238,7 @@
   }
 
   async function give(picker: HTMLInputElement) {
-    const of = id;
+    const [of, on] = [id, row];
     const chosen = [...(picker.files ?? [])];
     picker.value = "";
     uploading = true;
@@ -251,7 +251,7 @@
           const part = new Uint8Array(await file.slice(from, from + PART).arrayBuffer());
           let raw = "";
           for (const byte of part) raw += String.fromCharCode(byte);
-          path = await askSession(row, "keep", { name, from, data: btoa(raw) });
+          path = await askSession(on, "keep", { name, from, data: btoa(raw) });
         }
         paths.push(path);
       }

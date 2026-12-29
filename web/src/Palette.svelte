@@ -29,14 +29,15 @@
 
   $effect(() => {
     if (!view.palette) return dialog.close();
-    text = "";
-    chosen = 0;
-    dialog.showModal();
-    files = issues = docs = [];
-    const mine = ++asked;
-    if (!row) return;
-    const { worker, project } = row;
+    // A row that changes while the palette is open must not wipe what is typed.
     untrack(() => {
+      text = "";
+      chosen = 0;
+      dialog.showModal();
+      files = issues = docs = [];
+      const mine = ++asked;
+      if (!row) return;
+      const { worker, project } = row;
       askSession(row, "files", null).then((all) => mine === asked && (files = all), () => {});
       askProject<Issue[]>(worker, project, "issues").then((all) => mine === asked && (issues = all), () => {});
       askProject<string[]>(worker, project, "docs").then((all) => mine === asked && (docs = all), () => {});
@@ -64,7 +65,10 @@
         ["more", t("Переименовать сессию"), "", rename],
         ["pick", folder === "pinned" ? t("Открепить сессию") : t("Закрепить сессию"), "", () => link.to(id, { folder: folder === "pinned" ? null : "pinned" })],
         ["check", archived ? t("Вернуть сессию в работу") : t("Завершить сессию"), "", () => link.to(id, { done: !archived })],
-        ["fork", t("Сделать копию сессии"), "", () => link.copyOf(id, "duplicate").then((copy) => link.open(copy), (e: Error) => (link.problem = e.message))],
+        ["fork", t("Сделать копию сессии"), "", () => {
+          const at = link.current;
+          link.copyOf(id, "duplicate").then((copy) => link.current === at && link.open(copy), (e: Error) => (link.problem = e.message));
+        }],
       );
     }
     all.push(
@@ -120,11 +124,11 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <dialog bind:this={dialog} aria-label={t("Команды")} onclose={() => (view.palette = false)} onclick={(e) => e.target === dialog && dialog.close()}>
-  <input aria-label={t("Команда, сессия или файл")} placeholder={t("Команда, сессия, файл или слова из разговора")} role="combobox" aria-expanded="true" aria-controls="found" bind:value={text} oninput={() => (chosen = 0)} onkeydown={pressed} />
+  <input aria-label={t("Команда, сессия или файл")} placeholder={t("Команда, сессия, файл или слова из разговора")} role="combobox" aria-expanded="true" aria-controls="found" aria-activedescendant={found.length ? `found-${chosen}` : undefined} bind:value={text} oninput={() => (chosen = 0)} onkeydown={pressed} />
   <div id="found" role="listbox" aria-label={t("Найдено")}>
     {#each found as entry, n (n)}
       {#if entry.said && !found[n - 1]?.said}<p class="mu sm group" role="presentation">{t("В разговорах")}</p>{/if}
-      <button class={["mi", { on: n === chosen, said: entry.said }]} role="option" aria-selected={n === chosen} onclick={() => run(entry)}>
+      <button class={["mi", { on: n === chosen, said: entry.said }]} role="option" id="found-{n}" aria-selected={n === chosen} onclick={() => run(entry)}>
         <Icon name={entry.icon} size={14} /><span class="el">{entry.label}</span><span class="grow"></span><span class="mu sm el">{entry.about}</span>
       </button>
     {:else}

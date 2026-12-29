@@ -16,7 +16,7 @@
   const MATCHES = 500;
   const IMAGES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml" };
 
-  type Content = { size: number } & ({ lines: string[] } | { image: Blob } | { other: string });
+  type Content = { size: number } & ({ lines: string[] } | { image: Blob | string } | { other: string });
 
   let names = $state.raw<string[] | null>(null);
   let listFailed = $state<string | null>(null);
@@ -32,12 +32,12 @@
   const lines = $derived(content && "lines" in content ? content.lines : []);
   const parts = $derived(Array.from({ length: Math.ceil(lines.length / PART) }, (_, i) => i * PART));
   const widest = $derived(lines.reduce((most, l) => Math.max(most, l.length + 3 * (l.split("\t").length - 1)), 0));
-  const url = $derived(content && "image" in content ? URL.createObjectURL(content.image) : null);
+  const url = $derived(content && "image" in content ? (typeof content.image === "string" ? content.image : URL.createObjectURL(content.image)) : null);
   const tall = lineHeight();
 
   $effect(() => {
     const made = url;
-    if (made) return () => URL.revokeObjectURL(made);
+    if (made?.startsWith("blob:")) return () => URL.revokeObjectURL(made);
   });
 
   async function list() {
@@ -81,7 +81,9 @@
   }
 
   function shown(data: Uint8Array<ArrayBuffer>, size: number, type: string | undefined) {
-    if (type) return size > MOST ? { other: t("Картинка слишком большая, чтобы показать.") } : { image: new Blob([data], { type }) };
+    // A blob of SVG opened in a tab of its own would run its scripts as this site; a data address cannot.
+    const image = () => (type === "image/svg+xml" ? `data:${type};charset=utf-8,${encodeURIComponent(new TextDecoder().decode(data))}` : new Blob([data], { type }));
+    if (type) return size > MOST ? { other: t("Картинка слишком большая, чтобы показать.") } : { image: image() };
     if (!data.subarray(0, 8000).includes(0)) {
       try {
         // As a stream, so that a letter cut in half at the limit is not an error.

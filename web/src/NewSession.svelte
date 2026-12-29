@@ -4,7 +4,7 @@
   import AddProject from "./AddProject.svelte";
   import Icon from "./Icon.svelte";
   import ImportTalks from "./ImportTalks.svelte";
-  import { link } from "./link.svelte";
+  import { link, NEW_DRAFT as DRAFT } from "./link.svelte";
   import Menu from "./Menu.svelte";
   import { askModels, EFFORTS, offered } from "./models.svelte";
   import SettingsOffer from "./SettingsOffer.svelte";
@@ -13,7 +13,6 @@
   import { t } from "./words";
 
   const MODES: [Mode, string][] = [["ask", t("Только отвечает")], ["plan", t("Планирует")], ["code", t("Правит сам")], ["smart", t("Работает сам")], ["bypass", t("Полный доступ")]];
-  const DRAFT = "pairbench.new";
   const last = localStorage.getItem("pairbench.dir") ?? "";
 
   let chosenWorker = $state("");
@@ -48,7 +47,17 @@
   const extra = $derived(others.filter((d) => more.includes(d)));
   const installed = $derived(worker?.agents.filter((a) => a.installed) ?? []);
   const agent = $derived(installed.find((a) => a.id === chosenAgent) ?? installed.find((a) => a.id === "claude") ?? installed[0]);
-  const ready = $derived(!busy && !!text.trim() && !!dir && !!agent);
+  // Still in the outbox after a reload.
+  const sent = $derived(link.commands.some((c) => !c.done && "ask" in c.what && "create" in c.what.ask && c.what.ask.create[1].text === text));
+  const ready = $derived(!busy && !sent && !!text.trim() && !!dir && !!agent);
+  let was = false;
+  $effect(() => {
+    if (sent) was = true;
+    else if (was) {
+      was = false;
+      if (!localStorage.getItem(DRAFT)) text = "";
+    }
+  });
 
   const folder = $derived(worker?.online && dir ? `${worker.name}\n${dir}` : "");
   const noGit = $derived(!!folder && plain === folder);
@@ -99,7 +108,7 @@
     if (!ready || !worker || !agent) return;
     busy = true;
     error = "";
-    const sent = text;
+    const task = text;
     localStorage.setItem("pairbench.dir", dir);
     localStorage.setItem("pairbench.worker", worker.name);
     try {
@@ -107,9 +116,8 @@
       const id = await link.create(
         worker.name,
         { dir, extra, agent: agent.id, mode, model: modelId, team: { kind: "single" }, tuning: { effort, fast: false }, place },
-        { text: sent },
+        { text: task },
       );
-      if (localStorage.getItem(DRAFT) === sent) localStorage.removeItem(DRAFT);
       if (!gone) link.open(id);
     } catch (e) {
       error = (e as Error).message;
@@ -212,7 +220,7 @@
         </Menu>
         <label class="acc" title={noGit ? t("Папка не git-репозиторий") : undefined}><input type="checkbox" disabled={noGit} bind:checked={() => worktree && !noGit, (on) => (worktree = on)} onchange={() => localStorage.setItem("pairbench.worktree", String(worktree))} />{t("Отдельный worktree")}</label>
         <span class="grow"></span>
-        <button class="btn" disabled={!ready} onclick={start}>{busy ? t("Создаю") : t("Начать")}</button>
+        <button class="btn" disabled={!ready} onclick={start}>{busy || sent ? t("Создаю") : t("Начать")}</button>
       </div>
     </div>
     {#if noGit}<p class="mu sm">{t("Отдельный worktree выключен: папка не git-репозиторий.")}</p>{/if}

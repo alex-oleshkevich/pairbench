@@ -1,3 +1,8 @@
+<script lang="ts" module>
+  /** A note that is being written stays when another tab or session is looked at. */
+  const writing = new Map<string, Draft | null>();
+</script>
+
 <script lang="ts">
   import { untrack } from "svelte";
   import { askSession } from "./api";
@@ -35,16 +40,19 @@
   let chosen = $state<string | null>(null);
   let unfolded = $state(false);
   let notes = $state.raw<Note[]>(kept());
-  let draft = $state<Draft | null>(null);
+  let draft = $state<Draft | null>(writing.get(NOTES) ?? null);
+  $effect(() => void writing.set(NOTES, draft));
   let target = $state.raw<{ path: string; line?: number } | null>(null);
 
   const narrow = $derived(width < 520);
   const split = $derived(columns && !narrow && screen >= 720);
 
   const snapshots = $derived(dir ? copy.head?.meta.extra.find((e) => e.dir === dir)?.snapshots : copy.head?.meta.snapshots);
-  const turns = $derived(
-    copy.entries.flatMap(({ item }) => (item.kind === "user" && snapshots?.[item.id] ? [{ id: item.id, text: item.text }] : [])).reverse(),
-  );
+  const turns = $derived.by(() => {
+    const [entries, known] = [copy.entries, snapshots];
+    // What a person wrote does not change, so a word more in an answer must not walk the conversation.
+    return untrack(() => entries.flatMap(({ item }) => (item.kind === "user" && known?.[item.id] ? [{ id: item.id, text: item.text }] : [])).reverse());
+  });
   const short = (text: string) => (text.length > 40 ? `${text.slice(0, 40).trimEnd()}…` : text);
   const spanName = $derived.by(() => {
     if (span === "all") return t("За всю сессию");

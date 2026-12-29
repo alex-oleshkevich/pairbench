@@ -143,7 +143,7 @@ export interface Talk { agent: string; id: string; title: string; cwd: string; u
 export type Result = { Ok: string } | { Err: string };
 
 export type Do =
-  | { submit: { prompt: Prompt; when: "now" | "next"; terminal: null } }
+  | { submit: { prompt: Prompt; when: "now" | "next" | { place: number }; terminal: null } }
   | { answer: { request: string; answer: Answer; remember: "once" | "session" } }
   | { mode: Mode }
   | { unread: boolean }

@@ -36,7 +36,7 @@
 {#snippet session(row: Row, depth: number)}
   <div class={["session", { on: row.id === link.current }]}>
     <button class="open" style:margin-left="{depth * 14}px" aria-current={row.id === link.current} onclick={() => link.open(row.id)}>
-      <span class="dot {row.state}" title={STATES[row.state]}></span>
+      <span class="dot {row.state}" role="img" aria-label={STATES[row.state]} title={STATES[row.state]}></span>
       <span class={["grow el", { unread: row.unread }]}>{row.title || t("Новая сессия")}</span>
       <time class="mu sm">{ago(row.updated)}</time>
     </button>

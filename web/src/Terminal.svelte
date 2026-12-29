@@ -8,7 +8,7 @@
   import { askWorker } from "./api";
   import Icon from "./Icon.svelte";
   import TerminalView from "./TerminalView.svelte";
-  import { t } from "./words";
+  import { plain, t } from "./words";
   import { view } from "./view.svelte";
   import type { Project, Row } from "./wire";
 
@@ -178,7 +178,7 @@
 {#if asked}
   <div class="ask trust" role="group" aria-label={t("Доверие проекту")}>
     <p>{t("Проект ещё не доверенный. «{0}» выполнит на воркере:", asked.name)}</p>
-    <pre>{asked.command}</pre>
+    <pre>{plain(asked.command)}</pre>
     <div class="row">
       <span class="grow"></span>
       <button class="btn2" onclick={() => (asked = null)}>{t("Отмена")}</button>

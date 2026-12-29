@@ -17,7 +17,7 @@
   let { text }: Props = $props();
 
   // Pictures from elsewhere would tell their owner that this was read.
-  const html = $derived(DOMPurify.sanitize(marked.parse(text, { async: false }), { FORBID_TAGS: ["style", "form", "input", "img", "video", "audio"], FORBID_ATTR: ["style", "class", "id"] }));
+  const html = $derived(DOMPurify.sanitize(marked.parse(text, { async: false }), { FORBID_TAGS: ["style", "form", "input", "button", "select", "textarea", "img", "picture", "source", "svg", "video", "audio"], FORBID_ATTR: ["style", "class", "id", "background", "poster", "srcset", "popover", "popovertarget"], ALLOW_DATA_ATTR: false }));
 
   /** Links to files open here. */
   function clicked(event: MouseEvent) {

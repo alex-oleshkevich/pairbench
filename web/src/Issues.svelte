@@ -96,7 +96,7 @@
     if (!of || !text || busy) return;
     void act("comment", async () => {
       await askProject(at.worker, at.dir, { comment: { issue: of, text } });
-      drafts.delete(key);
+      if (drafts.get(key)?.trim() === text) drafts.delete(key);
       if (id === of) await read(of);
     });
   }
