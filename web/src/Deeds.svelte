@@ -42,7 +42,7 @@
       [failed && t("не удалось: {0}", failed), "er"],
     ];
     const shown = parts.filter((part): part is [string, string] => !!part[0]);
-    if (!shown.length && !tools.length) shown.push([t("рассуждения"), ""]);
+    if (!shown.length) shown.push([t("рассуждения"), ""]);
     if (shown[0]) shown[0] = [shown[0][0].charAt(0).toUpperCase() + shown[0][0].slice(1), shown[0][1]];
     return shown;
   });

@@ -348,7 +348,7 @@ fn summary(tools: &[&Tool]) -> String {
         .filter(|(count, _)| *count > 0)
         .map(|(_, text)| text)
         .collect();
-    let text = if parts.is_empty() && tools.is_empty() {
+    let text = if parts.is_empty() && tried.len() == tools.len() {
         t("рассуждения").into()
     } else {
         parts.join(", ")
@@ -1424,6 +1424,7 @@ mod tests {
         let edit = |title| tool(ToolKind::Edit, ToolStatus::Done, title, "");
         let (own, plan) = (edit("a.rs"), edit("/home/x/.claude/plans/p.md"));
         assert_eq!(summary(&[&own, &plan, &cut]), "Изменён 1 файл");
+        assert_eq!(summary(&[&plan]), "Рассуждения");
         let mut items = [said("a"), said("b")];
         items[1].0.started = 2000;
         assert_eq!(side_start(&items, 2), Some(1));

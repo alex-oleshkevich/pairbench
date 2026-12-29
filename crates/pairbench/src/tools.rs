@@ -866,10 +866,12 @@ async fn agent(desk: &Desk, session: &str, args: &Value) -> Result<String> {
                     "{agent} cannot work in the mode of this session."
                 );
             }
+            let model = Some(text("model")).filter(|model| !model.is_empty());
+            let own_model = meta.model.clone().filter(|_| agent == meta.agent);
             let new = NewSession {
                 dir: meta.cwd.clone(),
                 extra: meta.folders().into_iter().skip(1).collect(),
-                model: Some(text("model")).filter(|model| !model.is_empty()),
+                model: model.or(own_model),
                 mode: meta.mode,
                 parent: Some(session.into()),
                 place: match args["worktree"] == true {
