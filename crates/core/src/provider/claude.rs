@@ -325,6 +325,8 @@ struct Claude {
     /// Subagents, and commands in the background, by when they began. The flag says that it does
     /// not end with the turn.
     tasks: Vec<(Work, bool)>,
+    /// Servers that were already said to be missing.
+    lost: HashSet<String>,
     /// Commands a person changed before allowing them, by tool call.
     edited: HashMap<String, String>,
     usage: Usage,
@@ -396,6 +398,7 @@ pub async fn run(mut spec: SessionSpec, io: Io, first: Prompt) -> Result<()> {
         tools: HashMap::new(),
         requests: HashMap::new(),
         tasks: vec![],
+        lost: HashSet::new(),
         edited: HashMap::new(),
         usage: Usage::default(),
         spent: 0.,
@@ -572,6 +575,7 @@ impl Claude {
                     self.io.send(Event::ProviderSession { id: id.into() });
                 }
                 self.mode_is(frame);
+                self.lost_servers(&frame["mcp_servers"]);
             }
             "status" => self.mode_is(frame),
             "task_started" | "task_updated" | "task_notification" | "background_tasks_changed" => {
@@ -580,6 +584,18 @@ impl Claude {
             }
             "compact_boundary" => self.io.send(Event::notice(Level::Info, COMPACTED)),
             _ => {}
+        }
+    }
+
+    /// The agent does not hear of them, so the person has to.
+    fn lost_servers(&mut self, servers: &Value) {
+        let failed = servers.as_array().into_iter().flatten();
+        let failed = failed.filter(|server| server["status"] == "failed");
+        for name in failed.filter_map(|server| server["name"].as_str()) {
+            if self.lost.insert(name.into()) {
+                let text = format!("MCP server {name} failed to start");
+                self.io.send(Event::notice(Level::Warning, text));
+            }
         }
     }
 

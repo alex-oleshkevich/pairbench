@@ -27,6 +27,9 @@ interface Store {
 enum class Status { Out, Connecting, Open, Refused }
 
 const val SILENCE = 25_000L
+
+/** Only the last piece of a large message is shorter. */
+const val PIECE = 32 * 1024
 const val BEAT = 10_000L
 const val LONGEST_PAUSE = 10_000L
 
@@ -272,11 +275,17 @@ class Link(private val scope: CoroutineScope, private val client: WebSocket.Fact
         socket?.cancel()
         val url = host.replaceFirst("http", "ws") + "/ws/client"
         val listener = object : WebSocketListener() {
+            val pieces = okio.Buffer()
+
             override fun onOpen(webSocket: WebSocket, response: Response) = on(webSocket) { send(Out.hello(key)) }
             override fun onMessage(webSocket: WebSocket, text: String) = take(webSocket, Result.success(text))
             // Unpacked on the socket's own thread, so the order is the one of arrival.
-            override fun onMessage(webSocket: WebSocket, bytes: ByteString) =
-                take(webSocket, runCatching { GZIPInputStream(bytes.toByteArray().inputStream()).reader().readText() })
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                pieces.write(bytes)
+                if (bytes.size == PIECE) return on(webSocket) { listen() }
+                val small = pieces.readByteArray()
+                take(webSocket, runCatching { GZIPInputStream(small.inputStream()).reader().readText() })
+            }
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) = on(webSocket) { lost() }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = on(webSocket) {
                 if (response?.code == 403) problem = say(R.string.wrong_address)

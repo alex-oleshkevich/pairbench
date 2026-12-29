@@ -383,6 +383,11 @@ pub fn pull(dir: &Path, number: Option<u64>) -> Result<String> {
 
 pub fn of(meta: &SessionMeta, own: &Path, what: Of) -> Result<Value> {
     let dir = &meta.cwd;
+    let uploads = matches!(what, Of::Keep { .. } | Of::Read { .. } | Of::Size(_));
+    ensure!(
+        uploads || meta.worktree.is_none() || dir.exists(),
+        "The worktree was tidied away. It comes back with the next message."
+    );
     match what {
         Of::Changes { span, spaces } => changes(meta, &span, spaces),
         Of::Commits => commits(meta),

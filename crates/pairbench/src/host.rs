@@ -447,11 +447,15 @@ async fn say(out: &mut Out, message: &impl Serialize) -> Result<()> {
     Ok(out.send(Message::text(line(message))).await?)
 }
 
-fn packed(text: String) -> Message {
-    match wire::packed(&text) {
-        Some(small) => Message::binary(small),
-        None => Message::text(text),
+async fn say_packed(out: &mut Out, message: &ToClient) -> Result<()> {
+    let text = line(message);
+    let Some(pieces) = wire::packed(&text) else {
+        return Ok(out.send(Message::text(text)).await?);
+    };
+    for piece in pieces {
+        out.send(Message::binary(piece)).await?;
     }
+    Ok(())
 }
 
 async fn hear<T: DeserializeOwned>(input: &mut In, patience: Duration) -> Option<T> {
@@ -470,11 +474,15 @@ async fn hear<T: DeserializeOwned>(input: &mut In, patience: Duration) -> Option
 
 // Packed ones only come from who has shown a key.
 async fn hear_packed<T: DeserializeOwned>(input: &mut In) -> Option<T> {
+    let mut pieces = wire::Pieces::default();
     loop {
         let message = timeout(SILENCE, input.next()).await.ok()??.ok()?;
         let text = match message {
             Message::Text(text) => text.to_string(),
-            Message::Binary(small) => wire::unpacked(&small).ok()?,
+            Message::Binary(piece) => match pieces.add(&piece) {
+                Some(text) => text.ok()?,
+                None => continue,
+            },
             _ => continue,
         };
         match serde_json::from_str(&text) {
@@ -599,7 +607,7 @@ async fn tell_client(
     };
     let mut follower = Follower::default();
     let mut beat = tokio::time::interval(BEAT);
-    out.send(packed(line(&list()))).await?;
+    say_packed(&mut out, &list()).await?;
     loop {
         tokio::select! {
             biased;
@@ -607,7 +615,7 @@ async fn tell_client(
             Some(places) = watched.recv() => {
                 follower.0 = places;
                 for step in catch_up(&mut follower) {
-                    out.send(packed(line(&ToClient::Step(step)))).await?;
+                    say_packed(&mut out, &ToClient::Step(step)).await?;
                 }
             }
             _ = beat.tick() => say(&mut out, &ToClient::Beat).await?,
@@ -618,13 +626,13 @@ async fn tell_client(
                     let place = follower.0.get(id).cloned().unwrap_or_default();
                     let missed = || hub.state().sessions.get(id)?.copy.since(id, &place);
                     if let Some(step) = follower.next(&step, missed) {
-                        out.send(packed(line(&ToClient::Step(Step::clone(&step))))).await?;
+                        say_packed(&mut out, &ToClient::Step(Step::clone(&step))).await?;
                     }
                 }
                 Err(broadcast::error::RecvError::Lagged(_)) => {
-                    out.send(packed(line(&list()))).await?;
+                    say_packed(&mut out, &list()).await?;
                     for step in catch_up(&mut follower) {
-                        out.send(packed(line(&ToClient::Step(step)))).await?;
+                        say_packed(&mut out, &ToClient::Step(step)).await?;
                     }
                 }
                 Err(broadcast::error::RecvError::Closed) => return Ok(()),

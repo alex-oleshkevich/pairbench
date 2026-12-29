@@ -1,5 +1,5 @@
 use crate::feed::Place;
-use crate::wire::{BEAT, FromClient, LARGEST, SILENCE, ToClient, What, unpacked};
+use crate::wire::{BEAT, FromClient, LARGEST, Pieces, SILENCE, ToClient, What};
 use anyhow::{Context as _, Result};
 use futures_util::{SinkExt as _, StreamExt as _};
 use std::collections::HashMap;
@@ -113,6 +113,7 @@ async fn link(
         out.send(command(open)).await?;
     }
     let mut beat = tokio::time::interval(BEAT);
+    let mut pieces = Pieces::default();
     let _ = say.send(Heard::Online(true));
     loop {
         let sent = tokio::select! {
@@ -133,9 +134,10 @@ async fn link(
                 let Ok(Some(Ok(message))) = message else { return Ok(()) };
                 let message = match &message {
                     Message::Text(text) => serde_json::from_str(text),
-                    Message::Binary(small) => {
-                        unpacked(small).map_or_else(|error| Err(serde_json::Error::io(error)), |text| serde_json::from_str(&text))
-                    }
+                    Message::Binary(piece) => match pieces.add(piece) {
+                        Some(text) => text.map_err(serde_json::Error::io).and_then(|text| serde_json::from_str(&text)),
+                        None => continue,
+                    },
                     _ => continue,
                 };
                 let message = match message {

@@ -197,7 +197,7 @@ export type FromClient =
   | { command: { id: string; worker: string; what: What } }
   | "beat";
 
-/** A `list` or a `step` that is large comes as a binary frame: the same JSON, gzip. The order of all frames holds. */
+/** A `list` or a `step` that is large comes as binary frames of 32 KB, the last one shorter: the same JSON, gzip. The order of all frames holds. */
 export type ToClient =
   | { list: { workers: Record<string, Worker>; sessions: Row[] } }
   | { worker: Worker }

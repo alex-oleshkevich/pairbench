@@ -15,26 +15,42 @@ pub const BEAT: Duration = Duration::from_secs(10);
 pub const SILENCE: Duration = Duration::from_secs(25);
 
 const PACKED: usize = 64 * 1024;
+const PIECE: usize = 32 * 1024;
 /// Of a message once it is unpacked.
 pub const LARGEST: usize = 256 * 1024 * 1024;
 
 pub type Answer = Result<String, String>;
 
-pub fn packed(text: &str) -> Option<Vec<u8>> {
+/// A large message as gzip in pieces, because on a slow line a whole one would look like silence.
+/// Only the last piece is shorter than `PIECE`.
+pub fn packed(text: &str) -> Option<Vec<Vec<u8>>> {
     if text.len() < PACKED {
         return None;
     }
     let mut small = GzEncoder::new(Vec::new(), Compression::fast());
     small.write_all(text.as_bytes()).ok()?;
-    small.finish().ok()
+    let small = small.finish().ok()?;
+    let mut pieces: Vec<Vec<u8>> = small.chunks(PIECE).map(<[u8]>::to_vec).collect();
+    if small.len().is_multiple_of(PIECE) {
+        pieces.push(Vec::new());
+    }
+    Some(pieces)
 }
 
-pub fn unpacked(small: &[u8]) -> std::io::Result<String> {
-    let mut text = String::new();
-    GzDecoder::new(small)
-        .take(LARGEST as u64)
-        .read_to_string(&mut text)?;
-    Ok(text)
+#[derive(Default)]
+pub struct Pieces(Vec<u8>);
+
+impl Pieces {
+    pub fn add(&mut self, piece: &[u8]) -> Option<std::io::Result<String>> {
+        self.0.extend_from_slice(piece);
+        if piece.len() == PIECE && self.0.len() < LARGEST {
+            return None;
+        }
+        let mut text = String::new();
+        let small = std::mem::take(&mut self.0);
+        let mut all = GzDecoder::new(&small[..]).take(LARGEST as u64);
+        Some(all.read_to_string(&mut text).map(|_| text))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -228,4 +244,29 @@ pub enum ToClient {
     },
     Refused(String),
     Beat,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pieces_make_the_whole_again() {
+        assert!(packed("short").is_none());
+        let noise = |n: usize| -> String {
+            let mut x = 7u32;
+            let next = |_| {
+                x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                char::from(b' ' + (x >> 24) as u8 % 90)
+            };
+            (0..n).map(next).collect()
+        };
+        let mut pieces = Pieces::default();
+        for text in [noise(300_000), "a".repeat(PACKED)] {
+            let sent = packed(&text).unwrap();
+            let (last, first) = sent.split_last().unwrap();
+            assert!(first.iter().all(|piece| pieces.add(piece).is_none()));
+            assert_eq!(pieces.add(last).unwrap().unwrap(), text);
+        }
+    }
 }

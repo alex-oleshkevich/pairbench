@@ -12,6 +12,8 @@ const OUTBOX = "pairbench.outbox";
 const OPEN = "pairbench.open";
 /** The host says something every ten seconds. */
 const SILENCE = 25_000;
+/** Only the last piece of a large message is shorter. */
+const PIECE = 32 * 1024;
 const LONGEST_PAUSE = 1_000;
 const COPIES = 10;
 export const NEW_DRAFT = "pairbench.new";
@@ -264,13 +266,20 @@ class Link {
       this.#watch();
     };
     let unpacking: Promise<void> | null = null;
+    let pieces: ArrayBuffer[] = [];
     socket.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) => {
       if (socket !== this.#socket) return;
       this.#listen(socket);
       if (typeof data === "string" && !unpacking) return this.#hear(JSON.parse(data) as ToClient);
+      let small: ArrayBuffer[] = [];
+      if (typeof data !== "string") {
+        pieces.push(data);
+        if (data.byteLength === PIECE) return;
+        [small, pieces] = [pieces, []];
+      }
       const mine: Promise<void> = (unpacking ?? Promise.resolve())
         .then(async () => {
-          const text = typeof data === "string" ? data : await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+          const text = typeof data === "string" ? data : await new Response(new Blob(small).stream().pipeThrough(new DecompressionStream("gzip"))).text();
           if (socket === this.#socket) this.#hear(JSON.parse(text) as ToClient);
         })
         .catch((error) => {

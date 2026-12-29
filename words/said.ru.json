@@ -241,6 +241,7 @@
 ["The worktree starts from the last commit, without 1 uncommitted change in the original folder.", "Worktree начат с последнего коммита, без 1 незакоммиченного изменения в исходной папке."],
 ["The worktree starts from the last commit, without {0} uncommitted changes in the original folder.", "Worktree начат с последнего коммита, незакоммиченные изменения в исходной папке ({0}) в него не вошли."],
 ["The worktree was kept: {0}", "Worktree оставлен: {0}"],
+["The worktree was tidied away. It comes back with the next message.", "Worktree убран, чтобы не занимать место. Он вернётся со следующим сообщением."],
 ["The worktree {0} was kept, since “{1}” works in it.", "Worktree {0} оставлен: в нём работает «{1}»."],
 ["The worktree {0} was removed. {1}", "Worktree {0} удалён. {1}"],
 ["The {0} hook “{1}” ended with {2}: {3}", "Хук {0} «{1}» завершился с {2}: {3}"],

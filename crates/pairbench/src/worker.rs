@@ -863,19 +863,20 @@ async fn connect(desk: &Desk, messages: &UnboundedSender<ToWorker>, met: &mut Me
         tokio_tungstenite::connect_async_with_config(url, Some(crate::client::large()), true);
     let (socket, _) = timeout(SILENCE, connecting).await??;
     let (mut out, mut input) = socket.split();
-    let line = |message: &FromWorker| {
+    let lines = |message: &FromWorker| {
         let text = serde_json::to_string(message).expect("plain data");
-        match wire::packed(&text) {
-            Some(small) => Message::binary(small),
-            None => Message::text(text),
-        }
+        let lines = match wire::packed(&text) {
+            Some(pieces) => pieces.into_iter().map(Message::binary).collect(),
+            None => vec![Message::text(text)],
+        };
+        futures_util::stream::iter(lines).map(Ok)
     };
     let worker = desk.state().info.clone();
-    out.send(line(&FromWorker::Hello {
+    let hello = FromWorker::Hello {
         token: desk.config.token.clone(),
         worker,
-    }))
-    .await?;
+    };
+    out.send_all(&mut lines(&hello)).await?;
 
     let (again, mut missed) = unbounded_channel::<(String, Place)>();
     let mut happened = desk.happened.subscribe();
@@ -959,7 +960,7 @@ async fn connect(desk: &Desk, messages: &UnboundedSender<ToWorker>, met: &mut Me
             state.news.drain(..).map(FromWorker::News).collect()
         };
         for message in everything(&mut follower).into_iter().chain(news) {
-            out.send(line(&message)).await?;
+            out.send_all(&mut lines(&message)).await?;
         }
         let mut beat = tokio::time::interval(BEAT);
         loop {
@@ -985,14 +986,14 @@ async fn connect(desk: &Desk, messages: &UnboundedSender<ToWorker>, met: &mut Me
                     }
                     Err(broadcast::error::RecvError::Lagged(_)) => {
                         for message in everything(&mut follower) {
-                            out.send(line(&message)).await?;
+                            out.send_all(&mut lines(&message)).await?;
                         }
                         continue;
                     }
                     Err(broadcast::error::RecvError::Closed) => return anyhow::Ok(()),
                 },
             };
-            out.send(line(&message)).await?;
+            out.send_all(&mut lines(&message)).await?;
         }
     };
     tokio::select! {

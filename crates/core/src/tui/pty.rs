@@ -133,6 +133,10 @@ pub fn spawn(
     for var in remove_env.iter().map(String::as_str).chain(["LINES", "COLUMNS"]) {
         cmd.env_remove(var);
     }
+    // A service is often started without a language, and shells would break up every Cyrillic letter.
+    if ["LC_ALL", "LC_CTYPE", "LANG"].iter().all(|var| std::env::var_os(var).is_none()) {
+        cmd.env("LC_CTYPE", "C.UTF-8");
+    }
     unsafe {
         cmd.pre_exec(|| {
             if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {

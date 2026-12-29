@@ -339,6 +339,7 @@ async fn follow(
     }))
     .await?;
     let mut sent = Vec::new();
+    let mut pieces = pairbench::wire::Pieces::default();
     loop {
         let message = tokio::select! {
             message = input.next() => message,
@@ -360,9 +361,10 @@ async fn follow(
         };
         let text = match message {
             Some(Ok(Message::Text(text))) => text.to_string(),
-            Some(Ok(Message::Binary(small))) => {
-                std::io::read_to_string(flate2::read::GzDecoder::new(&small[..]))?
-            }
+            Some(Ok(Message::Binary(piece))) => match pieces.add(&piece) {
+                Some(text) => text?,
+                None => continue,
+            },
             _ => anyhow::bail!("the link broke"),
         };
         let mut seen = seen.lock().unwrap();
