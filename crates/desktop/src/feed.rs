@@ -1,4 +1,5 @@
-use crate::hub::{Hub, Told, Want};
+use crate::files::download;
+use crate::hub::{Hub, Told, Want, when_done};
 use crate::theme::palette;
 use crate::ui::{self, icon, many, markdown, muted, quiet, visible};
 use crate::words::{fill, form, t};
@@ -10,6 +11,7 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 
 /// What is drawn as one row of the list.
 #[derive(Clone, Debug, PartialEq)]
@@ -50,9 +52,48 @@ fn page(tool: &Tool) -> Option<(String, String)> {
     Some((title.into(), input["html"].as_str()?.into()))
 }
 
+/// Whether an artifact was put or deleted here, and its name.
+pub(crate) fn handed(item: &Item) -> Option<(bool, String)> {
+    let Body::Tool(tool) = &item.body else {
+        return None;
+    };
+    let ours = tool.name.contains("pairbench") && tool.name.ends_with("artifact");
+    if !ours || tool.status != ToolStatus::Done || item.parent.is_some() {
+        return None;
+    }
+    let input = match tool.input["action"].is_string() {
+        true => &tool.input,
+        false => &tool.input["arguments"],
+    };
+    let text = |key: &str| input[key].as_str().unwrap_or_default().trim().to_owned();
+    let put = match text("action").as_str() {
+        "put" => true,
+        "delete" => false,
+        _ => return None,
+    };
+    let name = match text("name") {
+        name if name.is_empty() => ui::folder_name(Path::new(&text("path"))),
+        name => name,
+    };
+    (!name.is_empty()).then_some((put, name))
+}
+
+/// The names of the artifacts by the item that shows each: the last one that put it there.
+fn cards(items: &[(Item, u64)]) -> HashMap<String, String> {
+    let mut last = HashMap::new();
+    for (item, _) in items {
+        match handed(item) {
+            Some((true, name)) => drop(last.insert(name, item.id.clone())),
+            Some((false, name)) => drop(last.remove(&name)),
+            None => {}
+        }
+    }
+    last.into_iter().map(|(name, id)| (id, name)).collect()
+}
+
 /// The page may be made by anybody the agent listened to, so it gets neither the network nor
 /// the rights of a file.
-fn open_page(id: &str, html: &str, cx: &App) -> anyhow::Result<()> {
+pub(crate) fn open_page(id: &str, html: &str, cx: &App) -> anyhow::Result<()> {
     const POLICY: &str = "<meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" \
         content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; \
         img-src data:; font-src data:\">";
@@ -81,12 +122,17 @@ fn asked(output: &str) -> Vec<(&str, &str)> {
     pairs.map(|three| (three[0], three[2])).collect()
 }
 
-fn is_card(item: &Item, under: &HashMap<String, Vec<usize>>) -> bool {
+fn is_card(
+    item: &Item,
+    under: &HashMap<String, Vec<usize>>,
+    cards: &HashMap<String, String>,
+) -> bool {
     match &item.body {
         Body::Tool(tool) => {
             tool.tool == ToolKind::Agent
                 || tool.name == QUESTION
                 || under.contains_key(&item.id)
+                || cards.contains_key(&item.id)
                 || page(tool).is_some()
         }
         _ => false,
@@ -105,6 +151,7 @@ fn arrange(
     items: &[(Item, u64)],
     from: usize,
     under: &HashMap<String, Vec<usize>>,
+    cards: &HashMap<String, String>,
     blocks: &mut Vec<Block>,
 ) {
     for (at, (item, _)) in items.iter().enumerate().skip(from) {
@@ -117,8 +164,8 @@ fn arrange(
         }
         let deed = matches!(item.body, Body::Tool(_) | Body::Thought { .. });
         match blocks.last_mut() {
-            Some(Block::Deeds(all)) if deed && !is_card(item, under) => all.push(at),
-            _ if deed && !is_card(item, under) => blocks.push(Block::Deeds(vec![at])),
+            Some(Block::Deeds(all)) if deed && !is_card(item, under, cards) => all.push(at),
+            _ if deed && !is_card(item, under, cards) => blocks.push(Block::Deeds(vec![at])),
             _ => blocks.push(Block::One(at)),
         }
     }
@@ -187,6 +234,10 @@ pub struct Feed {
     blocks: Vec<Block>,
     /// What a subagent did, by the call that started it.
     under: HashMap<String, Vec<usize>>,
+    /// The names of artifacts by the item that shows each.
+    cards: HashMap<String, String>,
+    /// What came of a download, by the item, and whether it failed.
+    saved: HashMap<String, (SharedString, bool)>,
     open: HashSet<String>,
     /// A message to scroll to as soon as it is there.
     wanted: Option<String>,
@@ -205,6 +256,9 @@ impl Feed {
             {
                 this.follow(changed, *all, cx);
             }
+            if matches!(told, Told::Artifacts) {
+                cx.notify();
+            }
         });
         let list = ListState::new(0, ListAlignment::Bottom, px(600.));
         list.set_follow_mode(FollowMode::Tail);
@@ -214,6 +268,8 @@ impl Feed {
             list,
             blocks: vec![],
             under: HashMap::new(),
+            cards: HashMap::new(),
+            saved: HashMap::new(),
             open: HashSet::new(),
             wanted: None,
             _told,
@@ -227,7 +283,8 @@ impl Feed {
     }
 
     fn follow(&mut self, changed: &[usize], all: bool, cx: &mut Context<Self>) {
-        let items = self.hub.read(cx).items(&self.session);
+        let hub = self.hub.read(cx);
+        let items = hub.items(&self.session);
         let known: usize = if all {
             0
         } else {
@@ -258,7 +315,19 @@ impl Feed {
             self.under
                 .retain(|parent, _| seen.contains_key(parent.as_str()));
         }
-        // A call that turned out to have a subagent leaves the line it was folded into.
+        // A side chat begins with a copy of the conversation, but has no artifacts.
+        let row = hub.rows.get(&self.session);
+        let side = row.is_some_and(|row| row.beside.is_some());
+        let mut changes = changed.iter().filter_map(|at| items.get(*at));
+        if !side && (all || changes.any(|(item, _)| handed(item).is_some())) {
+            let new = cards(items);
+            let both = self.cards.keys().chain(new.keys());
+            let moved = both.filter(|id| self.cards.contains_key(*id) != new.contains_key(*id));
+            touched.extend(moved.cloned());
+            self.cards = new;
+        }
+        // A call that turned out to have a subagent leaves the line it was folded into, and so
+        // does one that gets or loses the card of an artifact.
         let mut from = known;
         for (n, (item, _)) in items.iter().enumerate().take(known) {
             if touched.contains(&item.id) {
@@ -274,6 +343,7 @@ impl Feed {
             items,
             if keep == 0 { 0 } else { start },
             &self.under,
+            &self.cards,
             &mut blocks,
         );
         let (old, new) = (self.blocks.len(), blocks.len());
@@ -531,6 +601,63 @@ impl Feed {
         self.fold(&item.id, line, inside, cx)
     }
 
+    fn artifact(&self, id: &str, name: &str, cx: &Context<Self>) -> Div {
+        let p = palette(cx);
+        let all = self.hub.read(cx).artifacts(&self.session);
+        let found = all.and_then(|all| all.iter().find(|one| one.name == name));
+        let line = h_flex()
+            .min_h(px(40.))
+            .px(px(10.))
+            .py(px(5.))
+            .gap(px(8.))
+            .child(ui::symbol(IconName::File, cx));
+        let label = ui::visible(name);
+        let Some(found) = found else {
+            return ui::card(cx).child(
+                line.child(muted(label, cx).flex_1().min_w_0().truncate())
+                    .when(all.is_some(), |line| {
+                        line.child(muted(t("Файла здесь нет"), cx).flex_none())
+                    }),
+            );
+        };
+        let (own, shown, saved) = (id.to_owned(), found.path.clone(), found.path.clone());
+        let about = match self.saved.get(id) {
+            Some((words, bad)) => {
+                muted(words.clone(), cx).when(*bad, |this| this.text_color(p.danger))
+            }
+            None => muted(ui::bytes(found.size), cx),
+        };
+        let open = quiet(SharedString::from(format!("artifact-{id}")), cx)
+            .label(label)
+            .text_color(p.accent)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let (path, line) = (shown.clone(), None);
+                this.hub
+                    .update(cx, |hub, cx| hub.want(Want::File { path, line }, cx));
+            }));
+        let save = ui::plain(SharedString::from(format!("save-{id}")), t("Скачать"))
+            .icon(IconName::Download)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let Some(work) =
+                    download(this.hub.read(cx), &this.session, None, saved.clone(), cx)
+                else {
+                    return;
+                };
+                let own = own.clone();
+                this.saved
+                    .insert(own.clone(), (t("Скачиваю…").into(), false));
+                when_done(work, cx, move |this, said, _| {
+                    drop(this.saved.insert(own, said))
+                });
+                cx.notify();
+            }));
+        ui::card(cx).child(
+            line.child(div().min_w_0().overflow_hidden().child(open))
+                .child(about.flex_1().min_w_0().truncate())
+                .child(save),
+        )
+    }
+
     fn shown_page(item: &Item, title: String, html: String, cx: &App) -> Div {
         let id = item.id.clone();
         ui::card(cx).child(
@@ -684,11 +811,13 @@ impl Feed {
                 )
                 .into_any_element(),
             Body::Tool(tool) => {
-                if let Some((title, html)) = page(tool) {
+                if let Some(name) = self.cards.get(&item.id) {
+                    self.artifact(&item.id, name, cx).into_any_element()
+                } else if let Some((title, html)) = page(tool) {
                     Self::shown_page(item, title, html, cx).into_any_element()
                 } else if tool.name == QUESTION {
                     Self::answered(tool, cx).into_any_element()
-                } else if is_card(item, &self.under) {
+                } else if is_card(item, &self.under, &self.cards) {
                     self.subagent(item, tool, items, cx).into_any_element()
                 } else {
                     self.tool(item, tool, cx).into_any_element()
@@ -909,7 +1038,7 @@ mod tests {
         ];
         let under = HashMap::from([("d".to_owned(), vec![4])]);
         let mut blocks = vec![];
-        arrange(&items, 0, &under, &mut blocks);
+        arrange(&items, 0, &under, &HashMap::new(), &mut blocks);
         let deeds = Block::Deeds(vec![1, 2]);
         assert_eq!(blocks, [Block::One(0), deeds, Block::One(3), Block::One(5)]);
         assert_eq!(
@@ -919,5 +1048,46 @@ mod tests {
             }]),
             "Выполнена 1 команда"
         );
+    }
+
+    fn call(id: &str, status: ToolStatus, input: serde_json::Value) -> (Item, u64) {
+        let tool = Tool {
+            name: "pairbench · artifact".into(),
+            status,
+            input,
+            ..Tool::default()
+        };
+        (Item::new(id, None, Body::Tool(tool)), 1)
+    }
+
+    #[::core::prelude::v1::test]
+    fn only_the_last_version_of_an_artifact_has_a_card() {
+        use serde_json::json;
+        let put = |id, path| {
+            let input = json!({ "action": "put", "path": path });
+            call(id, ToolStatus::Done, input)
+        };
+        let deeper = json!({ "arguments": { "action": "put", "path": "/x", "name": "b.html" } });
+        let mut items = vec![put("1", "out/a.apk"), call("2", ToolStatus::Done, deeper)];
+        let card = |id: &str, name: &str| (id.to_owned(), name.to_owned());
+        assert_eq!(
+            cards(&items),
+            HashMap::from([card("1", "a.apk"), card("2", "b.html")])
+        );
+        let failed = json!({ "action": "put", "path": "a.apk" });
+        items.push(call("3", ToolStatus::Failed, failed));
+        items.push(put("4", "a.apk"));
+        let shown = cards(&items);
+        assert_eq!(
+            shown,
+            HashMap::from([card("4", "a.apk"), card("2", "b.html")])
+        );
+        let mut blocks = vec![];
+        arrange(&items, 0, &HashMap::new(), &shown, &mut blocks);
+        let deeds = |at| Block::Deeds(vec![at]);
+        assert_eq!(blocks, [deeds(0), Block::One(1), deeds(2), Block::One(3)]);
+        let gone = json!({ "action": "delete", "name": "a.apk" });
+        items.push(call("5", ToolStatus::Done, gone));
+        assert_eq!(cards(&items), HashMap::from([card("2", "b.html")]));
     }
 }

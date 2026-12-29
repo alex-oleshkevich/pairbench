@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { artifacts } from "./artifacts.svelte";
   import { askPulls, askSession } from "./api";
   import type { Copy } from "./copy.svelte";
   import { parse, type DiffFile } from "./DiffParse";
@@ -45,6 +46,8 @@
   // svelte-ignore state_referenced_locally
   let chosen = $state<string | null>(draft?.path ?? null);
   let target = $state.raw<{ path: string; line?: number } | null>(null);
+  let picked = $state.raw<{ path: string } | null>(null);
+  const handed = $derived(artifacts.of(row.id));
 
   const narrow = $derived(width < 520);
   const split = $derived(columns && !narrow && screen >= 720);
@@ -175,6 +178,13 @@
   $effect(() => {
     const at = view.file;
     if (!at) return;
+    const own = untrack(() => handed?.find((a) => a.path === at.path));
+    if (own) {
+      picked = { path: own.name };
+      view.listing = "artifacts";
+      view.file = null;
+      return;
+    }
     const meta = copy.head?.meta;
     const full = meta && !at.path.startsWith("/") ? `${meta.cwd}/${at.path}` : at.path;
     const roots = meta ? [meta.cwd, ...meta.extra.map((e) => e.dir)] : [];
@@ -234,6 +244,9 @@
     <div class="seg" role="group" aria-label={t("Какие файлы")}>
       <button aria-pressed={view.listing === "changed"} onclick={() => (view.listing = "changed")}>{t("Изменённые")}{changes ? ` ${files.length}` : ""}</button>
       <button aria-pressed={view.listing === "all"} onclick={() => (view.listing = "all")}>{t("Все")}</button>
+      {#if handed?.length || view.listing === "artifacts"}
+        <button aria-pressed={view.listing === "artifacts"} onclick={() => (view.listing = "artifacts")}>{t("Артефакты")}{handed?.length ? ` ${handed.length}` : ""}</button>
+      {/if}
     </div>
     {#if view.listing === "changed"}
       <Menu label={t("Что показать: {0}", spanName)} class="acc span">
@@ -278,6 +291,8 @@
 
   {#if view.listing === "all"}
     <FilesAll {row} {dir} {version} bind:target />
+  {:else if view.listing === "artifacts"}
+    <FilesAll {row} {dir} {version} artifacts={handed} bind:target={picked} />
   {:else}
     {#if failed}
       <div class="failed" role="alert"><span class="er">{failed}</span> <button class="btn2" onclick={load}>{t("Повторить")}</button></div>

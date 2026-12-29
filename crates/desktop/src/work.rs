@@ -1,6 +1,7 @@
 use crate::bench::Talk;
 use crate::browser::Browser;
 use crate::device::Device;
+use crate::feed::handed;
 use crate::files::Files;
 use crate::hub::{Hub, Tab, Told, Want};
 use crate::pull::Pull;
@@ -30,6 +31,9 @@ fn fresh_in(item: &Item) -> Option<Tab> {
         return None;
     };
     let edited = tool.tool == ToolKind::Edit || !tool.diff.is_empty();
+    if matches!(handed(item), Some((true, _))) {
+        return Some(Tab::Files);
+    }
     if tool.status == ToolStatus::Done && edited {
         return Some(Tab::Files);
     }

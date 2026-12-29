@@ -1,4 +1,5 @@
 use crate::api::Api;
+use crate::feed::open_page;
 use crate::hub::{Hub, Tab, Told, Want, when_done};
 use crate::theme::palette;
 use crate::ui::{self, blank, choice, folder_name, icon, muted, plain, quiet, solid};
@@ -19,6 +20,7 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{Disableable as _, ElementExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use pairbench::host::artifacts::Artifact;
 use pairbench::look::{Of, Span};
 use pairbench::wire::What;
 use serde::{Deserialize, Serialize};
@@ -313,11 +315,19 @@ fn measure<V: 'static>(
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Listing {
+    Changed,
+    All,
+    Artifacts,
+}
+
 pub struct Files {
     session: String,
     hub: Entity<Hub>,
     all: Entity<AllFiles>,
-    everything: bool,
+    artifacts: Entity<AllFiles>,
+    listing: Listing,
     /// `None` is the last turn.
     span: Option<Span>,
     spaces: bool,
@@ -353,7 +363,8 @@ impl Files {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let all = cx.new(|cx| AllFiles::new(session.clone(), hub.clone(), window, cx));
+        let all = cx.new(|cx| AllFiles::new(session.clone(), hub.clone(), false, window, cx));
+        let artifacts = cx.new(|cx| AllFiles::new(session.clone(), hub.clone(), true, window, cx));
         let diff = cx.new(|cx| {
             DiffState::new([], cx)
                 .with_context_lines(Some(3))
@@ -371,6 +382,10 @@ impl Files {
                     cx.notify();
                 }
             }
+            if matches!(told, Told::Artifacts) {
+                this.artifacts.update(cx, |_, cx| cx.notify());
+                cx.notify();
+            }
         });
         let notes = recall(&format!("notes.{session}"));
         let notes = notes
@@ -380,7 +395,8 @@ impl Files {
             session,
             hub,
             all,
-            everything: false,
+            artifacts,
+            listing: Listing::Changed,
             span: Some(Span::All),
             spaces: true,
             split: recall("diff") == Some(json!("split")),
@@ -418,6 +434,14 @@ impl Files {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let handed = self.hub.read(cx).artifacts(&self.session);
+        let handed = handed.and_then(|all| all.iter().find(|one| one.path == path));
+        if let Some(name) = handed.map(|one| one.name.clone()) {
+            self.listing = Listing::Artifacts;
+            self.artifacts
+                .update(cx, |all, cx| all.open(Some(name), None, window, cx));
+            return cx.notify();
+        }
         let found = self.hub.read(cx).head(&self.session).and_then(|head| {
             let extra = head.meta.extra.iter().find_map(|extra| {
                 let inside = path.strip_prefix(&extra.dir).ok()?;
@@ -432,7 +456,7 @@ impl Files {
             None => (None, path),
         };
         self.turn_to(dir, cx);
-        self.everything = true;
+        self.listing = Listing::All;
         let path = path.to_string_lossy().into_owned();
         self.all
             .update(cx, |all, cx| all.open(Some(path), line, window, cx));
@@ -773,25 +797,32 @@ impl Files {
             }
             _ => Vec::new(),
         };
-        let count = self.changes.as_ref().filter(|_| !self.everything);
+        let count = self
+            .changes
+            .as_ref()
+            .filter(|_| self.listing == Listing::Changed);
         let label = match count {
             Some(files) => fill("Изменённые {0}", &[&files.len()]),
             None => t("Изменённые").into(),
         };
-        let mode = |everything: bool, label: String, cx: &mut Context<Self>| {
-            choice(
-                ("mode", usize::from(everything)),
-                label,
-                self.everything == everything,
-                cx,
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.everything = everything;
-                cx.notify();
-            }))
+        let mode = |listing: Listing, label: String, cx: &mut Context<Self>| {
+            let on = self.listing == listing;
+            choice(("mode", listing as usize), label, on, cx).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    this.listing = listing;
+                    cx.notify();
+                },
+            ))
         };
-        let changed = mode(false, label, cx);
-        let all = mode(true, t("Все").into(), cx);
+        let changed = mode(Listing::Changed, label, cx);
+        let all = mode(Listing::All, t("Все").into(), cx);
+        let handed = self.hub.read(cx).artifacts(&self.session);
+        let handed = match handed.map_or(0, <[_]>::len) {
+            0 if self.listing != Listing::Artifacts => None,
+            0 => Some(t("Артефакты").into()),
+            count => Some(fill("Артефакты {0}", &[&count])),
+        };
+        let handed = handed.map(|label| mode(Listing::Artifacts, label, cx));
         let bar = h_flex()
             .flex_none()
             .flex_wrap()
@@ -804,6 +835,7 @@ impl Files {
             .border_color(p.line)
             .child(changed)
             .child(all)
+            .children(handed)
             .when(!folders.is_empty(), |bar| {
                 let (this, dir) = (this.clone(), self.dir.clone());
                 let name = folders
@@ -827,7 +859,7 @@ impl Files {
                         }),
                 )
             });
-        if self.everything {
+        if self.listing != Listing::Changed {
             return bar;
         }
         let turns = self.turns(cx);
@@ -1384,7 +1416,7 @@ impl Render for Files {
         let commit = self
             .commit
             .clone()
-            .filter(|_| !self.everything)
+            .filter(|_| self.listing == Listing::Changed)
             .map(|input| {
                 let empty = input.read(cx).value().trim().is_empty();
                 v_flex()
@@ -1415,9 +1447,11 @@ impl Render for Files {
                             .map(|failed| ui::problem(failed, cx)),
                     )
             });
-        let body = match self.everything {
-            true => div().flex_1().min_h_0().w_full().child(self.all.clone()),
-            false => self.changed_view(narrow, window, cx),
+        let whole = |all: &Entity<AllFiles>| div().flex_1().min_h_0().w_full().child(all.clone());
+        let body = match self.listing {
+            Listing::Changed => self.changed_view(narrow, window, cx),
+            Listing::All => whole(&self.all),
+            Listing::Artifacts => whole(&self.artifacts),
         };
         v_flex()
             .size_full()
@@ -1480,6 +1514,7 @@ enum Look {
         markdown: Option<SharedString>,
     },
     Image(Arc<Image>),
+    Page(String),
     Other(&'static str),
 }
 
@@ -1613,9 +1648,40 @@ impl Source {
     }
 }
 
+/// Answers with what to say of it and whether it failed.
+pub(crate) fn download(
+    hub: &Hub,
+    session: &str,
+    dir: Option<PathBuf>,
+    path: PathBuf,
+    cx: &App,
+) -> Option<Task<(SharedString, bool)>> {
+    let source = Source {
+        api: hub.api.clone(),
+        worker: hub.rows.get(session)?.worker.clone(),
+        session: session.to_owned(),
+        dir,
+        path,
+    };
+    let into = debil_core::config::home().join("Downloads");
+    Some(cx.background_executor().spawn(async move {
+        match source.save(&into).await {
+            Ok(path) => {
+                let path = ui::visible(&path.display().to_string());
+                (fill("Сохранено: {0}", &[&path]).into(), false)
+            }
+            Err(error) => (error.to_string().into(), true),
+        }
+    }))
+}
+
 struct AllFiles {
     session: String,
     hub: Entity<Hub>,
+    /// Artifacts instead of the files of the folder, by their names.
+    handed: bool,
+    /// Where the artifact that is shown lies, another place for each version.
+    place: Option<PathBuf>,
     dir: Option<PathBuf>,
     names: Option<Rc<Vec<String>>>,
     list_failed: Option<SharedString>,
@@ -1637,7 +1703,13 @@ struct AllFiles {
 }
 
 impl AllFiles {
-    fn new(session: String, hub: Entity<Hub>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        session: String,
+        hub: Entity<Hub>,
+        handed: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let find = cx.new(|cx| InputState::new(window, cx).placeholder(t("Найти файл")));
         let _find = cx.subscribe(&find, |this, _, event: &InputEvent, cx| {
             if let InputEvent::Change = event {
@@ -1647,6 +1719,8 @@ impl AllFiles {
         Self {
             session,
             hub,
+            handed,
+            place: None,
             dir: None,
             names: None,
             list_failed: None,
@@ -1671,6 +1745,27 @@ impl AllFiles {
     fn stale(&mut self, cx: &mut Context<Self>) {
         (self.listed, self.stale) = (false, true);
         cx.notify();
+    }
+
+    fn artifact(&self, name: &str, cx: &App) -> Option<Artifact> {
+        let all = self.hub.read(cx).artifacts(&self.session)?;
+        all.iter().find(|one| one.name == name).cloned()
+    }
+
+    fn follow_artifacts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let all = self.hub.read(cx).artifacts(&self.session);
+        let names = all.map(|all| all.iter().map(|one| one.name.clone()).collect::<Vec<_>>());
+        if names.as_ref() != self.names.as_deref() {
+            self.names = names.map(Rc::new);
+            self.arrange(cx);
+        }
+        let shown = self.path.as_ref();
+        let place = shown.and_then(|name| self.artifact(name, cx));
+        let place = place.map(|one| one.path);
+        if place != self.place {
+            (self.place, self.content, self.failed) = (place, None, None);
+            self.read(window, cx);
+        }
     }
 
     fn turn_to(&mut self, dir: Option<PathBuf>, cx: &mut Context<Self>) {
@@ -1704,7 +1799,10 @@ impl AllFiles {
                 .is_some_and(|p| matches!(extension(p).as_str(), "md" | "markdown"));
         self.asked += 1;
         self.arrange(cx);
-        self.read(window, cx);
+        self.place = None;
+        if !self.handed {
+            self.read(window, cx);
+        }
     }
 
     fn arrange(&mut self, cx: &mut Context<Self>) {
@@ -1712,7 +1810,7 @@ impl AllFiles {
         let Some(names) = &self.names else {
             return;
         };
-        self.rows = Rc::new(match find.is_empty() {
+        self.rows = Rc::new(match find.is_empty() && !self.handed {
             true => tree(names, &self.open_folders),
             false => names
                 .iter()
@@ -1728,13 +1826,17 @@ impl AllFiles {
     }
 
     fn source(&self, path: &str, cx: &App) -> Option<Source> {
+        let path = match self.handed {
+            true => self.place.clone()?,
+            false => path.into(),
+        };
         let hub = self.hub.read(cx);
         Some(Source {
             api: hub.api.clone(),
             worker: hub.rows.get(&self.session)?.worker.clone(),
             session: self.session.clone(),
             dir: self.dir.clone(),
-            path: path.into(),
+            path,
         })
     }
 
@@ -1812,6 +1914,13 @@ impl AllFiles {
             (Some(_), _) if size > MOST => {
                 Look::Other(t("Картинка слишком большая, чтобы показать."))
             }
+            (None, Some(shown))
+                if self.handed
+                    && size <= MOST
+                    && matches!(extension(path).as_str(), "html" | "htm") =>
+            {
+                Look::Page(shown.to_owned())
+            }
             (Some(format), _) => Look::Image(Arc::new(Image::from_bytes(format, data.clone()))),
             (None, Some(shown)) => {
                 let shown = shown.strip_suffix('\n').unwrap_or(shown).to_owned();
@@ -1859,9 +1968,10 @@ impl AllFiles {
         let Some(row) = hub.rows.get(&self.session) else {
             return;
         };
-        let full = match &self.dir {
-            Some(dir) => dir.join(&path),
-            None => PathBuf::from(&path),
+        let full = match (&self.place, &self.dir) {
+            (Some(place), _) => place.clone(),
+            (None, Some(dir)) => dir.join(&path),
+            (None, None) => PathBuf::from(&path),
         };
         let what = json!({ "ticket": {
             "worker": row.worker, "session": self.session, "path": full, "shared": true,
@@ -1886,26 +1996,18 @@ impl AllFiles {
     }
 
     fn save(&mut self, cx: &mut Context<Self>) {
-        let Some(source) = self.path.as_ref().and_then(|path| self.source(path, cx)) else {
+        let path = self.place.clone().or(self.path.as_ref().map(PathBuf::from));
+        let hub = self.hub.read(cx);
+        let work = path.and_then(|path| download(hub, &self.session, self.dir.clone(), path, cx));
+        let Some(work) = work else {
             return;
         };
-        let into = debil_core::config::home().join("Downloads");
-        let work = cx
-            .background_executor()
-            .spawn(async move { source.save(&into).await });
         self.said = Some((t("Скачиваю…").into(), false));
         let mine = self.asked;
-        when_done(work, cx, move |this, saved, _| {
-            if mine != this.asked {
-                return;
+        when_done(work, cx, move |this, said, _| {
+            if mine == this.asked {
+                this.said = Some(said);
             }
-            this.said = Some(match saved {
-                Ok(path) => {
-                    let path = ui::visible(&path.display().to_string());
-                    (fill("Сохранено: {0}", &[&path]).into(), false)
-                }
-                Err(error) => (error.to_string().into(), true),
-            });
         });
         cx.notify();
     }
@@ -1931,7 +2033,12 @@ impl AllFiles {
                     .truncate()
                     .child(ui::visible(base(&node.path))),
             )
-            .when(flat, |this| {
+            .when(self.handed, |this| {
+                let size = self.artifact(&node.path, cx).map(|one| ui::bytes(one.size));
+                this.child(div().flex_1())
+                    .children(size.map(|size| muted(size, cx).flex_none()))
+            })
+            .when(flat && !self.handed, |this| {
                 let folder = ui::visible(parent(&node.path));
                 this.child(muted(folder, cx).flex_1().min_w_0().truncate())
             })
@@ -1964,6 +2071,7 @@ impl AllFiles {
             (None, None) => Some(muted(t("Загружаю…"), cx).p(px(7.))),
             (None, Some(names)) if count == 0 => {
                 let words = match names.is_empty() {
+                    true if self.handed => t("Агент пока ничего не отдал."),
                     true => t("Файлов нет."),
                     false => t("Ничего не нашлось."),
                 };
@@ -1978,12 +2086,9 @@ impl AllFiles {
         );
         v_flex()
             .h_full()
-            .child(
-                div()
-                    .flex_none()
-                    .p(px(6.))
-                    .child(Input::new(&self.find).aria_label(t("Найти файл"))),
-            )
+            .child(div().flex_none().p(px(6.)).when(!self.handed, |this| {
+                this.child(Input::new(&self.find).aria_label(t("Найти файл")))
+            }))
             .children(state)
             .child(
                 div().flex_1().min_h_0().px(px(6.)).child(
@@ -1996,7 +2101,13 @@ impl AllFiles {
 
     fn viewer(&self, path: &str, narrow: bool, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
+        let handed = self.artifact(path, cx).filter(|_| self.handed);
+        let gone = self.handed && handed.is_none() && self.names.is_some();
         let size = self.content.as_ref().map(|content| ui::bytes(content.size));
+        let size = size.map(|size| match handed {
+            Some(one) => format!("{size}, {}", ui::since(one.time)),
+            None => size,
+        });
         let markdown = matches!(
             &self.content,
             Some(Content {
@@ -2035,14 +2146,16 @@ impl AllFiles {
                 bar.child(view(true, t("Вид"), cx))
                     .child(view(false, t("Текст"), cx))
             })
-            .child(
-                icon("link", IconName::Link, t("Ссылка на 24 часа"), cx)
-                    .on_click(cx.listener(|this, _, _, cx| this.link(cx))),
-            )
-            .child(
-                icon("save", IconName::Download, t("Скачать"), cx)
-                    .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
-            );
+            .when(!self.handed || self.place.is_some(), |bar| {
+                bar.child(
+                    icon("link", IconName::Link, t("Ссылка на 24 часа"), cx)
+                        .on_click(cx.listener(|this, _, _, cx| this.link(cx))),
+                )
+                .child(
+                    icon("save", IconName::Download, t("Скачать"), cx)
+                        .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
+                )
+            });
         let line = |child: Div| {
             child
                 .flex_none()
@@ -2063,68 +2176,91 @@ impl AllFiles {
                         .on_click(cx.listener(|this, _, window, cx| this.read(window, cx))),
                 )
         });
-        let body: AnyElement = match &self.content {
-            None if self.failed.is_some() => div().into_any_element(),
-            None => blank(t("Загружаю…"), cx).into_any_element(),
-            Some(content) => match &content.look {
-                Look::Image(image) => div()
-                    .size_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .p(px(16.))
-                    .bg(p.bg)
-                    .child(
-                        img(image.clone())
-                            .max_w_full()
-                            .max_h_full()
-                            .object_fit(ObjectFit::ScaleDown),
-                    )
-                    .into_any_element(),
-                Look::Other(words) => v_flex()
-                    .size_full()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(10.))
-                    .child(muted(*words, cx))
-                    .child(
-                        plain("save-file", t("Скачать файл"))
-                            .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
-                    )
-                    .into_any_element(),
-                Look::Text { editor, markdown } => {
-                    let cut = content.size > content.data.len() as u64;
-                    let shown = match markdown.clone().filter(|_| self.preview) {
-                        Some(markdown) => {
-                            ui::document(SharedString::from(path.to_owned()), markdown)
-                                .scrollable(true)
-                                .size_full()
-                                .p(px(12.))
-                                .into_any_element()
-                        }
-                        None => Editor::new(editor)
-                            .readonly(true)
-                            .appearance(false)
-                            .bordered(false)
-                            .h(relative(1.))
-                            .aria_label(t("Содержимое файла"))
-                            .into_any_element(),
-                    };
-                    v_flex()
+        let body: AnyElement =
+            match &self.content {
+                _ if gone => blank(t("Агент удалил этот файл."), cx).into_any_element(),
+                None if self.failed.is_some() => div().into_any_element(),
+                None => blank(t("Загружаю…"), cx).into_any_element(),
+                Some(content) => match &content.look {
+                    Look::Image(image) => div()
                         .size_full()
-                        .when(cut, |this| {
-                            this.child(line(
-                                div()
-                                    .text_color(p.warning)
-                                    .text_size(ui::SMALL)
-                                    .child(t("Показано начало файла: первые 2 МБ.")),
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .p(px(16.))
+                        .bg(p.bg)
+                        .child(
+                            img(image.clone())
+                                .max_w_full()
+                                .max_h_full()
+                                .object_fit(ObjectFit::ScaleDown),
+                        )
+                        .into_any_element(),
+                    Look::Page(html) => {
+                        let place = self.place.as_deref().and_then(Path::parent);
+                        let id = place.map(folder_name).unwrap_or_default();
+                        let html = html.clone();
+                        let about = t("Страница откроется в браузере без доступа к сети.");
+                        v_flex()
+                            .size_full()
+                            .items_center()
+                            .justify_center()
+                            .gap(px(10.))
+                            .child(muted(about, cx))
+                            .child(plain("open-page", t("Открыть в браузере")).on_click(
+                                cx.listener(move |this, _, _, cx| {
+                                    if let Err(error) = open_page(&id, &html, cx) {
+                                        this.said = Some((error.to_string().into(), true));
+                                        cx.notify();
+                                    }
+                                }),
                             ))
-                        })
-                        .child(div().flex_1().min_h_0().group("code").child(shown))
-                        .into_any_element()
-                }
-            },
-        };
+                            .into_any_element()
+                    }
+                    Look::Other(words) => v_flex()
+                        .size_full()
+                        .items_center()
+                        .justify_center()
+                        .gap(px(10.))
+                        .child(muted(*words, cx))
+                        .child(
+                            plain("save-file", t("Скачать файл"))
+                                .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
+                        )
+                        .into_any_element(),
+                    Look::Text { editor, markdown } => {
+                        let cut = content.size > content.data.len() as u64;
+                        let shown = match markdown.clone().filter(|_| self.preview) {
+                            Some(markdown) => {
+                                ui::document(SharedString::from(path.to_owned()), markdown)
+                                    .scrollable(true)
+                                    .size_full()
+                                    .p(px(12.))
+                                    .into_any_element()
+                            }
+                            None => Editor::new(editor)
+                                .readonly(true)
+                                .appearance(false)
+                                .bordered(false)
+                                .h(relative(1.))
+                                .aria_label(t("Содержимое файла"))
+                                .into_any_element(),
+                        };
+                        v_flex()
+                            .size_full()
+                            .when(cut, |this| {
+                                this.child(line(
+                                    div()
+                                        .text_color(p.warning)
+                                        .text_size(ui::SMALL)
+                                        .child(t("Показано начало файла: первые 2 МБ.")),
+                                ))
+                            })
+                            .child(div().flex_1().min_h_0().group("code").child(shown))
+                            .into_any_element()
+                    }
+                },
+            };
         v_flex()
             .flex_1()
             .min_w_0()
@@ -2138,7 +2274,9 @@ impl AllFiles {
 
 impl Render for AllFiles {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !self.listed {
+        if self.handed {
+            self.follow_artifacts(window, cx);
+        } else if !self.listed {
             self.list_files(cx);
         }
         if std::mem::take(&mut self.stale) {

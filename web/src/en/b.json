@@ -165,7 +165,7 @@
   "Работает {0}": "Running {0}",
   "Свободен": "Idle",
   "Других воркеров на связи нет.": "No other workers are online.",
-  "Коммиты, незакоммиченные правки и разговор. Файлы, которых Git не видит, останутся.": "Commits, uncommitted changes and the conversation. Files that Git does not see stay behind.",
+  "Коммиты, незакоммиченные правки, разговор и артефакты. Файлы, которых Git не видит, останутся.": "Commits, uncommitted changes, the conversation and the artifacts. Files that Git does not see stay behind.",
   "Агент работает. Дождитесь конца хода или остановите его, тогда сессию можно перенести.": "The agent is working. Wait for the turn to end or stop it, then you can move the session.",
   "Остановить агента": "Stop agent",
   "Переношу…": "Moving…",

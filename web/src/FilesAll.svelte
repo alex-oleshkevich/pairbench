@@ -1,24 +1,29 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
   import { askHost, askSession, download } from "./api";
   import DiffPart from "./DiffPart.svelte";
   import { lineHeight } from "./DiffView.svelte";
   import Icon from "./Icon.svelte";
-  import { bytes } from "./text.svelte";
-  import type { Row } from "./wire";
+  import { theme } from "./Settings.theme";
+  import { around } from "./Shown.svelte";
+  import { bytes, since } from "./text.svelte";
+  import type { Artifact, Row } from "./wire";
   import { t } from "./words";
 
-  interface Props { row: Row; dir: string | undefined; version: number; target: { path: string; line?: number } | null }
-  let { row, dir, version, target = $bindable() }: Props = $props();
+  interface Props { row: Row; dir: string | undefined; version: number; target: { path: string; line?: number } | null;
+    /** These instead of the files of the folder, by their names. `null` as long as nothing is known. */
+    artifacts?: Artifact[] | null }
+  let { row, dir, version, target = $bindable(), artifacts }: Props = $props();
 
   const MOST = 2 * 1024 * 1024;
   const PART = 200;
   const MATCHES = 500;
   const IMAGES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml" };
 
-  type Content = { size: number } & ({ lines: string[] } | { image: Blob | string } | { other: string });
+  type Content = { size: number } & ({ lines: string[] } | { image: Blob | string } | { page: string } | { other: string });
 
-  let names = $state.raw<string[] | null>(null);
+  let found = $state.raw<string[] | null>(null);
   let listFailed = $state<string | null>(null);
   let find = $state("");
   let content = $state.raw<Content | null>(null);
@@ -27,6 +32,13 @@
   let box = $state<HTMLElement>();
 
   const path = $derived(target?.path);
+  const names = $derived(artifacts === undefined ? found : (artifacts?.map((a) => a.name) ?? null));
+  const handed = $derived(artifacts?.find((a) => a.name === path));
+  const gone = $derived(!!artifacts && !!path && !handed);
+  /** Where it lies: another place for each version of an artifact. */
+  const at = $derived(artifacts === undefined ? path : handed?.path);
+  const dark = new MediaQuery("prefers-color-scheme: dark");
+  const scheme = $derived(theme() || (dark.current ? "dark" : "light"));
   const line = $derived(target?.line);
   const matches = $derived(names?.filter((n) => n.toLowerCase().includes(find.trim().toLowerCase())) ?? []);
   const lines = $derived(content && "lines" in content ? content.lines : []);
@@ -42,7 +54,7 @@
 
   async function list() {
     try {
-      names = await askSession(row, "files", null, dir);
+      found = await askSession(row, "files", null, dir);
       listFailed = null;
     } catch (e) {
       listFailed = (e as Error).message;
@@ -88,6 +100,7 @@
       try {
         // As a stream, so that a letter cut in half at the limit is not an error.
         const text = new TextDecoder("utf-8", { fatal: true }).decode(data, { stream: size > data.length });
+        if (artifacts && /\.html?$/i.test(path!) && size <= MOST) return { page: text };
         return { lines: text.replace(/\n$/, "").split("\n") };
       } catch {}
     }
@@ -97,13 +110,14 @@
   $effect(() => {
     void version;
     untrack(() => {
+      if (artifacts !== undefined) return;
       list();
       if (path) read(path);
     });
   });
 
   $effect(() => {
-    const of = path;
+    const of = at;
     untrack(() => {
       content = null;
       failed = said = null;
@@ -128,7 +142,7 @@
     said = null;
     let address: string;
     try {
-      const ticket = await askHost("ticket", { worker: row.worker, session: row.id, path: whole(of), shared: true });
+      const ticket = await askHost("ticket", { worker: row.worker, session: row.id, path: whole(at!), shared: true });
       address = location.origin + ticket.path;
     } catch (e) {
       if (of === path) said = { text: (e as Error).message, bad: true };
@@ -145,7 +159,7 @@
 
   async function save() {
     try {
-      await download(row, whole(path!));
+      await download(row, whole(at!));
     } catch (e) {
       said = { text: (e as Error).message, bad: true };
     }
@@ -157,7 +171,7 @@
 
 <div class={["all", { picked: path }]}>
   <div class="names">
-    <input class="field" type="search" aria-label={t("Найти файл")} placeholder={t("Найти файл")} bind:value={find} />
+    {#if artifacts === undefined}<input class="field" type="search" aria-label={t("Найти файл")} placeholder={t("Найти файл")} bind:value={find} />{/if}
     <div class="list">
       {#if listFailed}
         <p class="er note" role="alert">{listFailed}</p>
@@ -165,11 +179,11 @@
       {:else if !names}
         <p class="mu note">{t("Загружаю…")}</p>
       {:else if !matches.length}
-        <p class="mu note">{names.length ? t("Ничего не нашлось.") : t("Файлов нет.")}</p>
+        <p class="mu note">{names.length ? t("Ничего не нашлось.") : artifacts ? t("Агент пока ничего не отдал.") : t("Файлов нет.")}</p>
       {/if}
       {#each matches.slice(0, MATCHES) as name (name)}
         <button class={["mi", { on: name === path }]} title={name} aria-current={name === path} onclick={() => (target = { path: name })}>
-          <Icon name="file" size={13} /><span class="el name">{base(name)}</span><span class="el mu sm dir">{folder(name)}</span>
+          <Icon name="file" size={13} /><span class="el name">{base(name)}</span><span class="el mu sm dir">{folder(name)}</span>{#if artifacts}<span class="mu sm size">{bytes(artifacts.find((a) => a.name === name)!.size)}</span>{/if}
         </button>
       {/each}
       {#if matches.length > MATCHES}<p class="mu note">{t("Ещё {0}, уточните поиск.", matches.length - MATCHES)}</p>{/if}
@@ -179,9 +193,9 @@
     {#if path}
       <div class="bar">
         <button class="ib back" aria-label={t("К списку файлов")} onclick={() => (target = null)}><Icon name="back" /></button>
-        <span class="grow el" title={path}>{base(path)} {#if content}<span class="mu sm">{bytes(content.size)}</span>{/if}</span>
-        <button class="btn2" aria-label={t("Ссылка на 24 часа")} title={t("Ссылка на 24 часа")} onclick={link}><Icon name="link" size={13} /><span>{t("Ссылка на 24 часа")}</span></button>
-        <button class="btn2" aria-label={t("Скачать")} title={t("Скачать")} onclick={save}><Icon name="down" size={13} /><span>{t("Скачать")}</span></button>
+        <span class="grow el" title={path}>{base(path)} {#if content}<span class="mu sm">{bytes(content.size)}{handed ? `, ${since(handed.time)}` : ""}</span>{/if}</span>
+        {#if at}<button class="btn2" aria-label={t("Ссылка на 24 часа")} title={t("Ссылка на 24 часа")} onclick={link}><Icon name="link" size={13} /><span>{t("Ссылка на 24 часа")}</span></button>
+        <button class="btn2" aria-label={t("Скачать")} title={t("Скачать")} onclick={save}><Icon name="down" size={13} /><span>{t("Скачать")}</span></button>{/if}
       </div>
       {#if said}
         <div class={["said", { er: said.bad }]} role="status">
@@ -190,12 +204,16 @@
         </div>
       {/if}
       {#if failed}
-        <div class="said er" role="alert">{failed} <button class="btn2" onclick={() => read(path)}>{t("Повторить")}</button></div>
+        <div class="said er" role="alert">{failed} <button class="btn2" onclick={() => read(at!)}>{t("Повторить")}</button></div>
       {/if}
-      {#if !content}
+      {#if gone}
+        <p class="empty">{t("Агент удалил этот файл.")}</p>
+      {:else if !content}
         {#if !failed}<p class="empty">{t("Загружаю…")}</p>{/if}
       {:else if "image" in content}
         <div class="picture"><img src={url} alt={base(path)} /></div>
+      {:else if "page" in content}
+        <iframe title={base(path)} sandbox="allow-scripts" srcdoc={around(content.page, scheme)} style:color-scheme={scheme}></iframe>
       {:else if "other" in content}
         <div class="empty"><p>{content.other}</p><button class="btn2" onclick={save}>{t("Скачать файл")}</button></div>
       {:else}
@@ -227,6 +245,8 @@
   .mi { min-height: 24px; padding: 0 7px; gap: 6px; }
   .name { flex: 0 1 auto; }
   .dir { flex: 1 100 0; min-width: 0; }
+  .size { flex: none; }
+  iframe { flex: 1; min-height: 0; border: 0; }
   .note { padding: 4px 7px; }
   .view { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
   .view .btn2 { display: inline-flex; align-items: center; gap: 6px; }

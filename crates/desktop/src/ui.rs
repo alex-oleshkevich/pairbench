@@ -291,6 +291,13 @@ pub fn ago(second: u64) -> String {
     }
 }
 
+pub fn since(second: u64) -> String {
+    match debil_core::store::now().saturating_sub(second) {
+        60..86_400 => fill("{0} назад", &[&ago(second)]),
+        _ => ago(second),
+    }
+}
+
 fn day(second: u64) -> String {
     let time = local(second);
     let month = month(time.month0());

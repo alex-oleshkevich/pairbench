@@ -100,7 +100,7 @@
   "Для паролей базы и файлов .env": "For database passwords and .env files",
   "Только для сайтов": "Only for sites",
   "Заголовок, если нужен": "Header, if needed",
-  "Удалить сессию и разговор? Коммиты останутся в ветке.": "Delete the session and the conversation? Commits stay on the branch.",
+  "Удалить сессию, разговор и артефакты? Коммиты останутся в ветке.": "Delete the session, the conversation and the artifacts? Commits stay on the branch.",
   "Других проектов на этом воркере нет.": "No other projects on this worker.",
   "Назад": "Back",
   "Переименовать": "Rename",
@@ -482,5 +482,10 @@
   "Это время уже прошло": "That time has passed",
   "Введите сумму больше нуля": "Enter an amount above zero",
   "не удалось: {0}": "failed: {0}",
-  "План": "Plan"
+  "План": "Plan",
+  "Артефакты": "Artifacts",
+  "Скачать {0}": "Download {0}",
+  "Файла здесь нет": "The file is not here",
+  "Агент удалил этот файл.": "The agent deleted this file.",
+  "Агент пока ничего не отдал.": "The agent has not handed over anything yet."
 }

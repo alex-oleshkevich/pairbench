@@ -63,6 +63,27 @@ class AttachmentTest {
     }
 }
 
+class ArtifactTest {
+    private fun call(id: String, input: String, status: String = "done", parent: String? = null) =
+        Entry(Item(id, "tool", name = "pairbench · artifact", status = status, parent = parent, input = JSON.parseToJsonElement(input)))
+
+    @Test fun `only the last version of an artifact has a card`() {
+        val first = call("1", """{"action":"put","path":"out/app.apk"}""")
+        val other = call("2", """{"arguments":{"action":"put","path":"/tmp/x","name":"report.html"}}""")
+        assertEquals(mapOf("1" to "app.apk", "2" to "report.html"), cards(listOf(first, other)))
+        val next = listOf(first, other, call("3", """{"action":"put","path":"app.apk"}"""))
+        assertEquals(mapOf("2" to "report.html", "3" to "app.apk"), cards(next))
+        assertEquals(listOf(true, false, false), parts(next, cards = cards(next)).map { it.deeds })
+        assertEquals(mapOf("2" to "report.html"), cards(next + call("4", """{"action":"delete","name":"app.apk"}""")))
+    }
+
+    @Test fun `what was not handed over has no card`() {
+        val put = """{"action":"put","path":"a.txt"}"""
+        val all = listOf("running", "failed", "declined").map { call(it, put, it) } + call("p", put, parent = "9") + call("l", """{"action":"list"}""")
+        assertEquals(emptyMap<String, String>(), cards(all))
+    }
+}
+
 class WireTest {
     private fun same(expected: String, got: Any) = assertEquals(expected, got.toString())
 

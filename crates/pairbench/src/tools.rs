@@ -1,3 +1,5 @@
+use crate::host::artifacts::Artifact;
+use crate::look::{MAX_UPLOAD, file_name};
 use crate::vault::{Catalog, Fetch, Part, Target, is_for};
 use crate::wire::{Answer, FromWorker, What};
 use crate::worker::Desk;
@@ -302,7 +304,10 @@ async fn own(
         "initialize" => axum::Json(say(json!({
             "protocolVersion": params["protocolVersion"].as_str().unwrap_or("2025-06-18"),
             "capabilities": { "tools": {} },
-            "serverInfo": { "name": HOST, "version": env!("CARGO_PKG_VERSION") }
+            "serverInfo": { "name": HOST, "version": env!("CARGO_PKG_VERSION") },
+            "instructions": "The user may be on another device, often a phone, and cannot open paths or \
+                links to files on this machine. When they ask for a file, hand it over with the tool \
+                `artifact`, if you have it."
         })))
         .into_response(),
         "ping" => axum::Json(say(json!({}))).into_response(),
@@ -388,6 +393,23 @@ fn offered(desk: &Desk, session: &str) -> Vec<Value> {
     let Some(meta) = desk.meta(session) else {
         return tools;
     };
+    if !meta.side {
+        tools.push(tool(
+            "artifact",
+            "Hands the user a finished file: a build, a report, an export, a picture. The user may be on \
+             a phone and sees it in the conversation, opens it or downloads it. Use it for every file the \
+             user asked for that does not belong in the repository. “put” hands over the file at `path`; \
+             the same name replaces the older version, so keep the name. “delete” takes one away, “list” \
+             names them. Pack a folder into one file first. HTML has to be self-contained."
+                .into(),
+            json!({
+                "action": { "type": "string", "enum": ["put", "list", "delete"] },
+                "path": { "type": "string", "description": "For put." },
+                "name": { "type": "string", "description": "For delete, and for put if the user should see another name." }
+            }),
+            &["action"],
+        ));
+    }
     let shared = desk.tools.shared();
     let project = meta.project();
     let secrets = shared.catalog.secrets.iter();
@@ -463,6 +485,7 @@ async fn call(desk: &Desk, session: &str, key: &str, name: &str, args: &Value) -
             .await
         }
         "agent" => agent(desk, session, args).await,
+        "artifact" => artifact(desk, session, args).await,
         _ => bail!("There is no such tool."),
     }
 }
@@ -594,6 +617,62 @@ impl Drop for Lower<'_> {
             session: self.1.into(),
             request: self.2.into(),
         }));
+    }
+}
+
+async fn artifact(desk: &Desk, session: &str, args: &Value) -> Result<String> {
+    let text = |key: &str| args[key].as_str().unwrap_or_default().trim().to_owned();
+    let meta = desk.meta(session).context("The session is gone.")?;
+    ensure!(!meta.side, "A side chat has no artifacts.");
+    match text("action").as_str() {
+        "put" => {
+            let path = PathBuf::from(text("path"));
+            ensure!(!path.as_os_str().is_empty(), "Say which file with `path`.");
+            let place = path.display();
+            let file = meta.cwd.join(&path);
+            let about = tokio::fs::metadata(&file).await;
+            let about = about.with_context(|| place.to_string())?;
+            ensure!(
+                !about.is_dir(),
+                "{place} is a folder. Pack it into one file first."
+            );
+            // Others may never end.
+            ensure!(about.is_file(), "{place} is not a file.");
+            ensure!(
+                about.len() <= MAX_UPLOAD,
+                "{place} is too large. The limit is 1 GiB."
+            );
+            let own = path.file_name().unwrap_or_default().to_string_lossy();
+            let name = match text("name") {
+                name if name.is_empty() => own.into_owned(),
+                name => name,
+            };
+            file_name(&name)?;
+            let file = tokio::fs::File::open(&file).await;
+            let file = file.with_context(|| place.to_string())?;
+            desk.hand(Method::PUT, &[session, &name], Some(file))
+                .await?;
+            Ok(format!("The user sees {name}."))
+        }
+        "delete" => {
+            let name = text("name");
+            file_name(&name)?;
+            desk.hand(Method::DELETE, &[session, &name], None).await?;
+            Ok(format!("The user no longer sees {name}."))
+        }
+        "list" => {
+            let all = desk.hand(Method::GET, &[session], None).await?;
+            let all: Vec<Artifact> = serde_json::from_value(all)?;
+            let all = all
+                .iter()
+                .map(|one| format!("{} ({} bytes)", one.name, one.size));
+            let all: Vec<_> = all.collect();
+            Ok(match all.is_empty() {
+                true => "There are none yet.".into(),
+                false => all.join("\n"),
+            })
+        }
+        _ => bail!("`action` is put, list or delete."),
     }
 }
 

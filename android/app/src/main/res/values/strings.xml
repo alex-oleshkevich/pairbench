@@ -40,7 +40,7 @@
     <string name="duplicate">Сделать копию</string>
     <string name="finish">Завершить</string>
     <string name="undone">Вернуть в работу</string>
-    <string name="delete_sure">Удалить сессию и разговор? Коммиты останутся в ветке.</string>
+    <string name="delete_sure">Удалить сессию, разговор и артефакты? Коммиты останутся в ветке.</string>
     <string name="session_title">Название сессии</string>
     <string name="session_menu">Действия с сессией</string>
     <string name="work_area">Рабочая зона</string>
@@ -161,6 +161,12 @@
     <string name="link_copied">Ссылка скопирована, работает 24 часа</string>
     <string name="download_started">Скачиваю в «Загрузки»</string>
     <string name="only_start">Показано начало файла: первые 2 МБ.</string>
+    <string name="artifacts">Артефакты</string>
+    <string name="artifact_missing">Файла здесь нет</string>
+    <string name="artifact_deleted">Агент удалил этот файл.</string>
+    <string name="no_artifacts">Агент пока ничего не отдал.</string>
+    <string name="time_ago">%1$s назад</string>
+    <string name="download_named">Скачать %1$s</string>
     <string name="new_pull">Новый PR</string>
     <string name="pull_title">Название</string>
     <string name="pull_body">Описание</string>
@@ -453,7 +459,7 @@
     <string name="moved">Сессия перенесена на %1$s. Завершить старую на %2$s?</string>
     <string name="free">Свободен</string>
     <string name="no_other_workers">Других воркеров на связи нет.</string>
-    <string name="move_about">Коммиты, незакоммиченные правки и разговор. Файлы, которых Git не видит, останутся.</string>
+    <string name="move_about">Коммиты, незакоммиченные правки, разговор и артефакты. Файлы, которых Git не видит, останутся.</string>
     <string name="move_working">Агент работает. Дождитесь конца хода или остановите его, тогда сессию можно перенести.</string>
     <string name="finish_old">Завершить старую</string>
     <string name="leave_as_is">Оставить</string>

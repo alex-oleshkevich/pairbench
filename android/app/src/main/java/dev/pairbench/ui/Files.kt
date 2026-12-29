@@ -9,6 +9,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.util.Base64
+import android.webkit.MimeTypeMap
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -32,6 +34,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -78,7 +81,8 @@ private fun FilesOf(state: State, row: Row, dir: String?, modifier: Modifier) {
     var viewed by remember(row.id) { mutableStateOf(emptySet<String>()) }
     val turns = state.link.copy.entries.filter { it.kind == "user" && head?.meta?.snapshots?.containsKey(it.id) == true }.asReversed()
 
-    LaunchedEffect(state.file) { if (state.file != null) mode = "all" }
+    val handed = state.artifacts(row.id)
+    LaunchedEffect(state.file) { state.file?.let { at -> mode = if (at.artifact || handed.orEmpty().any { it.path == at.path }) "artifacts" else "all" } }
 
     fun latest() = state.link.copy.head?.meta?.snapshots?.let { known -> state.link.copy.entries.lastOrNull { it.kind == "user" && it.id in known }?.id }
 
@@ -116,8 +120,13 @@ private fun FilesOf(state: State, row: Row, dir: String?, modifier: Modifier) {
 
     Column(modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            val some = handed?.size?.takeIf { it > 0 }
             Segments(
-                listOf("changed" to stringResource(R.string.changed) + (changes?.let { " ${it.size}" } ?: ""), "all" to stringResource(R.string.all_files)),
+                listOfNotNull(
+                    "changed" to stringResource(R.string.changed) + (changes?.let { " ${it.size}" } ?: ""),
+                    "all" to stringResource(R.string.all_files),
+                    if (some != null || mode == "artifacts") "artifacts" to stringResource(R.string.artifacts) + (some?.let { " $it" } ?: "") else null,
+                ),
                 mode,
             ) { mode = it; state.file = null }
             if (mode == "changed") {
@@ -153,6 +162,10 @@ private fun FilesOf(state: State, row: Row, dir: String?, modifier: Modifier) {
         Rule()
         if (mode == "all") {
             AllFiles(state, row, dir, version)
+            return@Column
+        }
+        if (mode == "artifacts") {
+            Artifacts(state, row)
             return@Column
         }
         failed?.let {
@@ -344,10 +357,11 @@ private fun DiffLine(line: Line, picked: Boolean, pick: () -> Unit) {
 private sealed interface Content {
     data class Lines(val lines: List<String>) : Content
     data class Picture(val image: ImageBitmap) : Content
+    data class Page(val html: String) : Content
     data class Other(val why: Int) : Content
 }
 
-private fun content(data: ByteArray, size: Long, image: Boolean): Content {
+private fun content(data: ByteArray, size: Long, image: Boolean, page: Boolean): Content {
     if (image) {
         if (size > MOST) return Content.Other(R.string.picture_large)
         val bitmap = BitmapFactory.decodeByteArray(data, 0, data.size) ?: return Content.Other(R.string.not_text)
@@ -355,7 +369,7 @@ private fun content(data: ByteArray, size: Long, image: Boolean): Content {
     }
     if (data.take(8000).any { it == 0.toByte() }) return Content.Other(R.string.not_text)
     val text = data.toString(Charsets.UTF_8).removeSuffix("\n")
-    return Content.Lines(text.split('\n'))
+    return if (page && size <= MOST) Content.Page(text) else Content.Lines(text.split('\n'))
 }
 
 @Composable
@@ -394,6 +408,58 @@ private fun AllFiles(state: State, row: Row, dir: String?, version: Int) {
     }
 }
 
+@Composable
+fun bytes(count: Long): String = android.text.format.Formatter.formatShortFileSize(LocalContext.current, count)
+
+@Composable
+private fun Artifacts(state: State, row: Row) {
+    val list = state.artifacts(row.id)
+    val now = now()
+    state.file?.let { file ->
+        // By its name, because a new version lies elsewhere.
+        val name = file.path.substringAfterLast('/')
+        val found = list?.find { it.name == name }
+        if (found != null) return Viewer(state, row, null, found.path, null, 0, handed = true)
+        BackHandler { state.file = null }
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Tap(Glyph.Back, stringResource(R.string.to_files)) { state.file = null }
+                Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+            }
+            Rule()
+            Centered(stringResource(if (list == null) R.string.loading else R.string.artifact_deleted))
+        }
+        return
+    }
+    if (list.isNullOrEmpty()) return Centered(stringResource(if (list == null) R.string.loading else R.string.no_artifacts))
+    LazyColumn(Modifier.fillMaxSize()) {
+        items(list, { it.path }) {
+            val age = ago(it.time, now)
+            ArtifactLine(state, row, it, "${bytes(it.size)}, ${if (now - it.time in 60..86399) stringResource(R.string.time_ago, age) else age}")
+            Rule()
+        }
+    }
+}
+
+@Composable
+fun ArtifactLine(state: State, row: Row, artifact: Artifact, about: String) {
+    val context = LocalContext.current
+    val started = stringResource(R.string.download_started)
+    Row(Modifier.fillMaxWidth().clickable { state.show(artifact.path, artifact = true) }.heightIn(min = 56.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Mark(Glyph.File, 18.dp, colors.mu)
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 6.dp)) {
+            Text(artifact.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Muted(about, lines = 1)
+        }
+        Tap(Glyph.Down, stringResource(R.string.download_named, artifact.name)) {
+            state.run {
+                download(context, state.address(row, artifact.path, false), artifact.name)
+                Toast.makeText(context, started, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+}
+
 fun download(context: Context, url: String, name: String) {
     val request = DownloadManager.Request(Uri.parse(url))
         .setTitle(name)
@@ -401,11 +467,13 @@ fun download(context: Context, url: String, name: String) {
     // Before Android 10 the shared folder needs a permission.
     if (Build.VERSION.SDK_INT >= 29) request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
     else request.setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, name)
+    // Without it the notice does not know what opens an APK.
+    MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())?.let(request::setMimeType)
     context.getSystemService(DownloadManager::class.java).enqueue(request)
 }
 
 @Composable
-private fun Viewer(state: State, row: Row, dir: String?, path: String, line: Int?, version: Int) {
+private fun Viewer(state: State, row: Row, dir: String?, path: String, line: Int?, version: Int, handed: Boolean = false) {
     val context = LocalContext.current
     var content by remember(path) { mutableStateOf<Content?>(null) }
     var size by remember(path) { mutableLongStateOf(0) }
@@ -416,7 +484,8 @@ private fun Viewer(state: State, row: Row, dir: String?, path: String, line: Int
     BackHandler { state.file = null }
     LaunchedEffect(path, version) {
         attempt {
-            val image = name.substringAfterLast('.').lowercase() in setOf("png", "jpg", "jpeg", "gif", "webp")
+            val end = name.substringAfterLast('.').lowercase()
+            val image = end in setOf("png", "jpg", "jpeg", "gif", "webp")
             val all = java.io.ByteArrayOutputStream()
             do {
                 val part = state.api.session<kotlinx.serialization.json.JsonObject>(row, "read", mapOf("path" to path, "from" to all.size()), dir)
@@ -424,7 +493,7 @@ private fun Viewer(state: State, row: Row, dir: String?, path: String, line: Int
                 val data = Base64.decode((part.getValue("data") as kotlinx.serialization.json.JsonPrimitive).content, Base64.DEFAULT)
                 all.write(data)
             } while (data.isNotEmpty() && all.size() < size && all.size() < MOST && !(image && size > MOST))
-            content(all.toByteArray(), size, image)
+            content(all.toByteArray(), size, image, handed && (end == "html" || end == "htm"))
         }.onSuccess { content = it; failed = null }.onFailure { failed = it.message }
     }
 
@@ -432,8 +501,7 @@ private fun Viewer(state: State, row: Row, dir: String?, path: String, line: Int
     val started = stringResource(R.string.download_started)
     fun ticket(shared: Boolean) = state.run {
         val full = if (dir == null || path.startsWith("/")) path else "$dir/$path"
-        val ticket = state.api.host<Ticket>("ticket", mapOf("worker" to row.worker, "session" to row.id, "path" to full, "shared" to shared))
-        val url = state.link.host + ticket.path
+        val url = state.address(row, full, shared)
         if (shared) {
             context.copy(url)
             said = copied
@@ -459,6 +527,10 @@ private fun Viewer(state: State, row: Row, dir: String?, path: String, line: Int
         when (val shown = content) {
             null -> if (failed == null) Centered(stringResource(R.string.loading))
             is Content.Other -> Centered(stringResource(shown.why))
+            is Content.Page -> {
+                val dark = colors.sf.luminance() < .5f
+                Web(remember(shown, dark) { sealed(shown.html, dark) }, name, Modifier.fillMaxSize())
+            }
             is Content.Picture -> Image(shown.image, name, Modifier.fillMaxSize().padding(12.dp), contentScale = ContentScale.Fit)
             is Content.Lines -> {
                 if (size > MOST) Text(stringResource(R.string.only_start), Modifier.padding(12.dp, 4.dp), colors.wa, style = MaterialTheme.typography.bodySmall)
