@@ -51,6 +51,12 @@ private fun wide(text: String) = text.length + 3 * text.count { it == '\t' }
 
 @Composable
 fun Files(state: State, row: Row, modifier: Modifier = Modifier) {
+    val dir = otherFolder(state)
+    key(dir) { FilesOf(state, row, dir, modifier) }
+}
+
+@Composable
+private fun FilesOf(state: State, row: Row, dir: String?, modifier: Modifier) {
     val head = state.link.copy.head
     var mode by remember(row.id) { mutableStateOf("changed") }
     var span by remember(row.id) { mutableStateOf<Pair<String, JsonElement>?>(null) }
@@ -67,9 +73,9 @@ fun Files(state: State, row: Row, modifier: Modifier = Modifier) {
 
     LaunchedEffect(row.id, span, spaces, version, mode) {
         snapshotFlow { state.link.copy.head?.meta?.let { it.updated to it.inTurn } }.conflate().collect {
-            attempt { state.api.session<List<Commit>>(row, "commits") }.onSuccess { commits = it }
+            attempt { state.api.session<List<Commit>>(row, "commits", dir = dir) }.onSuccess { commits = it }
             val wanted: Any = span?.second ?: "all"
-            attempt { state.api.session<Changes>(row, "changes", mapOf("span" to wanted, "spaces" to spaces)) }
+            attempt { state.api.session<Changes>(row, "changes", mapOf("span" to wanted, "spaces" to spaces), dir) }
                 .onSuccess {
                     changes = diff(it.text)
                     generated = it.generated
@@ -124,7 +130,7 @@ fun Files(state: State, row: Row, modifier: Modifier = Modifier) {
         }
         Rule()
         if (mode == "all") {
-            AllFiles(state, row, version)
+            AllFiles(state, row, dir, version)
             return@Column
         }
         failed?.let {
@@ -136,12 +142,23 @@ fun Files(state: State, row: Row, modifier: Modifier = Modifier) {
         val files = changes
         if (files == null) {
             if (failed == null) Centered(stringResource(R.string.loading))
-        } else Changed(files, generated, chosen, { chosen = it }) { state.tell(row.id, it) }
+        } else Changed(files, generated, chosen, { chosen = it }, { file, range, text ->
+            state.tell(row.id, quote(file.path, file.lines.subList(range.first, range.last + 1), text))
+        })
     }
 }
 
 @Composable
-fun Changed(files: List<DiffFile>, generated: List<String>, chosen: String?, choose: (String) -> Unit, say: (String) -> Unit) {
+fun Changed(
+    files: List<DiffFile>,
+    generated: List<String>,
+    chosen: String?,
+    choose: (String) -> Unit,
+    add: (DiffFile, IntRange, String) -> Unit,
+    notes: List<Note> = emptyList(),
+    drop: (Note) -> Unit = {},
+    confirm: Int = R.string.to_message,
+) {
     val sorted = files.sortedBy { it.path in generated }
     val file = sorted.find { it.path == chosen } ?: sorted.firstOrNull() ?: return Centered(stringResource(R.string.no_changes))
     var open by remember { mutableStateOf(false) }
@@ -154,18 +171,18 @@ fun Changed(files: List<DiffFile>, generated: List<String>, chosen: String?, cho
             Mark(Glyph.Chevron, 16.dp, colors.mu)
         }
         DropdownMenu(open, { open = false }) {
-            for (f in sorted) Choice(f.path.substringAfterLast('/'), f.path + if (f.path in generated) " · " + stringResource(R.string.generated) else "", f == file) {
+            for (f in sorted) Choice(f.path.substringAfterLast('/'), f.path + if (f.path in generated) ", " + stringResource(R.string.generated) else "", f == file) {
                 choose(f.path)
                 open = false
             }
         }
     }
     Rule()
-    key(file.path) { DiffView(file, say) }
+    key(file.path) { DiffView(file, confirm, notes.filter { it.path == file.path }, drop) { range, text -> add(file, range, text) } }
 }
 
 @Composable
-fun DiffView(file: DiffFile, say: (String) -> Unit) {
+fun DiffView(file: DiffFile, confirm: Int, notes: List<Note>, drop: (Note) -> Unit, add: (IntRange, String) -> Unit) {
     val open = remember(file) { mutableStateMapOf<Int, Boolean>() }
     val shown = remember(file, open.size) { fold(file.lines, open.keys) }
     var picked by remember(file) { mutableStateOf<IntRange?>(null) }
@@ -192,8 +209,8 @@ fun DiffView(file: DiffFile, say: (String) -> Unit) {
                         else {
                             val index = (row as Shown.At).index
                             val line = file.lines[index]
-                            val on = picked?.contains(index) == true
-                            DiffLine(line, on) {
+                            val on = picked?.contains(index) == true || notes.any { index in it.first..it.last }
+                            Column { DiffLine(line, on) {
                                 if (line.kind == '@') return@DiffLine
                                 val old = picked
                                 picked = when {
@@ -202,6 +219,10 @@ fun DiffView(file: DiffFile, say: (String) -> Unit) {
                                     else -> minOf(old.first, index)..maxOf(old.last, index)
                                 }
                             }
+                            for (note in notes.filter { it.last == index }) Row(Modifier.widthIn(max = 340.dp).padding(start = 56.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(note.text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                Tap(Glyph.Close, stringResource(R.string.remove)) { drop(note) }
+                            } }
                         }
                     }
                 }
@@ -218,8 +239,8 @@ fun DiffView(file: DiffFile, say: (String) -> Unit) {
     }
     if (writing) {
         var text by remember { mutableStateOf("") }
-        Sheet(stringResource(R.string.remark), { writing = false }, stringResource(R.string.to_message), text.isNotBlank(), {
-            picked?.let { say(quote(file.path, file.lines.subList(it.first, it.last + 1), text.trim())) }
+        Sheet(stringResource(R.string.remark), { writing = false }, stringResource(confirm), text.isNotBlank(), {
+            picked?.let { add(it, text.trim()) }
             picked = null
             writing = false
         }) { Field(text, { text = it }, stringResource(R.string.remark_hint), lines = 3) }
@@ -260,20 +281,20 @@ private fun content(data: ByteArray, size: Long, image: Boolean): Content {
 }
 
 @Composable
-private fun AllFiles(state: State, row: Row, version: Int) {
+private fun AllFiles(state: State, row: Row, dir: String?, version: Int) {
     var names by remember(row.id) { mutableStateOf<List<String>?>(null) }
     var failed by remember(row.id) { mutableStateOf<String?>(null) }
     var find by remember(row.id) { mutableStateOf("") }
     val target = state.file
-    val cwd = state.link.copy.head?.meta?.cwd.orEmpty()
+    val cwd = dir ?: state.link.copy.head?.meta?.cwd.orEmpty()
     val path = target?.path?.removePrefix("$cwd/")
 
     if (path != null) {
-        Viewer(state, row, path, target.line, version)
+        Viewer(state, row, dir, path, target.line, version)
         return
     }
     LaunchedEffect(row.id, version) {
-        attempt { state.api.session<List<String>>(row, "files") }.onSuccess { names = it; failed = null }.onFailure { failed = it.message }
+        attempt { state.api.session<List<String>>(row, "files", dir = dir) }.onSuccess { names = it; failed = null }.onFailure { failed = it.message }
     }
     val matches = remember(names, find) { names?.filter { it.contains(find.trim(), true) }.orEmpty() }
     Column(Modifier.fillMaxSize()) {
@@ -306,7 +327,7 @@ fun download(context: Context, url: String, name: String) {
 }
 
 @Composable
-private fun Viewer(state: State, row: Row, path: String, line: Int?, version: Int) {
+private fun Viewer(state: State, row: Row, dir: String?, path: String, line: Int?, version: Int) {
     val context = LocalContext.current
     var content by remember(path) { mutableStateOf<Content?>(null) }
     var size by remember(path) { mutableLongStateOf(0) }
@@ -320,7 +341,7 @@ private fun Viewer(state: State, row: Row, path: String, line: Int?, version: In
             val image = name.substringAfterLast('.').lowercase() in setOf("png", "jpg", "jpeg", "gif", "webp")
             val all = java.io.ByteArrayOutputStream()
             do {
-                val part = state.api.session<kotlinx.serialization.json.JsonObject>(row, "read", mapOf("path" to path, "from" to all.size()))
+                val part = state.api.session<kotlinx.serialization.json.JsonObject>(row, "read", mapOf("path" to path, "from" to all.size()), dir)
                 size = part.getValue("size").toString().toLong()
                 val data = Base64.decode((part.getValue("data") as kotlinx.serialization.json.JsonPrimitive).content, Base64.DEFAULT)
                 all.write(data)
@@ -332,7 +353,8 @@ private fun Viewer(state: State, row: Row, path: String, line: Int?, version: In
     val copied = stringResource(R.string.link_copied)
     val started = stringResource(R.string.download_started)
     fun ticket(shared: Boolean) = state.run {
-        val ticket = state.api.host<Ticket>("ticket", mapOf("worker" to row.worker, "session" to row.id, "path" to path, "shared" to shared))
+        val full = if (dir == null || path.startsWith("/")) path else "$dir/$path"
+        val ticket = state.api.host<Ticket>("ticket", mapOf("worker" to row.worker, "session" to row.id, "path" to full, "shared" to shared))
         val url = state.link.host + ticket.path
         if (shared) {
             context.copy(url)

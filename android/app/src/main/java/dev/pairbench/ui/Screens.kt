@@ -109,7 +109,7 @@ fun Remote(state: State, row: Row, device: Boolean, modifier: Modifier = Modifie
                     info?.get("obstacle")?.text()?.takeIf { it.isNotEmpty() }?.let { Problem(it) }
                     for (found in info?.get("devices").list().map { it.jsonObject }) {
                         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("${found["name"].text()} · ${found["version"].text()}", Modifier.weight(1f))
+                            Text("${found["name"].text()}, ${found["version"].text()}", Modifier.weight(1f))
                             TextButton({ act(obj("start" to found["id"].text())) }) { Text(stringResource(R.string.start)) }
                         }
                     }

@@ -34,9 +34,8 @@ data class Groups(val pinned: List<Row>, val projects: List<Pair<String, List<Ro
 fun isLater(row: Row, now: Long) =
     row.folder?.startsWith("later:") == true && (row.folder.drop(6).toLongOrNull() ?: 0) > now && row.state != "waiting"
 
-fun groups(rows: Collection<Row>, now: Long, find: String = ""): Groups {
+fun groups(rows: Collection<Row>, now: Long): Groups {
     val all = rows.filter { it.beside == null }
-        .filter { find.isBlank() || it.title.contains(find.trim(), true) || it.project.contains(find.trim(), true) || it.branch?.contains(find.trim(), true) == true }
         .sortedByDescending { it.updated }
     val open = all.filter { !it.archived }
     return Groups(
@@ -66,20 +65,17 @@ fun ago(time: Long, now: Long): String {
 fun SessionList(state: State, modifier: Modifier = Modifier) {
     val link = state.link
     val now = now()
-    var finding by rememberSaveable { mutableStateOf(false) }
-    var find by rememberSaveable { mutableStateOf("") }
     var renamed by remember { mutableStateOf<Row?>(null) }
     var openLater by rememberSaveable { mutableStateOf(false) }
     var openDone by rememberSaveable { mutableStateOf(false) }
-    val groups by remember(now) { derivedStateOf { groups(link.rows.values, now, find) } }
+    val groups by remember(now) { derivedStateOf { groups(link.rows.values, now) } }
 
     Column(modifier.fillMaxSize()) {
         Header(stringResource(R.string.sessions)) {
-            Tap(Glyph.Search, stringResource(R.string.search)) { finding = !finding; find = "" }
+            Tap(Glyph.Search, stringResource(R.string.search)) { state.palette = true }
             Tap(Glyph.Gear, stringResource(R.string.settings)) { state.settings = "" }
             Tap(Glyph.Plus, stringResource(R.string.new_session)) { state.open(null); state.creating = true }
         }
-        if (finding) Field(find, { find = it }, stringResource(R.string.search_sessions), Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
         ConnectionNote(state)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
             @Composable
@@ -101,7 +97,7 @@ fun SessionList(state: State, modifier: Modifier = Modifier) {
             }
             if (groups.done.isNotEmpty()) {
                 item("h-done") { Group(stringResource(R.string.done_group), groups.done.size, openDone) { openDone = !openDone } }
-                if (openDone || find.isNotBlank()) items(groups.done, { it.id }) { row(it) }
+                if (openDone) items(groups.done, { it.id }) { row(it) }
             }
         }
     }
@@ -179,7 +175,7 @@ private fun SessionRow(state: State, row: Row, now: Long, rename: () -> Unit) {
                         else -> stringResource(R.string.state_ready) to colors.mu
                     }
                     val place = row.branch ?: folderName(row.project)
-                    Text("$word · $place", color = color, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("$word, $place", color = color, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.width(8.dp))
                 Muted(ago(row.updated, now))
@@ -202,18 +198,32 @@ private fun later(hours: Int): Long = Calendar.getInstance().run {
 @Composable
 fun SessionMenu(state: State, row: Row, open: Boolean, close: () -> Unit, rename: () -> Unit) {
     var sure by remember(open) { mutableStateOf(false) }
+    var adding by remember(open) { mutableStateOf(false) }
     val link = state.link
     val context = LocalContext.current
     fun run(work: () -> Unit) {
         close()
         work()
     }
+    val meta = listOfNotNull(link.copy.head, link.besideCopy.head).find { it.meta.id == row.id }?.meta
+    val extra = meta?.extra?.map { it.dir }.orEmpty()
+    val working = row.state == "running" || row.state == "waiting"
+    val noSide = stringResource(R.string.no_side_chat)
     DropdownMenu(open, close) {
         if (sure) {
             Muted(stringResource(R.string.delete_sure), Modifier.widthIn(max = 260.dp).padding(horizontal = 12.dp, vertical = 8.dp), MaterialTheme.typography.bodyMedium)
             Choice(stringResource(R.string.delete), color = colors.er) { run { link.to(row.id, Do.delete) } }
             Choice(stringResource(R.string.cancel)) { sure = false }
+        } else if (adding) {
+            val free = link.workers[row.worker]?.projects.orEmpty().filter { it != row.project && it != meta?.cwd && it !in extra }
+            for (dir in free) Choice(folderName(dir), dir) { run { link.to(row.id, Do.addFolder(dir)) } }
+            if (free.isEmpty()) Muted(stringResource(R.string.no_other_projects), Modifier.padding(12.dp, 6.dp))
+            Choice(stringResource(R.string.back)) { adding = false }
         } else {
+            if (link.current == row.id && row.beside == null) {
+                Choice(stringResource(R.string.side_chat)) { run { openSide(state, noSide) } }
+            }
+            if (meta != null && link.copy.head?.meta?.id == row.id) Choice(stringResource(R.string.usage)) { run { state.usage = row } }
             Choice(stringResource(R.string.rename)) { run(rename) }
             Choice(stringResource(if (row.folder == "pinned") R.string.unpin else R.string.pin)) { run { link.to(row.id, Do.folder(if (row.folder == "pinned") null else "pinned")) } }
             if (row.folder?.startsWith("later:") == true) {
@@ -223,7 +233,14 @@ fun SessionMenu(state: State, row: Row, open: Boolean, close: () -> Unit, rename
                 Choice(stringResource(R.string.later_tomorrow)) { run { link.to(row.id, Do.folder("later:${later(0)}")) } }
             }
             Choice(stringResource(R.string.mark_unread)) { run { link.to(row.id, Do.unread(true)) } }
-            Choice(stringResource(R.string.duplicate)) { run { state.run { state.open(link.duplicate(row.id)) } } }
+            Choice(stringResource(R.string.duplicate)) { run { state.run { state.open(link.copyOf(row.id, Do.duplicate)) } } }
+            if (meta != null) {
+                Choice(stringResource(R.string.add_folder), enabled = !working) { adding = true }
+                for (dir in extra) Choice(stringResource(R.string.drop_folder, folderName(dir)), dir, enabled = !working) { run { link.to(row.id, Do.dropFolder(dir)) } }
+                if (working && extra.isNotEmpty()) Muted(stringResource(R.string.folders_wait), Modifier.widthIn(max = 260.dp).padding(12.dp, 6.dp))
+            }
+            val movable = link.workers[row.worker]?.online == true && link.workers.values.any { it.online && it.name != row.worker }
+            if (movable) Choice(stringResource(R.string.move_menu)) { run { state.moving = row } }
             Choice(stringResource(if (row.archived) R.string.undone else R.string.finish)) { run { link.to(row.id, Do.done(!row.archived)) } }
             Rule()
             Choice(stringResource(R.string.delete), color = colors.er) { sure = true }

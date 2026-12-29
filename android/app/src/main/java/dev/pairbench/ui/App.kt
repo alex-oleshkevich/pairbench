@@ -30,7 +30,12 @@ fun App(state: State) {
                 if (link.status == Status.Out || link.status == Status.Refused || state.entrance != null) {
                     PredictiveBackHandler(state.entrance != null) { it.collect {}; state.entrance = null }
                     Enter(state)
-                } else Workspace(state)
+                } else {
+                    Workspace(state)
+                    if (state.palette) Palette(state)
+                    state.moving?.let { MoveSession(state, it) { state.moving = null } }
+                    state.usage?.let { UsageSheet(state, it) { state.usage = null } }
+                }
                 link.problem?.let { problem ->
                     Snackbar(
                         Modifier.align(Alignment.BottomCenter).padding(12.dp),
@@ -68,8 +73,18 @@ fun Workspace(state: State) {
         if (state.settings != null) {
             val back = { state.settings = if (state.settings.isNullOrEmpty()) null else "" }
             Returning(true, back) { Settings(state, back) }
+        } else if (width >= 600.dp && state.screen != null) {
+            Row(Modifier.fillMaxSize()) {
+                Rail(state)
+                VerticalDivider(color = colors.ln)
+                Screens(state, false, Modifier.weight(1f))
+            }
+        } else if (state.screen != null) {
+            Screens(state, true)
         } else if (width >= 600.dp) {
             Row(Modifier.fillMaxSize()) {
+                Rail(state)
+                VerticalDivider(color = colors.ln)
                 SessionList(state, Modifier.width(if (width >= 840.dp) 280.dp else 260.dp))
                 VerticalDivider(color = colors.ln)
                 if (row == null) NewSession(state, modifier = Modifier.weight(1f))
@@ -88,7 +103,11 @@ fun Workspace(state: State) {
                     ConnectionNote(state)
                 } else NewSession(state, { state.open(null) })
             }
-        } else SessionList(state)
+        } else Column {
+            SessionList(state, Modifier.weight(1f))
+            Bar(state)
+        }
+        if (state.settings == null && state.screen == null) SideChat(state, Modifier.align(Alignment.CenterEnd).then(if (width >= 600.dp) Modifier.width(420.dp) else Modifier.fillMaxWidth()))
     }
 }
 
@@ -135,7 +154,8 @@ private fun Single(state: State, row: Row, back: (() -> Unit)?, modifier: Modifi
 private fun AgentHeader(state: State, row: Row, back: (() -> Unit)?, on: Boolean, toggle: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
-    Header(row.title.ifEmpty { stringResource(R.string.new_session) }, back, listOfNotNull(folderName(row.project), row.branch).joinToString(" · ")) {
+    Header(row.title.ifEmpty { stringResource(R.string.new_session) }, back, listOfNotNull(folderName(row.project), row.branch).joinToString(", ")) {
+        Tap(Glyph.Search, stringResource(R.string.search)) { state.palette = true }
         Tap(Glyph.Panel, stringResource(R.string.work_area), tint = if (on) colors.ac else colors.ink, onClick = toggle)
         Box {
             Tap(Glyph.More, stringResource(R.string.session_menu)) { menu = true }
@@ -164,8 +184,8 @@ private fun Agent(state: State, row: Row, modifier: Modifier) {
         ConnectionNote(state)
         val worker = link.workers[row.worker]
         if (link.status == Status.Open && worker?.online == false) Text(stringResource(R.string.worker_offline, row.worker), Modifier.padding(16.dp, 6.dp), colors.wa)
-        Feed(state, row, Modifier.weight(1f))
-        Column(Modifier.widthIn(max = 860.dp).align(Alignment.CenterHorizontally)) { Composer(state, row) }
+        Feed(state, row, link.copy, Modifier.weight(1f))
+        Column(Modifier.widthIn(max = 860.dp).align(Alignment.CenterHorizontally)) { Composer(state, row, link.copy) }
     }
 }
 
@@ -179,12 +199,28 @@ fun Work(state: State, row: Row, modifier: Modifier = Modifier) {
             ),
             state.tab,
         ) { state.tab = it }
+        if (state.tab == "files" || state.tab == "pull") FolderPick(state)
         when (state.tab) {
             "terminal" -> Terminals(state, row)
             "pull" -> PullPanel(state, row)
             "browser" -> Remote(state, row, false)
             "device" -> Remote(state, row, true)
             else -> Files(state, row)
+        }
+    }
+}
+
+fun otherFolder(state: State) = state.folder?.takeIf { dir -> state.link.copy.head?.meta?.extra?.any { it.dir == dir } == true }
+
+@Composable
+private fun FolderPick(state: State) {
+    val meta = state.link.copy.head?.meta?.takeIf { it.extra.isNotEmpty() } ?: return
+    val chosen = otherFolder(state) ?: meta.cwd
+    Drop(folderName(chosen), Modifier.padding(horizontal = 8.dp), colors.ac) { close ->
+        for (dir in listOf(meta.cwd) + meta.extra.map { it.dir }) Choice(folderName(dir), dir, dir == chosen) {
+            state.folder = dir.takeIf { it != meta.cwd }
+            state.file = null
+            close()
         }
     }
 }

@@ -69,12 +69,18 @@ class Notices(private val context: Context, private val link: Link) {
         val row = link.rows[session] ?: return
         val request = requests.firstOrNull() ?: return
         if (request.kind.kind == "questions" || seen(session) || !allowed() || asked.put(session, request.id) == request.id) return
-        val choices = if (request.options.isEmpty()) {
+        val secret = secretAsk(request.kind)
+        val choices = if (secret?.fresh == true) {
+            // The value is typed in the app; allowing without it would tell the agent it is there.
+            emptyList()
+        } else if (secret != null) {
+            listOf(context.getString(R.string.give_secret) to "allow", context.getString(R.string.deny) to "deny")
+        } else if (request.options.isEmpty()) {
             listOf(context.getString(R.string.allow) to "allow", context.getString(R.string.deny) to "deny")
         } else {
             listOfNotNull(request.options.find { it.allows }, request.options.find { !it.allows }).map { it.label to "option:${it.id}" }
         }
-        val text = request.kind.shown.ifEmpty { request.title }.take(500)
+        val text = (if (secret != null) request.reason else request.kind.shown).ifEmpty { request.title }.take(500)
         val notice = builder(row, text).setSubText(request.title).setStyle(Notification.BigTextStyle().bigText(text))
         for ((label, answer) in choices) {
             val intent = Intent(context, Answering::class.java).putExtra(SESSION, session).putExtra(WORKER, row.worker)

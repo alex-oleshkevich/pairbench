@@ -17,8 +17,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.pairbench.*
 import kotlinx.coroutines.delay
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.intOrNull
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 
 private val TRANSLIT = "a b v g d e zh z i y k l m n o p r s t u f h ts ch sh sch _ y _ e yu ya".split(" ")
 
@@ -31,7 +33,14 @@ private val HOWS = listOf("squash" to R.string.merge_squash, "merge" to R.string
 
 @Composable
 fun PullPanel(state: State, row: Row, modifier: Modifier = Modifier) {
+    val dir = otherFolder(state)
+    key(dir) { Panel(state, row, dir, modifier) }
+}
+
+@Composable
+private fun Panel(state: State, row: Row, dir: String?, modifier: Modifier) {
     var info by remember(row.id) { mutableStateOf<PullInfo?>(null) }
+    var raw by remember(row.id) { mutableStateOf<JsonElement?>(null) }
     var lost by remember(row.id) { mutableStateOf("") }
     var failed by remember(row.id) { mutableStateOf("") }
     var busy by remember(row.id) { mutableStateOf(false) }
@@ -39,7 +48,11 @@ fun PullPanel(state: State, row: Row, modifier: Modifier = Modifier) {
     val pending = info?.pull?.let { p -> p.state in listOf("open", "draft") && p.checks.any { it.outcome == "Pending" } } == true
 
     LaunchedEffect(row.id, version) {
-        attempt { state.api.session<PullInfo>(row, "pull") }.onSuccess { info = it; lost = "" }.onFailure { lost = it.message.orEmpty() }
+        attempt {
+            val said = state.api.session<JsonElement>(row, "pull", dir = dir)
+            raw = (said as? JsonObject)?.get("pull")
+            JSON.decodeFromJsonElement<PullInfo?>(said)
+        }.onSuccess { info = it; lost = "" }.onFailure { lost = it.message.orEmpty() }
     }
     LaunchedEffect(row.id, pending) {
         while (pending) {
@@ -69,15 +82,15 @@ fun PullPanel(state: State, row: Row, modifier: Modifier = Modifier) {
         when {
             got == null -> if (lost.isEmpty()) Muted(stringResource(R.string.loading))
             !got.remote -> Text(stringResource(R.string.no_remote))
-            pull == null -> NewPullForm(state, row, got, busy, ::act)
-            else -> PullShown(state, row, got, pull, busy, ::act) { version++ }
+            pull == null -> NewPullForm(state, row, dir, got, busy, ::act)
+            else -> PullShown(state, row, dir, got, pull, raw!!, busy, ::act) { version++ }
         }
         if (failed.isNotEmpty()) Problem(failed)
     }
 }
 
 @Composable
-private fun NewPullForm(state: State, row: Row, info: PullInfo, busy: Boolean, act: (suspend () -> Unit) -> Unit) {
+private fun NewPullForm(state: State, row: Row, dir: String?, info: PullInfo, busy: Boolean, act: (suspend () -> Unit) -> Unit) {
     var title by rememberSaveable(row.id) { mutableStateOf(row.title) }
     var body by rememberSaveable(row.id) { mutableStateOf("") }
     var branch by rememberSaveable(row.id) { mutableStateOf(info.branch?.takeIf { it != info.base } ?: slug(row.title)) }
@@ -104,8 +117,8 @@ private fun NewPullForm(state: State, row: Row, info: PullInfo, busy: Boolean, a
         val commit = message.trim().takeIf { info.dirty > 0 && all }
         val made = mapOf("title" to title.trim(), "body" to body, "base" to base.trim(), "branch" to branch.trim(), "from" to info.branch, "draft" to draft)
         act {
-            if (commit != null) state.api.session<String>(row, "commit", commit)
-            state.api.session<Pull?>(row, "create_pull", made)
+            if (commit != null) state.api.session<String>(row, "commit", commit, dir)
+            state.api.session<Pull?>(row, "create_pull", made, dir)
         }
     }
     val ask = stringResource(R.string.ask_pull)
@@ -121,7 +134,7 @@ fun Toggle(label: String, value: Boolean, change: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun PullShown(state: State, row: Row, info: PullInfo, pull: Pull, busy: Boolean, act: (suspend () -> Unit) -> Unit, refresh: () -> Unit) {
+private fun PullShown(state: State, row: Row, dir: String?, info: PullInfo, pull: Pull, raw: JsonElement, busy: Boolean, act: (suspend () -> Unit) -> Unit, refresh: () -> Unit) {
     val uri = LocalUriHandler.current
     val context = LocalContext.current
     val live = pull.state == "open" || pull.state == "draft"
@@ -140,12 +153,13 @@ private fun PullShown(state: State, row: Row, info: PullInfo, pull: Pull, busy: 
         "Review required" -> stringResource(R.string.review_required)
         else -> pull.review
     }
-    Muted(listOf(stringResource(word), "${pull.base} ← ${pull.head}", review).filter { it.isNotEmpty() }.joinToString(" · "))
+    Muted(listOf(stringResource(word), "${pull.base} ← ${pull.head}", review).filter { it.isNotEmpty() }.joinToString(", "))
     if (pull.conflicts && live) Text(stringResource(R.string.conflicts, pull.base), color = colors.er)
     if (info.dirty > 0 && live) Text(stringResource(R.string.dirty, info.dirty), color = colors.wa)
     if (pull.unpushed > 0 && live) Secondary(pluralStringResource(R.plurals.push, pull.unpushed, pull.unpushed), enabled = !busy) {
-        act { state.api.session<kotlinx.serialization.json.JsonElement>(row, "push") }
+        act { state.api.session<JsonElement>(row, "push", dir = dir) }
     }
+    if (live) Watched(state, row)
     if (pull.checks.isNotEmpty()) {
         Text(stringResource(R.string.checks), style = MaterialTheme.typography.titleSmall)
         Card {
@@ -167,11 +181,11 @@ private fun PullShown(state: State, row: Row, info: PullInfo, pull: Pull, busy: 
                     val fix = stringResource(R.string.fix_check, check.name, pull.number)
                     TextButton({
                         if (id in logs) logs.remove(id)
-                        else state.run { logs[id] = state.api.session<String>(row, "pull_log", about) }
+                        else state.run { logs[id] = state.api.session<String>(row, "pull_log", about, dir) }
                     }) { Text(stringResource(if (id in logs) R.string.hide_log else R.string.show_log)) }
                     TextButton({
                         state.run {
-                            val log = logs[id] ?: state.api.session<String>(row, "pull_log", about)
+                            val log = logs[id] ?: state.api.session<String>(row, "pull_log", about, dir)
                             val tail = log.trimEnd().lines().takeLast(60).joinToString("\n").takeLast(4000)
                             state.tell(row.id, if (tail.isEmpty()) fix else "$fix\n\n```\n$tail\n```")
                         }
@@ -182,30 +196,37 @@ private fun PullShown(state: State, row: Row, info: PullInfo, pull: Pull, busy: 
         }
     }
     if (pull.remarks.isNotEmpty()) {
+        val open = pull.remarks.filter { !it.resolved }
+        val done = pull.remarks.filter { it.resolved }
+        var all by remember { mutableStateOf(false) }
         Text(stringResource(R.string.remarks), style = MaterialTheme.typography.titleSmall)
-        val places = pull.remarks.map { remark ->
-            val path = remark.place?.getOrNull(0)?.jsonPrimitive?.content
-            val line = remark.place?.getOrNull(1)?.jsonPrimitive?.intOrNull
-            Triple(remark, path, line)
+        Muted(if (open.isEmpty()) stringResource(R.string.all_resolved) else stringResource(R.string.unresolved, open.size))
+        @Composable
+        fun remark(remark: Remark) = RemarkCard(remark, remark.path?.let { path -> { state.show(path, remark.line, dir) } }, busy) { text, resolve ->
+            val about = mapOf("pull" to raw, "thread" to mapOf("id" to remark.thread!!.id, "resolvable" to remark.thread.resolvable), "text" to text, "resolve" to resolve)
+            attempt { state.api.session<JsonElement>(row, "reply", about, dir) }.also { if (it.isSuccess) refresh() }.map {}
         }
-        for ((remark, path, line) in places) Card(Modifier.clickable(enabled = path != null) { state.show(path!!, line) }) {
-            Column(Modifier.padding(12.dp)) {
-                Muted(listOfNotNull(remark.author, path?.let { it + (line?.let { n -> ":$n" } ?: "") }, stringResource(R.string.resolved).takeIf { remark.resolved }).joinToString(" · "))
-                Text(remark.text)
-            }
-        }
+        for (one in open) remark(one)
         val intro = stringResource(R.string.deal_with, pull.number)
-        val open = places.filter { !it.first.resolved }
         if (open.isNotEmpty()) Secondary(stringResource(R.string.remarks_to_agent), Modifier.fillMaxWidth()) {
-            val list = open.mapIndexed { n, (remark, path, line) -> "${n + 1}. ${remark.author}${path?.let { ", $it" + (line?.let { l -> ":$l" } ?: "") } ?: ""}\n${remark.text}" }
+            val list = open.mapIndexed { n, r -> "${n + 1}. ${r.author}${r.path?.let { ", $it" + (r.line?.let { l -> ":$l" } ?: "") } ?: ""}\n${r.text}" }
             state.tell(row.id, "$intro\n\n${list.joinToString("\n\n")}")
         }
+        if (done.isNotEmpty()) {
+            TextButton({ all = !all }) { Text(stringResource(R.string.resolved_count, done.size)) }
+            if (all) for (one in done) remark(one)
+        }
+    }
+    if (pull.state == "merged") {
+        Muted(stringResource(R.string.merged_into, pull.base), style = MaterialTheme.typography.bodyMedium)
+        if (row.archived) Muted(stringResource(R.string.session_done))
+        else Primary(stringResource(R.string.finish_session), Modifier.fillMaxWidth()) { state.link.to(row.id, Do.done(true)) }
     }
     if (live) {
         if (pull.state == "draft") {
             Muted(stringResource(R.string.draft_not_merged))
             Primary(stringResource(R.string.ready_for_review), Modifier.fillMaxWidth(), !busy) {
-                act { state.api.session<kotlinx.serialization.json.JsonElement>(row, "change_pull", mapOf("number" to pull.number, "what" to "ready")) }
+                act { state.api.session<JsonElement>(row, "change_pull", mapOf("number" to pull.number, "what" to "ready"), dir) }
             }
         } else {
             val name = stringResource(HOWS.first { it.first == how }.second)
@@ -221,13 +242,69 @@ private fun PullShown(state: State, row: Row, info: PullInfo, pull: Pull, busy: 
                 if (red && !sure) sure = true
                 else {
                     sure = false
-                    act { state.api.session<kotlinx.serialization.json.JsonElement>(row, "merge_pull", mapOf("number" to pull.number, "how" to how, "commit" to pull.commit)) }
+                    act { state.api.session<JsonElement>(row, "merge_pull", mapOf("number" to pull.number, "how" to how, "commit" to pull.commit), dir) }
                 }
             }
             if (red) Muted(stringResource(R.string.checks_red))
         }
     }
     if (pull.state != "merged") Secondary(stringResource(if (live) R.string.close_pull else R.string.reopen), Modifier.fillMaxWidth(), !busy, if (live) colors.er else colors.ink) {
-        act { state.api.session<kotlinx.serialization.json.JsonElement>(row, "change_pull", mapOf("number" to pull.number, "what" to if (live) "close" else "reopen")) }
+        act { state.api.session<JsonElement>(row, "change_pull", mapOf("number" to pull.number, "what" to if (live) "close" else "reopen"), dir) }
+    }
+}
+
+@Composable
+private fun Watched(state: State, row: Row) {
+    var watched by remember(row.id) { mutableStateOf<Boolean?>(null) }
+    var failed by remember(row.id) { mutableStateOf("") }
+    var wanted by remember(row.id) { mutableStateOf<Boolean?>(null) }
+    var tries by remember(row.id) { mutableIntStateOf(0) }
+    LaunchedEffect(row.id, tries) {
+        attempt { state.api.worker<Boolean>(row.worker, "watch", mapOf("session" to row.id, "on" to wanted)) }
+            .onSuccess { watched = it; failed = "" }
+            .onFailure { failed = it.message.orEmpty() }
+    }
+    Toggle(stringResource(R.string.watch_pull), if (failed.isEmpty()) wanted ?: watched == true else watched == true) {
+        wanted = it
+        failed = ""
+        tries++
+    }
+    Muted(stringResource(R.string.watch_about))
+    if (failed.isNotEmpty()) Problem(failed)
+}
+
+@Composable
+fun RemarkCard(remark: Remark, open: (() -> Unit)?, busy: Boolean, reply: suspend (String, Boolean) -> Result<Unit>) {
+    var writing by remember(remark.thread?.id) { mutableStateOf(false) }
+    var text by rememberSaveable(remark.thread?.id) { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
+    var failed by remember(remark.thread?.id) { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    fun send(said: String, resolve: Boolean) {
+        sending = true
+        failed = ""
+        scope.launch {
+            reply(said, resolve).onSuccess { writing = false; text = "" }.onFailure { failed = it.message.orEmpty() }
+            sending = false
+        }
+    }
+    Card {
+        Column(Modifier.fillMaxWidth().clickable(enabled = open != null) { open?.invoke() }.padding(12.dp)) {
+            val place = remark.path?.let { it + (remark.line?.let { n -> ":$n" } ?: "") }
+            Muted(listOfNotNull(remark.author, place, stringResource(R.string.resolved).takeIf { remark.resolved }).joinToString(", "))
+            Text(remark.text)
+        }
+        val thread = remark.thread ?: return@Card
+        if (writing) Field(text, { text = it }, stringResource(R.string.reply_to, remark.author), Modifier.padding(horizontal = 12.dp), lines = 2)
+        Row(Modifier.padding(horizontal = 4.dp)) {
+            if (writing) {
+                TextButton({ send(text.trim(), false) }, enabled = !busy && !sending && text.isNotBlank()) { Text(stringResource(if (sending) R.string.sending_review else R.string.send_reply)) }
+                TextButton({ writing = false; text = "" }) { Text(stringResource(R.string.cancel)) }
+            } else {
+                TextButton({ writing = true }) { Text(stringResource(R.string.answer)) }
+                if (thread.resolvable && !remark.resolved) TextButton({ send("", true) }, enabled = !busy && !sending) { Text(stringResource(R.string.resolve)) }
+            }
+        }
+        if (failed.isNotEmpty()) Problem(failed, Modifier.padding(12.dp, 4.dp))
     }
 }

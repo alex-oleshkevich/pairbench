@@ -4,6 +4,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -27,6 +30,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -55,7 +60,12 @@ enum class Glyph(val path: String) {
     More("M6 12h.01M12 12h.01M18 12h.01"),
     Minus("M6 12h12"),
     Panel("M4 5h16v14H4zM13 5v14"),
-    Play("M8 5l11 7-11 7z");
+    Play("M8 5l11 7-11 7z"),
+    Pr("M7 9v6M7 4a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5zM7 15a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5zM17 15a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5zM17 15V9a3 3 0 0 0-3-3h-2"),
+    Issue("M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16zM12 11.5v1"),
+    Docs("M12 7c-2-2-5-2-8-2v13c3 0 6 0 8 2 2-2 5-2 8-2V5c-3 0-6 0-8 2zM12 7v13"),
+    Flow("M4 5h6v5H4zM14 14h6v5h-6zM7 10v6.5h7"),
+    Max("M6 6h12v12H6z");
 
     val vector: ImageVector by lazy {
         ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).addPath(
@@ -191,6 +201,8 @@ fun Field(
     modifier: Modifier = Modifier,
     mono: Boolean = false,
     lines: Int = 1,
+    most: Int = 8,
+    secret: Boolean = false,
     keyboard: KeyboardOptions = KeyboardOptions.Default,
     onDone: (() -> Unit)? = null,
 ) {
@@ -201,13 +213,14 @@ fun Field(
         textStyle = style,
         singleLine = lines == 1,
         minLines = lines,
-        maxLines = if (lines == 1) 1 else 8,
+        maxLines = if (lines == 1) 1 else most,
+        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         cursorBrush = SolidColor(colors.ac),
         keyboardOptions = keyboard,
         keyboardActions = KeyboardActions { onDone?.invoke() },
         decorationBox = { inner ->
             Box(Modifier.clip(Round).background(colors.sf).border(1.dp, colors.ln, Round).padding(horizontal = 12.dp, vertical = 12.dp)) {
-                if (value.isEmpty()) Text(placeholder, color = colors.mu, style = style)
+                if (value.isEmpty()) Text(placeholder, color = colors.mu, style = style, maxLines = lines, overflow = TextOverflow.Ellipsis)
                 inner()
             }
         },
@@ -236,3 +249,25 @@ fun Sheet(title: String, onClose: () -> Unit, confirm: String, enabled: Boolean 
 @Composable
 fun Centered(text: String, modifier: Modifier = Modifier) =
     Box(modifier.fillMaxSize().padding(24.dp), Alignment.Center) { Muted(text, style = MaterialTheme.typography.bodyMedium) }
+
+@Composable
+fun Radio(title: String, about: String?, on: Boolean, choose: () -> Unit) {
+    Row(Modifier.fillMaxWidth().selectable(on, role = Role.RadioButton, onClick = choose).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(on, null)
+        Column(Modifier.padding(start = 8.dp)) {
+            Text(title)
+            if (about != null) Muted(about)
+        }
+    }
+}
+
+@Composable
+fun Tick(title: String, on: Boolean, about: String? = null, enabled: Boolean = true, change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().toggleable(value = on, enabled = enabled, role = Role.Checkbox, onValueChange = change).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(on, null, enabled = enabled)
+        Column(Modifier.padding(start = 8.dp)) {
+            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (about != null) Muted(about, lines = 1)
+        }
+    }
+}

@@ -21,6 +21,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
@@ -35,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.pairbench.*
 import dev.pairbench.Span
+import kotlinx.serialization.json.JsonElement
 
 data class Part(val key: String, val entries: List<Entry>, val deeds: Boolean)
 
@@ -42,7 +46,7 @@ fun parts(entries: List<Entry>): List<Part> {
     val parts = mutableListOf<Part>()
     var deeds = mutableListOf<Entry>()
     for ((index, entry) in entries.withIndex()) {
-        if (entry.kind == "tool" || entry.kind == "thought") {
+        if (entry.kind == "thought" || entry.kind == "tool" && shownPage(entry.item) == null) {
             if (deeds.isEmpty()) {
                 deeds = mutableListOf(entry)
                 parts += Part("${entry.id}/$index", deeds, true)
@@ -56,9 +60,8 @@ fun parts(entries: List<Entry>): List<Part> {
 }
 
 @Composable
-fun Feed(state: State, row: Row, modifier: Modifier = Modifier) {
+fun Feed(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) {
     val link = state.link
-    val copy = link.copy
     val head = copy.head
     val blocks by remember(copy) { derivedStateOf { parts(copy.entries).asReversed() } }
     val sending = link.commands.filter { it.session == row.id && it.message != null }
@@ -75,6 +78,25 @@ fun Feed(state: State, row: Row, modifier: Modifier = Modifier) {
             else if (scrolled) follow = atEnd
         }
     }
+    val failed = head?.takeIf { !it.meta.inTurn && it.requests.isEmpty() }?.meta?.failed
+    val shown = blocks.filterNot { part ->
+        failed != null && part === blocks.firstOrNull() && part.entries[0].kind == "notice" && part.entries[0].item.text == failed
+    }
+    val limited = head?.meta?.limitHit == true
+    val working = head?.meta?.inTurn == true && head.requests.isEmpty()
+    var found by remember(copy) { mutableStateOf<String?>(null) }
+    val jump = state.jump?.takeIf { it.first == row.id }?.second
+    LaunchedEffect(jump, shown.size) {
+        val at = shown.indexOfFirst { part -> part.entries.any { it.id == jump } }
+        if (jump == null || at < 0) return@LaunchedEffect
+        follow = false
+        found = jump
+        val index = listOf(limited, failed != null, working).count { it } + (head?.requests?.size ?: 0) + sending.size + at
+        list.scrollToItem(index)
+        // The list is upside down: its start is the bottom, and the beginning of the part belongs at the top.
+        list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.let { list.scrollToItem(index, it.size - list.layoutInfo.viewportSize.height) }
+        state.jump = null
+    }
     val size = blocks.size + sending.size + (head?.requests?.size ?: 0)
     LaunchedEffect(size, head?.meta?.inTurn) {
         if (follow) list.requestScrollToItem(0)
@@ -88,19 +110,30 @@ fun Feed(state: State, row: Row, modifier: Modifier = Modifier) {
             contentPadding = PaddingValues(16.dp, 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Top),
         ) {
-            if (head?.meta?.inTurn == true && head.requests.isEmpty()) item("status") {
+            if (limited) item("limit") {
+                Card(border = colors.wa, fill = colors.was) {
+                    Column(Modifier.padding(12.dp), Arrangement.spacedBy(10.dp)) {
+                        Text(stringResource(R.string.limit_hit, head?.meta?.limit?.toString()?.removeSuffix(".0").orEmpty()), style = MaterialTheme.typography.titleMedium)
+                        Primary(stringResource(R.string.without_limit), Modifier.fillMaxWidth()) { link.to(row.id, Do.limit(null)) }
+                    }
+                }
+            }
+            if (failed != null) item("failed") { Failed(state, row, copy, failed, sending.isNotEmpty()) { follow = true } }
+            if (working) item("status") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(12.dp), colors.ac, 1.5.dp)
                     Spacer(Modifier.width(8.dp))
-                    Muted(if (head.interrupting) stringResource(R.string.stopping) else head.statusLine.ifEmpty { stringResource(R.string.state_running) })
+                    Muted(if (head?.interrupting == true) stringResource(R.string.stopping) else head.statusLine.ifEmpty { stringResource(R.string.state_running) })
                 }
             }
             items(head?.requests.orEmpty().asReversed(), { "r-${it.id}" }) { RequestCard(state, row.id, it) }
             items(sending.asReversed(), { "c-${it.id}" }) {
                 Bubble(it.message.orEmpty()) { Muted(stringResource(if (it.accepted) R.string.delivered else R.string.sending)) }
             }
-            items(blocks, { it.key }, { if (it.deeds) "deeds" else it.entries[0].kind }) { part ->
-                if (part.deeds) Deeds(state, part.entries) else FeedItem(state, row, part.entries[0])
+            items(shown, { it.key }, { if (it.deeds) "deeds" else it.entries[0].kind }) { part ->
+                Box(Modifier.background(if (part.entries.any { it.id == found }) colors.acs else Color.Transparent)) {
+                    if (part.deeds) Deeds(state, part.entries, found) else FeedItem(state, row, copy, part.entries[0])
+                }
             }
             if (head == null) item("loading") { Muted(stringResource(R.string.loading)) }
         }
@@ -128,13 +161,13 @@ private fun Bubble(text: String, modifier: Modifier = Modifier, under: @Composab
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FeedItem(state: State, row: Row, entry: Entry) {
+private fun FeedItem(state: State, row: Row, copy: Copy, entry: Entry) {
     val item = entry.item
     when (item.kind) {
         "user" -> {
             var menu by remember { mutableStateOf(false) }
             val context = LocalContext.current
-            val known = state.link.copy.head?.meta?.snapshots?.containsKey(item.id) == true
+            val known = copy.head?.meta?.snapshots?.containsKey(item.id) == true
             fun rewrite(files: Boolean) {
                 menu = false
                 state.link.rewind(row.id, item.id, files)
@@ -151,6 +184,7 @@ private fun FeedItem(state: State, row: Row, entry: Entry) {
                 }
             }
         }
+        "tool" -> shownPage(item)?.let { Shown(it) }
         "assistant" -> if (item.text.isNotEmpty()) Markdown(item.text, state::show)
         "notice" -> if (item.id.startsWith("handoff-") && " handed over to " in item.text) {
             val (from, to) = item.text.split(" handed over to ", limit = 2)
@@ -167,8 +201,9 @@ private fun FeedItem(state: State, row: Row, entry: Entry) {
 }
 
 @Composable
-private fun Deeds(state: State, entries: List<Entry>) {
+private fun Deeds(state: State, entries: List<Entry>, wanted: String?) {
     var open by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(wanted) { if (entries.any { it.id == wanted }) open = true }
     val tools = entries.filter { it.kind == "tool" }.map { it.item }
     val running = tools.lastOrNull { it.status == "running" }
     val failed = tools.count { it.status == "failed" }
@@ -196,14 +231,14 @@ private fun Deeds(state: State, entries: List<Entry>) {
             Mark(if (open) Glyph.Chevron else Glyph.Right, 14.dp, colors.mu)
         }
         if (open) Column(Modifier.padding(top = 4.dp), Arrangement.spacedBy(6.dp)) {
-            for (entry in entries) key(entry.id) { Deed(entry.item) }
+            for (entry in entries) key(entry.id) { Deed(entry.item, entry.id == wanted) }
         }
     }
 }
 
 @Composable
-private fun Deed(item: Item) {
-    var open by rememberSaveable { mutableStateOf(false) }
+private fun Deed(item: Item, wanted: Boolean) {
+    var open by rememberSaveable { mutableStateOf(wanted) }
     val thought = item.kind == "thought"
     if (thought && item.text.isEmpty()) return
     Card {
@@ -260,11 +295,19 @@ fun RequestCard(state: State, session: String, request: Request) {
     val kind = request.kind
     fun answer(answer: kotlinx.serialization.json.JsonObject, forSession: Boolean = false) =
         state.link.to(session, Do.answer(request.id, answer, forSession))
+    val secret = remember(kind) { secretAsk(kind) }
     Card(border = colors.wa, fill = colors.was) {
         Column(Modifier.padding(12.dp), Arrangement.spacedBy(10.dp)) {
             Text(request.title, style = MaterialTheme.typography.titleMedium)
             if (request.reason.isNotEmpty()) Text(request.reason, style = MaterialTheme.typography.bodyMedium)
-            if (kind.kind == "questions") {
+            if (secret != null) {
+                if (secret.fresh) NewSecret(state, session, request.id, secret)
+                else {
+                    Text(stringResource(R.string.secret_give_about), style = MaterialTheme.typography.bodyMedium)
+                    Primary(stringResource(R.string.give_secret), Modifier.fillMaxWidth()) { answer(Answer.allow()) }
+                    Secondary(stringResource(R.string.deny), Modifier.fillMaxWidth()) { answer(Answer.deny()) }
+                }
+            } else if (kind.kind == "questions") {
                 Questions(kind.questions, { answer(Answer.questions(it)) }) { answer(Answer.deny()) }
             } else {
                 if (kind.shown.isNotEmpty()) {
@@ -289,6 +332,71 @@ fun RequestCard(state: State, session: String, request: Request) {
                     Secondary(stringResource(R.string.deny), Modifier.fillMaxWidth()) { answer(Answer.deny()) }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun NewSecret(state: State, session: String, request: String, secret: SecretAsk) {
+    var value by remember(request) { mutableStateOf("") }
+    var busy by remember(request) { mutableStateOf(false) }
+    var error by remember(request) { mutableStateOf("") }
+    val taken = stringResource(R.string.secret_taken, secret.name)
+    Text(
+        if (secret.site.isEmpty()) stringResource(R.string.secret_new_given) else stringResource(R.string.secret_new_site, secret.site),
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    Field(value, { value = it }, stringResource(R.string.value), mono = true, secret = true, keyboard = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
+    if (error.isNotEmpty()) Problem(error)
+    Primary(stringResource(R.string.save), Modifier.fillMaxWidth(), !busy && value.isNotEmpty()) {
+        val project = state.link.rows[session]?.project ?: return@Primary
+        busy = true
+        error = ""
+        state.run {
+            attempt {
+                // Saving replaces the whole secret, so one that another project has must not be lost.
+                val old = state.api.host<Vault>("vault").secrets[secret.name]
+                if (old != null && old.projects.isNotEmpty() && project !in old.projects) error(taken)
+                val saved = mapOf(
+                    "value" to value, "sites" to listOfNotNull(secret.site.ifEmpty { null }), "header" to "",
+                    "give" to secret.site.isEmpty(), "projects" to (old?.projects ?: listOf(project)),
+                )
+                state.api.host<JsonElement>("set_secret", listOf(secret.name, saved))
+                value = ""
+                state.link.to(session, Do.answer(request, Answer.allow()))
+            }.onFailure {
+                error = it.message.orEmpty()
+                busy = false
+            }
+        }
+    }
+    Secondary(stringResource(R.string.deny), Modifier.fillMaxWidth(), !busy) { state.link.to(session, Do.answer(request, Answer.deny())) }
+}
+
+@Composable
+private fun Failed(state: State, row: Row, copy: Copy, why: String, sending: Boolean, follow: () -> Unit) {
+    val plan = state.planned[row.id]
+    val now = now()
+    val due = plan?.what?.takeIf { it.first > now }
+    val reset = reset(copy.head?.limits.orEmpty(), now)
+    LaunchedEffect(row.id) { state.later(row, null) }
+    Card(border = colors.wa, fill = colors.was) {
+        Column(Modifier.padding(12.dp), Arrangement.spacedBy(10.dp)) {
+            Text(stringResource(R.string.turn_failed), style = MaterialTheme.typography.titleMedium)
+            Text(why, style = MaterialTheme.typography.bodyMedium)
+            if (due != null) Muted(stringResource(R.string.goes_on_at, moment(due.first, now)), style = MaterialTheme.typography.bodyMedium)
+            plan?.problem?.let { Problem(it) }
+            if (due != null) Secondary(stringResource(R.string.cancel), Modifier.fillMaxWidth()) { state.run { state.later(row, 0L to "") } }
+            else if (reset != null) Primary(stringResource(R.string.go_on_at, moment(reset, now)), Modifier.fillMaxWidth()) { state.run { state.later(row, reset to "Continue.") } }
+            val again = {
+                copy.entries.lastOrNull { it.kind == "user" }?.item?.let {
+                    state.link.to(row.id, Do.submit(Out.prompt(it.text, it.images, it.context.orEmpty(), it.goal), false))
+                    follow()
+                }
+                Unit
+            }
+            if (reset != null || due != null) Secondary(stringResource(R.string.retry), Modifier.fillMaxWidth(), !sending, onClick = again)
+            else Primary(stringResource(R.string.retry), Modifier.fillMaxWidth(), !sending, again)
         }
     }
 }

@@ -3,6 +3,9 @@ package dev.pairbench.ui
 import androidx.compose.ui.platform.LocalResources
 import dev.pairbench.R
 import android.net.Uri
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import java.util.Calendar
 import android.provider.OpenableColumns
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -64,9 +67,9 @@ fun typed(before: String): String {
 }
 
 @Composable
-fun Composer(state: State, row: Row, modifier: Modifier = Modifier) {
+fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) {
     val link = state.link
-    val head = link.copy.head
+    val head = copy.head
     val meta = head?.meta
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -163,6 +166,24 @@ fun Composer(state: State, row: Row, modifier: Modifier = Modifier) {
     val documents = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { add(it) }
     val attached = stringResource(R.string.attached_file)
 
+    suspend fun context(text: String, kept: List<Upload>): String {
+        val others = kept.filter { !it.image }.map { attached.format(it.name, it.path) }
+        val about = Regex("""@session:([\w-]+)""").findAll(text).map { it.groupValues[1] }.toList()
+            .mapNotNull { attempt { state.api.worker<String>(row.worker, "history", it) }.getOrNull() }
+        return (others + about).joinToString("\n\n")
+    }
+
+    fun defer(second: Long) {
+        val sent = field.text
+        if (sent.isBlank() || files.isNotEmpty() || second * 1000 <= System.currentTimeMillis()) return
+        state.run {
+            val said = context(sent, emptyList())
+            if (state.later(row, second to if (said.isEmpty()) sent.trim() else "${sent.trim()}\n\n$said") && field.text == sent) set("")
+        }
+    }
+
+    LaunchedEffect(row.id) { state.later(row, null) }
+
     fun send(now: Boolean) {
         if (!ready) return
         sending = true
@@ -170,11 +191,8 @@ fun Composer(state: State, row: Row, modifier: Modifier = Modifier) {
         val kept = files.filter { it.path.isNotEmpty() }
         state.run {
             try {
-                val others = kept.filter { !it.image }.map { attached.format(it.name, it.path) }
-                val about = Regex("""@session:([\w-]+)""").findAll(text).map { it.groupValues[1] }.toList()
-                    .mapNotNull { attempt { state.api.worker<String>(row.worker, "history", it) }.getOrNull() }
                 val goal = Regex("""^/goal\s+([\s\S]+)""").find(text)?.groupValues?.get(1)
-                val prompt = Out.prompt((goal ?: text).trim(), kept.filter { it.image }.map { it.path }, (others + about).joinToString("\n\n"), goal)
+                val prompt = Out.prompt((goal ?: text).trim(), kept.filter { it.image }.map { it.path }, context(text, kept), goal)
                 editing?.let { link.to(row.id, Do.unqueue(it.first, it.second)) }
                 editing = null
                 link.to(row.id, Do.submit(prompt, now))
@@ -226,6 +244,12 @@ fun Composer(state: State, row: Row, modifier: Modifier = Modifier) {
                 val name = worker?.agents?.find { it.id == switch.agent }?.name ?: switch.agent
                 Note(stringResource(R.string.next_agent, name), stringResource(R.string.cancel)) { link.switchTo(row.id, row.agent) }
             }
+            val now = now()
+            val plan = state.planned[row.id]
+            plan?.what?.takeIf { it.first > now }?.let { (second, text) ->
+                Note(stringResource(R.string.planned, moment(second, now), text), stringResource(R.string.cancel)) { state.run { state.later(row, 0L to "") } }
+            }
+            plan?.problem?.let { Problem(it, Modifier.padding(start = 8.dp)) }
             for (file in files) {
                 Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Mark(Glyph.File, 16.dp, colors.mu)
@@ -288,7 +312,33 @@ fun Composer(state: State, row: Row, modifier: Modifier = Modifier) {
                     enabled = ready, shape = RoundedCornerShape(12.dp),
                     colors = IconButtonDefaults.filledIconButtonColors(colors.ac, colors.on, colors.bg, colors.mu),
                 ) { Mark(Glyph.Up) }
+                SendLater(field.text.isNotBlank(), files.isEmpty(), ::defer)
             }
+        }
+    }
+}
+
+@Composable
+private fun SendLater(written: Boolean, plain: Boolean, defer: (Long) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    fun own() {
+        val at = Calendar.getInstance().apply { add(Calendar.HOUR_OF_DAY, 1) }
+        DatePickerDialog(context, { _, year, month, day ->
+            TimePickerDialog(context, { _, hour, minute ->
+                at.set(year, month, day, hour, minute, 0)
+                defer(at.timeInMillis / 1000)
+            }, at[Calendar.HOUR_OF_DAY], 0, true).show()
+        }, at[Calendar.YEAR], at[Calendar.MONTH], at[Calendar.DAY_OF_MONTH]).show()
+    }
+    Box {
+        Tap(Glyph.Chevron, stringResource(R.string.send_later)) { open = true }
+        DropdownMenu(open, { open = false }) {
+            val why = if (!plain) R.string.later_only_text else if (written) R.string.send_later else R.string.later_write_first
+            Muted(stringResource(why), Modifier.widthIn(max = 260.dp).padding(horizontal = 12.dp, vertical = 6.dp))
+            val now = System.currentTimeMillis() / 1000
+            for ((label, second) in times(now)) Choice(stringResource(label), moment(second, now), enabled = written && plain) { open = false; defer(second) }
+            Choice(stringResource(R.string.own_time), enabled = written && plain) { open = false; own() }
         }
     }
 }

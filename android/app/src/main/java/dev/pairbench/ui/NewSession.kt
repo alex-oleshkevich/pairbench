@@ -32,12 +32,16 @@ fun NewSession(state: State, back: (() -> Unit)? = null, modifier: Modifier = Mo
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf(false) }
+    var more by rememberSaveable { mutableStateOf(emptyList<String>()) }
 
     val workers = link.workers.values.sortedBy { it.name }
     val worker = link.workers[chosenWorker]
         ?: workers.find { it.online && last in it.projects } ?: workers.find { it.online } ?: workers.firstOrNull()
     val dir = picked.ifEmpty { worker?.projects?.firstOrNull().orEmpty() }
     val dirs = (worker?.projects.orEmpty() + listOfNotNull(dir.ifEmpty { null })).distinct()
+    val others = worker?.projects.orEmpty().filter { it != dir }
+    val extra = others.filter { it in more }
     val installed = worker?.agents.orEmpty().filter { it.installed }
     val agent = installed.find { it.id == chosenAgent } ?: installed.find { it.id == "claude" } ?: installed.firstOrNull()
 
@@ -48,7 +52,7 @@ fun NewSession(state: State, back: (() -> Unit)? = null, modifier: Modifier = Mo
         val sent = text
         state.store.put("dir", dir)
         state.run {
-            attempt { link.create(worker.name, Out.newSession(dir, agent.id, mode, worktree), Out.prompt(sent)) }
+            attempt { link.create(worker.name, Out.newSession(dir, agent.id, mode, worktree, extra), Out.prompt(sent)) }
                 .onSuccess {
                     state.store.put("new", null)
                     if (state.creating || link.current == null) state.open(it)
@@ -67,9 +71,15 @@ fun NewSession(state: State, back: (() -> Unit)? = null, modifier: Modifier = Mo
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
             Column(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
                 Rule()
-                Pick(stringResource(R.string.project), if (dir.isEmpty()) stringResource(R.string.not_chosen) else folderName(dir)) { close ->
+                val project = if (dir.isEmpty()) stringResource(R.string.not_chosen) else folderName(dir) + if (extra.isEmpty()) "" else " +${extra.size}"
+                Pick(stringResource(R.string.project), project) { close ->
                     for (d in dirs) Choice(folderName(d), d, d == dir) { picked = d; close() }
                     Rule()
+                    if (others.isNotEmpty()) {
+                        Muted(stringResource(R.string.more_folders), Modifier.padding(12.dp, 6.dp))
+                        for (d in others) Choice(folderName(d), d, d in more) { more = if (d in more) more - d else more + d }
+                        Rule()
+                    }
                     Choice(stringResource(R.string.add_project), enabled = worker.online) { close(); adding = true }
                 }
                 Pick(stringResource(R.string.agent), agent?.name ?: stringResource(R.string.no_agent)) { close ->
@@ -97,6 +107,7 @@ fun NewSession(state: State, back: (() -> Unit)? = null, modifier: Modifier = Mo
                     Switch(worktree, null)
                 }
                 Rule()
+                if (dir.isNotEmpty() && worker.online) Secondary(stringResource(R.string.continue_talk), Modifier.fillMaxWidth().padding(16.dp, 12.dp)) { importing = true }
                 if (!worker.online) Text(stringResource(R.string.worker_offline, worker.name), Modifier.padding(16.dp), colors.wa)
                 if (error.isNotEmpty()) Problem(error, Modifier.padding(16.dp))
             }
@@ -106,6 +117,7 @@ fun NewSession(state: State, back: (() -> Unit)? = null, modifier: Modifier = Mo
             Primary(stringResource(if (busy) R.string.creating else R.string.start), Modifier.fillMaxWidth(), !busy && text.isNotBlank() && dir.isNotEmpty() && agent != null, ::start)
         }
     }
+    if (importing && worker != null) ImportTalks(state, worker.name, dir) { importing = false }
     if (adding && worker != null) AddProject(state, worker.name, { picked = it; adding = false }) { adding = false }
 }
 

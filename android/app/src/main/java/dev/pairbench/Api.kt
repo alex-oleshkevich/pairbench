@@ -37,8 +37,14 @@ open class Api(client: OkHttpClient, private val link: Link, private val say: (I
     suspend inline fun <reified T> worker(worker: String, name: String, about: Any? = null): T =
         JSON.decodeFromJsonElement(post(at(worker), named(name, json(about))))
 
-    suspend inline fun <reified T> session(row: Row, name: String, about: Any? = null): T =
-        JSON.decodeFromJsonElement(post(at(row.worker), obj("of" to obj("session" to row.id, "what" to named(name, json(about))))))
+    suspend inline fun <reified T> session(row: Row, name: String, about: Any? = null, dir: String? = null): T =
+        JSON.decodeFromJsonElement(post(at(row.worker), of(row.id, named(name, json(about)), dir)))
+
+    suspend inline fun <reified T> project(worker: String, project: String, what: Any): T =
+        worker(worker, "about", mapOf("project" to project, "what" to what))
+
+    suspend inline fun <reified T> pulls(worker: String, project: String, name: String, about: Any? = null): T =
+        worker(worker, "pulls", mapOf("project" to project, "what" to named(name, json(about))))
 
     fun at(worker: String) = "/api/worker/" + URLEncoder.encode(worker, "UTF-8").replace("+", "%20")
 
@@ -47,14 +53,28 @@ open class Api(client: OkHttpClient, private val link: Link, private val say: (I
             .jsonObject.getValue("key").jsonPrimitive.content
 }
 
+fun of(session: String, what: JsonElement, dir: String? = null) = obj(
+    "of" to JsonObject(listOfNotNull("session" to json(session), dir?.let { "dir" to json(it) }, "what" to what).toMap()),
+)
+
 /** What a person typed or pasted: a host, or a link with a code. */
 data class Entrance(val host: String, val code: String?)
 
+private fun decoded(text: String) = runCatching { java.net.URLDecoder.decode(text, "UTF-8") }.getOrDefault("")
+
 fun entrance(text: String): Entrance? {
     var said = text.trim()
+    Regex("""pairbench://pair\?(\S+)""").find(said)?.let { found ->
+        val about = found.groupValues[1].split('&').associate { it.substringBefore('=') to decoded(it.substringAfter('=', "")) }
+        // The older form has a whole link in `url`.
+        if ("url" !in about) {
+            val host = about["host"]?.takeUnless { it.startsWith("pairbench:") } ?: return null
+            return entrance(host)?.copy(code = about["code"]?.takeIf { it.matches(Regex("[0-9A-Za-z]+")) })
+        }
+    }
     if (said.startsWith("pairbench://")) {
         said = said.removePrefix("pairbench://").removePrefix("pair?url=")
-        said = java.net.URLDecoder.decode(said, "UTF-8")
+        said = decoded(said)
     }
     Regex("""https?://\S+""").find(said)?.let { said = it.value }
     if (said.isEmpty() || said.any(Char::isWhitespace)) return null

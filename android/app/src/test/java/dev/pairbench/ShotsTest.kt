@@ -2,7 +2,7 @@ package dev.pairbench
 
 import android.app.Application
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onLast
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.pairbench.ui.App
 import dev.pairbench.ui.State
@@ -40,6 +40,9 @@ private val ASK = """{"step":{"epoch":"e","from":0,"to":1,"update":{"session":"s
 "requests":[{"id":"r","title":"Выполнить команду?","reason":"Она изменит базу db.staging.local.","kind":{"kind":"command","command":"sqlx migrate run"}}]},
 "items":[[0,{"whole":{"id":"i0","kind":"assistant","text":"Все группы обновлены, тесты проходят. Осталось выполнить миграцию на базе staging."}}]]}}}"""
 
+private val SECRET = """{"step":{"epoch":"e","from":0,"to":1,"update":{"session":"s1","all":true,"head":{"meta":{"id":"s1","mode":"smart","in_turn":true},
+"requests":[{"id":"r","title":"Нужен секрет SENTRY_TOKEN","reason":"Прочитать ошибки за неделю.","kind":{"kind":"other","subject":"secret-new","detail":"{\"name\":\"SENTRY_TOKEN\",\"site\":\"sentry.io\"}"}}]},"items":[]}}}"""
+
 private val DIFF = """diff --git a/src/retry.rs b/src/retry.rs
 --- a/src/retry.rs
 +++ b/src/retry.rs
@@ -73,6 +76,15 @@ private class Canned(client: OkHttpClient, link: Link) : Api(client, link, { "" 
         return when {
             "\"changes\"" in asked -> obj("text" to DIFF, "generated" to emptyList<String>())
             "\"commits\"" in asked -> json(emptyList<String>())
+            "\"sources\"" in asked -> JSON.parseToJsonElement("""{"issues":"github","team":"","docs":""}""")
+            "\"issue\":" in asked -> JSON.parseToJsonElement("""{"id":"1","name":"#1","title":"Двойное списание","url":"https://x.io","state":"OPEN","author":"anna","labels":["bug"],"text":"Клиентов **списывают** дважды.","comments":[{"author":"ivan","text":"Вижу то же.","time":"2026-12-01T10:00:00Z"}]}""")
+            "\"issues\"" in asked -> JSON.parseToJsonElement("""[{"id":"1","name":"#1","title":"Двойное списание"},{"id":"2","name":"#2","title":"Экспорт в CSV"}]""")
+            "\"docs\"" in asked -> json(listOf("README.md", "docs/api.md", "docs/deploy.md"))
+            "\"pull_of\"" in asked -> JSON.parseToJsonElement("""{"number":7,"title":"Один ключ на заказ","url":"https://x.io","base":"main","head":"fix/retry","checks":[{"name":"tests","outcome":"Passed"}],"remarks":[{"author":"anna","text":"А если шлюз молчит?","place":["src/retry.rs",43],"thread":{"id":"t","resolvable":true}}]}""")
+            "\"pull_diff\"" in asked -> json(DIFF)
+            "\"pulls\"" in asked -> JSON.parseToJsonElement("""[{"number":7,"title":"Один ключ на заказ","author":"anna"},{"number":8,"title":"Черновик выгрузки","author":"ivan","draft":true}]""")
+            "\"flows\"" in asked -> JSON.parseToJsonElement("""{"flows":[{"project":"/p/orders-api","file":"triage.yaml","trusted":true,"text":"name: Разбор задач","flow":{"name":"Разбор задач","steps":[{"agent":"Прочитай задачи"},{"ask":"Начать работу?"}]}}],"runs":[{"id":"r","project":"/p/orders-api","file":"triage.yaml","state":"waiting","started":$NOW,"flow":{"name":"Разбор задач","steps":[{"agent":"Прочитай задачи"},{"ask":"Начать работу?"}]},"done":[{"output":"ok","from":1,"to":90}]}]}""")
+            "\"vault\"" in asked -> JSON.parseToJsonElement("""{"tools":{"sentry":{"url":"https://mcp.sentry.dev/mcp"}},"skills":{"release":{"about":"Выпуск версии.","text":"x"}},"secrets":{"SENTRY_TOKEN":{"sites":["sentry.io"]}},"uses":[]}""")
             else -> json(null)
         }
     }
@@ -112,7 +124,7 @@ class ShotsTest(private val name: String, private val qualifiers: String, privat
         compose.mainClock.autoAdvance = false
         compose.setContent { App(state) }
         repeat(10) { compose.mainClock.advanceTimeBy(300) }
-        compose.onRoot().captureRoboImage("${System.getProperty("roborazzi.output.dir")}/$name-$theme-$screen.png")
+        compose.onAllNodes(androidx.compose.ui.test.isRoot()).onLast().captureRoboImage("${System.getProperty("roborazzi.output.dir")}/$name-$theme-$screen.png")
     }
 
     private fun State.talk(id: String, step: String) {
@@ -127,4 +139,12 @@ class ShotsTest(private val name: String, private val qualifiers: String, privat
     @Test fun diff() = shot("4-diff") { it.talk("s0", TALK); it.work = true }
     @Test fun create() = shot("5-new") { it.creating = true }
     @Test fun settings() = shot("6-settings") { it.settings = "general" }
+    @Test fun reviews() = shot("7-reviews") { it.screen = "reviews"; it.chosen["reviews\nhome-server\n/p/orders-api"] = "7" }
+    @Test fun issues() = shot("8-issues") { it.screen = "issues"; it.chosen["issues\nhome-server\n/p/orders-api"] = "1" }
+    @Test fun docs() = shot("9-docs") { it.screen = "docs" }
+    @Test fun flows() = shot("10-flows") { it.link.visible = true; it.screen = "flows"; it.chosen["flows"] = "run\nhome-server\n/p/orders-api\nr" }
+    @Test fun palette() = shot("11-palette") { it.talk("s0", TALK); it.palette = true }
+    @Test fun side() = shot("12-side") { it.talk("s0", TALK); it.link.openBeside("s2") }
+    @Test fun secrets() = shot("13-secrets") { it.settings = "secrets" }
+    @Test fun secret() = shot("14-secret") { it.talk("s1", SECRET) }
 }

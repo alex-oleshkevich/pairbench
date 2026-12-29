@@ -43,6 +43,10 @@ class Link(private val scope: CoroutineScope, private val client: OkHttpClient, 
         private set
     var copy by mutableStateOf(Copy())
         private set
+    var beside by mutableStateOf<String?>(null)
+        private set
+    var besideCopy by mutableStateOf(Copy())
+        private set
     var commands by mutableStateOf(load())
         private set
     var problem by mutableStateOf<String?>(null)
@@ -116,6 +120,7 @@ class Link(private val scope: CoroutineScope, private val client: OkHttpClient, 
         heard.clear()
         current = null
         copy = Copy()
+        beside = null
     }
 
     /** The network or the person is back: no reason to wait. */
@@ -127,15 +132,28 @@ class Link(private val scope: CoroutineScope, private val client: OkHttpClient, 
     }
 
     fun open(id: String?) {
+        if (id != current) beside = null
         current = id
         copy = if (id == null) Copy() else copies.getOrPut(id) { Copy() }
         watch()
         seen()
     }
 
+    fun openBeside(id: String?) {
+        beside = id
+        if (id != null) besideCopy = copies.getOrPut(id) { Copy() }
+        watch()
+        seen()
+    }
+
+    fun go(id: String) {
+        val main = rows[id]?.beside
+        open(main ?: id)
+        if (main != null) openBeside(id)
+    }
+
     private fun seen() {
-        val id = current ?: return
-        if (visible && rows[id]?.unread == true) to(id, Do.unread(false))
+        for (id in listOfNotNull(current, beside)) if (visible && rows[id]?.unread == true) to(id, Do.unread(false))
     }
 
     fun to(session: String, what: JsonElement, worker: String? = rows[session]?.worker) {
@@ -160,9 +178,15 @@ class Link(private val scope: CoroutineScope, private val client: OkHttpClient, 
     suspend fun create(worker: String, session: JsonObject, prompt: JsonObject): String =
         answer(command(worker, Out.create(session, prompt)))
 
-    suspend fun duplicate(session: String): String {
+    suspend fun copyOf(session: String, how: JsonElement): String {
         val worker = rows[session]?.worker ?: error(say(R.string.session_gone))
-        return answer(command(worker, Out.to(session, Do.duplicate)))
+        return answer(command(worker, Out.to(session, how)))
+    }
+
+    fun importTalk(worker: String, file: String): String {
+        val session = UUID.randomUUID().toString()
+        command(worker, Out.import(session, file))
+        return session
     }
 
     private suspend fun answer(id: String): String = CompletableDeferred<String>().also { answers[id] = it }.await()
@@ -192,6 +216,7 @@ class Link(private val scope: CoroutineScope, private val client: OkHttpClient, 
         // The host counts a watched session as looked at, so nothing is watched longer than needed.
         val wanted = buildSet {
             if (visible) current?.let(::add)
+            if (visible) beside?.let(::add)
             if (notify) rows.values.filter { it.state == "waiting" && it.id !in heard }.forEach { add(it.id) }
         }
         send(Out.watch(wanted.associateWith { copies.getOrPut(it) { Copy() }.place }))
@@ -274,7 +299,7 @@ class Link(private val scope: CoroutineScope, private val client: OkHttpClient, 
                 val was = rows[row.id]?.state
                 took(row)
                 if (row.state != "waiting") heard.remove(row.id)
-                if (row.id == current) seen()
+                if (row.id == current || row.id == beside) seen()
                 if (notify && (was == "waiting") != (row.state == "waiting")) watch()
             }
             "worker" -> worker(body)
@@ -333,6 +358,7 @@ class Link(private val scope: CoroutineScope, private val client: OkHttpClient, 
     private fun forget(id: String) {
         rows.remove(id)
         copies.remove(id)
+        if (beside == id) beside = null
         if (current == id) open(null)
     }
 }

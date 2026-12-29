@@ -22,7 +22,10 @@ import dev.pairbench.R
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonElement
 
-private val SECTIONS = listOf("general" to R.string.general, "devices" to R.string.devices, "workers" to R.string.workers, "about" to R.string.about)
+private val SECTIONS = listOf(
+    "general" to R.string.general, "devices" to R.string.devices, "workers" to R.string.workers,
+    "projects" to R.string.projects, "tools" to R.string.tools, "secrets" to R.string.secrets, "about" to R.string.about,
+)
 
 @Composable
 fun Settings(state: State, back: () -> Unit, modifier: Modifier = Modifier) {
@@ -36,6 +39,9 @@ fun Settings(state: State, back: () -> Unit, modifier: Modifier = Modifier) {
                     "general" -> General(state)
                     "devices" -> Devices(state)
                     "workers" -> Workers(state)
+                    "projects" -> Projects(state)
+                    "tools" -> ToolsAndSkills(state)
+                    "secrets" -> Secrets(state)
                     "about" -> Text(stringResource(R.string.about_text), Modifier.padding(16.dp))
                     else -> {
                         Rule()
@@ -144,7 +150,8 @@ private fun Workers(state: State) {
         Primary(stringResource(R.string.connect_worker), Modifier.fillMaxWidth()) { adding = true }
         if (error.isNotEmpty()) Problem(error)
         if (names.isEmpty()) Muted(stringResource(R.string.no_workers))
-        for (name in names) Card {
+        for (name in names) key(name) {
+            Card {
             val worker = state.link.workers[name]
             val own = keys.orEmpty().filter { it.name == name }
             Row(Modifier.padding(start = 14.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -160,6 +167,8 @@ private fun Workers(state: State) {
                 }
                 for (key in own) Revoke(state, key, name) { version++ }
             }
+            }
+            if (state.link.workers[name]?.online == true) Trees(state, name)
         }
     }
     if (adding) Connect(state, "worker") { adding = false; version++ }

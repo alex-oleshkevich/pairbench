@@ -7,15 +7,21 @@ import androidx.compose.runtime.*
 import dev.pairbench.Api
 import dev.pairbench.Entrance
 import dev.pairbench.Link
+import dev.pairbench.Row
+import dev.pairbench.Sources
 import dev.pairbench.Store
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import okhttp3.OkHttpClient
 
 data class Insert(val session: String, val text: String, val images: List<String> = emptyList())
 data class Target(val path: String, val line: Int? = null)
+data class Plan(val what: Pair<Long, String>?, val problem: String? = null)
 
 /** What is open on this device. */
 class State(val link: Link, val api: Api, val store: Store, val client: OkHttpClient, val scope: CoroutineScope) {
@@ -32,6 +38,40 @@ class State(val link: Link, val api: Api, val store: Store, val client: OkHttpCl
     var insert by mutableStateOf<Insert?>(null)
     var file by mutableStateOf<Target?>(null)
     var entrance by mutableStateOf<Entrance?>(null)
+    var screen by mutableStateOf<String?>(null)
+    var spot by mutableStateOf(store.get("project").orEmpty())
+        private set
+    val chosen = mutableStateMapOf<String, String>()
+    val sources = mutableStateMapOf<String, Sources>()
+    var palette by mutableStateOf(false)
+    var jump by mutableStateOf<Pair<String, String>?>(null)
+    var moving by mutableStateOf<Row?>(null)
+    var usage by mutableStateOf<Row?>(null)
+    var folder by mutableStateOf<String?>(null)
+    val planned = mutableStateMapOf<String, Plan>()
+    private val asked = HashMap<String, Int>()
+
+    fun spot(key: String) {
+        spot = key
+        store.put("project", key)
+    }
+
+    suspend fun later(row: Row, what: Pair<Long, String>?): Boolean {
+        val mine = (asked[row.id] ?: 0) + 1
+        asked[row.id] = mine
+        return attempt {
+            api.worker<JsonArray?>(row.worker, "later", mapOf("session" to row.id, "what" to what?.let { listOf(it.first, it.second) }))
+        }.onSuccess { said ->
+            if (asked[row.id] == mine) planned[row.id] = Plan(said?.let { it[0].jsonPrimitive.long to it[1].jsonPrimitive.content })
+        }.onFailure {
+            if (asked[row.id] == mine) planned[row.id] = Plan(planned[row.id]?.what, it.message)
+        }.isSuccess
+    }
+
+    fun go(session: String) {
+        open(null)
+        link.go(session)
+    }
 
     fun theme(value: String) {
         theme = value
@@ -50,6 +90,9 @@ class State(val link: Link, val api: Api, val store: Store, val client: OkHttpCl
         settings = null
         work = false
         file = null
+        screen = null
+        palette = false
+        folder = null
     }
 
     fun tell(session: String, text: String) {
@@ -57,7 +100,9 @@ class State(val link: Link, val api: Api, val store: Store, val client: OkHttpCl
         work = false
     }
 
-    fun show(path: String, line: Int? = null) {
+    fun show(path: String, line: Int? = null, dir: String? = null) {
+        folder = dir
+        screen = null
         file = Target(path, line)
         tab = "files"
         work = true

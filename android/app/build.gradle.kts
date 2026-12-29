@@ -28,7 +28,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    androidResources { localeFilters += listOf("ru") }
+    androidResources { localeFilters += listOf("ru", "en") }
     testOptions {
         unitTests {
             isIncludeAndroidResources = true

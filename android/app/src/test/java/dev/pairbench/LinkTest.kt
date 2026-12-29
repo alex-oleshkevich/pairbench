@@ -127,7 +127,7 @@ class LinkTest {
                 until("done") { link.commands.isEmpty() }
                 assertEquals(1, link.copy.entries.count { it.item.text == "пока нет связи" })
 
-                val copy = withContext(thread) { async { link.duplicate("s0") } }.await()
+                val copy = withContext(thread) { async { link.copyOf("s0", Do.duplicate) } }.await()
                 until("the copy is listed") { copy in link.rows }
                 withContext(thread) { link.to(copy, Do.delete) }
                 until("and gone") { copy !in link.rows }
