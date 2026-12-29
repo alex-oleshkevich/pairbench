@@ -381,7 +381,7 @@ fn commands(hub: &Entity<Hub>, row: Option<&Row>, cx: &App) -> Vec<Entry> {
                 hub,
                 id,
                 IconName::Search,
-                t("Проверить изменения вторым агентом"),
+                t("Проверить изменения"),
                 t("Ревью агентом"),
                 Do::Review(None),
             ),

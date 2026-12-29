@@ -1,7 +1,9 @@
 use crate::hub::{Hub, Told, Want};
 use crate::theme::palette;
 use crate::ui::{self, icon, many, markdown, muted, quiet, visible};
+use crate::usage;
 use crate::words::{fill, form, t};
+use debil_core::assist::{Finding, findings};
 use debil_core::event::{Body, Item, Level, Prompt, Tool, ToolKind, ToolStatus};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -9,6 +11,7 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 
 /// What is drawn as one row of the list.
 #[derive(Clone, Debug, PartialEq)]
@@ -73,6 +76,7 @@ fn open_page(id: &str, html: &str, cx: &App) -> anyhow::Result<()> {
 
 const QUESTION: &str = "AskUserQuestion";
 const PLAN: &str = "ExitPlanMode";
+const RECAP: &str = "What the main session is about:";
 
 /// Claude tells the answers only in the text of the result, as `"question"="answer"`.
 fn asked(output: &str) -> Vec<(&str, &str)> {
@@ -89,6 +93,7 @@ fn is_card(item: &Item, under: &HashMap<String, Vec<usize>>) -> bool {
                 || tool.name == PLAN && tool.input["plan"].is_string()
                 || under.contains_key(&item.id)
                 || page(tool).is_some()
+                || reply(tool).is_some()
         }
         _ => false,
     }
@@ -113,8 +118,7 @@ fn arrange(
             .parent
             .as_ref()
             .is_some_and(|parent| under.contains_key(parent));
-        let plan =
-            matches!(&item.body, Body::Tool(t) if t.name == PLAN && t.status != ToolStatus::Done);
+        let plan = matches!(&item.body, Body::Tool(t) if t.name == PLAN && t.status == ToolStatus::Running);
         if inside || plan || is_empty(item) {
             continue;
         }
@@ -130,9 +134,90 @@ fn arrange(
 fn stopped(tool: &Tool) -> bool {
     let interrupted = || {
         let output = tool.output.to_lowercase();
-        output.contains("interrupted by user") || output.contains("[request interrupted")
+        output.contains("interrupted by user")
+            || output.contains("[request interrupted")
+            || output.contains("the user doesn't want to proceed with this tool use")
     };
     tool.status == ToolStatus::Stopped || (tool.status == ToolStatus::Failed && interrupted())
+}
+
+fn reply(tool: &Tool) -> Option<&str> {
+    let (_, said) = tool.output.split_once("he user declined this and said: ")?;
+    Some(said.trim()).filter(|said| tool.status == ToolStatus::Declined && !said.is_empty())
+}
+
+// The output is only what the agent's CLI says about a call that the person did not let run.
+fn refusal(output: &str) -> bool {
+    let output = output.to_lowercase();
+    let output = output.strip_prefix("error: ").unwrap_or(&output);
+    output.starts_with("the user declined this")
+        || output.starts_with("the user doesn't want to proceed")
+}
+
+// Pairbench writes these in the name of the person, see turns.rs and watch.rs.
+fn written(text: &str) -> Option<(&str, bool)> {
+    if text.starts_with("Implement this plan:\n\n") {
+        return Some(("Implement the plan.", true));
+    }
+    let whole = [
+        "Continue.",
+        "Continue where you left off.",
+        "Implement the plan.",
+        "Quick review of the changes",
+    ];
+    if whole.contains(&text) {
+        return Some((text, false));
+    }
+    let (head, tail) = ("Pull request #", " needs work.");
+    let (number, _) = text.strip_prefix(head)?.split_once(tail)?;
+    let end = head.len() + number.len() + tail.len();
+    let digits = !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit());
+    digits.then(|| (&text[..end], text.len() > end))
+}
+
+struct Review<'a> {
+    before: &'a str,
+    list: Vec<Finding>,
+    after: &'a str,
+    complete: bool,
+}
+
+fn review(text: &str) -> Option<Review<'_>> {
+    let (mut at, mut open) = (0, None);
+    for line in text.split_inclusive('\n') {
+        let end = at + line.len();
+        match open {
+            None if line.trim_end() == "```findings" => open = Some((at, end)),
+            Some((start, from)) if line.trim_end() == "```" => {
+                return Some(Review {
+                    before: &text[..start],
+                    list: findings(&text[from..at], true)?,
+                    after: &text[end..],
+                    complete: true,
+                });
+            }
+            _ => {}
+        }
+        at = end;
+    }
+    let (start, from) = open?;
+    Some(Review {
+        before: &text[..start],
+        list: findings(&text[from..], false)?,
+        after: "",
+        complete: false,
+    })
+}
+
+fn file_and_line(place: &str) -> (&str, Option<usize>) {
+    let split = place.rsplit_once(':').and_then(|(path, lines)| {
+        let line = lines.split('-').next()?.parse().ok()?;
+        Some((path, line))
+    });
+    match split {
+        Some((path, line)) => (path, Some(line)),
+        None => (place, None),
+    }
 }
 
 fn plan_file(path: &str) -> bool {
@@ -545,6 +630,9 @@ impl Feed {
                     .child(visible(&tool.title)),
             )
             .children(Self::status(tool, cx));
+        let refused =
+            (tool.status == ToolStatus::Declined || stopped(tool)) && refusal(&tool.output);
+        let output = if refused { "" } else { tool.output.as_str() };
         let inside = || {
             let body = v_flex()
                 .id(SharedString::from(format!("body-{}", item.id)))
@@ -553,23 +641,127 @@ impl Feed {
                 .when(!tool.diff.is_empty(), |this| {
                     this.child(Self::code(&tool.diff, cx))
                 })
-                .when(!tool.output.is_empty(), |this| {
-                    this.child(Self::code(&tool.output, cx))
+                .when(!output.is_empty(), |this| {
+                    this.child(Self::code(output, cx))
                 })
-                .when(tool.diff.is_empty() && tool.output.is_empty(), |this| {
+                .when(tool.diff.is_empty() && output.is_empty(), |this| {
                     this.child(muted(t("Вывода нет."), cx).p(px(10.)))
                 });
             div().child(body)
         };
-        self.fold(&item.id, line, inside, cx)
+        Self::answered_back(self.fold(&item.id, line, inside, cx), tool, cx)
     }
 
-    fn plan(&self, id: &str, plan: &str, cx: &Context<Self>) -> Div {
+    fn answered_back(call: Div, tool: &Tool, cx: &App) -> Div {
+        let Some(said) = reply(tool) else { return call };
+        let bubble = div()
+            .max_w(relative(0.84))
+            .px(px(10.))
+            .py(px(7.))
+            .rounded(px(7.))
+            .bg(palette(cx).bg)
+            .child(SharedString::from(said.to_owned()));
+        v_flex()
+            .w_full()
+            .gap(px(6.))
+            .child(call)
+            .child(h_flex().w_full().justify_end().child(bubble))
+    }
+
+    fn plan(&self, item: &Item, tool: &Tool, plan: &str, cx: &Context<Self>) -> Div {
         let inside = || {
-            let key = SharedString::from(format!("approved-{id}"));
+            let key = SharedString::from(format!("approved-{}", item.id));
             v_flex().px(px(10.)).py(px(8.)).child(markdown(key, plan))
         };
-        self.fold(id, muted(t("План"), cx), inside, cx)
+        let status = match tool.status {
+            ToolStatus::Declined => Some(muted(t("отклонён"), cx).text_color(palette(cx).warning)),
+            _ => Self::status(tool, cx),
+        };
+        let line = h_flex()
+            .w_full()
+            .gap(px(8.))
+            .child(muted(t("План"), cx).flex_1())
+            .children(status);
+        Self::answered_back(self.fold(&item.id, line, inside, cx), tool, cx)
+    }
+
+    fn folded_text(
+        &self,
+        id: &str,
+        title: impl Into<SharedString>,
+        text: &str,
+        cx: &Context<Self>,
+    ) -> Div {
+        let p = palette(cx);
+        let text = SharedString::from(visible(text));
+        let inside = || v_flex().p(px(10.)).text_color(p.muted).child(text);
+        self.fold(id, muted(title, cx), inside, cx)
+    }
+
+    fn review_list(&self, id: &str, found: Review, cx: &Context<Self>) -> Div {
+        let p = palette(cx);
+        let rows = found.list.iter().enumerate().map(|(n, finding)| {
+            let (level, ink) = match finding.level.as_str() {
+                "high" => (t("серьёзно").to_owned(), p.danger),
+                "medium" => (t("средне").to_owned(), p.warning),
+                "low" => (t("мелочь").to_owned(), p.muted),
+                other => (visible(other), p.muted),
+            };
+            let place = finding.place.clone();
+            let open = quiet(SharedString::from(format!("place-{id}-{n}")), cx)
+                .label(visible(&finding.place))
+                .text_color(p.accent)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let (path, line) = file_and_line(&place);
+                    let want = Want::File {
+                        path: PathBuf::from(path),
+                        line,
+                    };
+                    this.hub.update(cx, |hub, cx| hub.want(want, cx));
+                }));
+            ui::card(cx)
+                .px(px(10.))
+                .py(px(6.))
+                .gap(px(2.))
+                .child(
+                    h_flex()
+                        .flex_wrap()
+                        .gap(px(8.))
+                        .child(open)
+                        .child(muted(level, cx).text_color(ink)),
+                )
+                .child(SharedString::from(visible(&finding.title)))
+                .when(!finding.fix.is_empty(), |row| {
+                    row.child(muted(visible(&finding.fix), cx))
+                })
+        });
+        let mut words = t("Исправь замечания ревью:").to_owned();
+        for finding in &found.list {
+            words += &format!("\n- {}: {}", finding.place, finding.title);
+            if !finding.fix.is_empty() {
+                words += &format!("\n  {}", finding.fix);
+            }
+        }
+        let words = visible(&words);
+        let fix = found.complete.then(|| {
+            ui::plain(SharedString::from(format!("fix-{id}")), t("Починить")).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    let want = Want::Insert(words.clone());
+                    this.hub.update(cx, |hub, cx| hub.want(want, cx));
+                },
+            ))
+        });
+        let text = |name: &str, text: &str| {
+            let key = SharedString::from(format!("{name}-{id}"));
+            (!text.trim().is_empty()).then(|| markdown(key, text))
+        };
+        v_flex()
+            .w_full()
+            .gap(px(8.))
+            .children(text("before", found.before))
+            .children(rows)
+            .children(fix.map(|button| h_flex().child(button)))
+            .children(text("after", found.after))
     }
 
     fn subagent(&self, item: &Item, tool: &Tool, items: &[(Item, u64)], cx: &Context<Self>) -> Div {
@@ -747,10 +939,17 @@ impl Feed {
             Body::User(prompt) if prompt.text == "Keep working on the goal" => {
                 muted(t("Продолжает работу над целью"), cx).into_any_element()
             }
-            Body::User(prompt) => self.message(item, prompt, cx).into_any_element(),
-            Body::Assistant { text } => {
-                markdown(SharedString::from(item.id.clone()), text).into_any_element()
-            }
+            Body::User(prompt) => match written(&prompt.text) {
+                None => self.message(item, prompt, cx).into_any_element(),
+                Some((line, false)) => muted(ui::said(line), cx).into_any_element(),
+                Some((line, true)) => self
+                    .folded_text(&item.id, ui::said(line), &prompt.text, cx)
+                    .into_any_element(),
+            },
+            Body::Assistant { text } => match review(text) {
+                Some(found) => self.review_list(&item.id, found, cx).into_any_element(),
+                None => markdown(SharedString::from(item.id.clone()), text).into_any_element(),
+            },
             Body::Thought { text } => self
                 .fold(
                     &item.id,
@@ -772,7 +971,7 @@ impl Feed {
                 } else if tool.name == PLAN
                     && let Some(plan) = tool.input["plan"].as_str()
                 {
-                    self.plan(&item.id, plan, cx).into_any_element()
+                    self.plan(item, tool, plan, cx).into_any_element()
                 } else if is_card(item, &self.under) {
                     self.subagent(item, tool, items, cx).into_any_element()
                 } else {
@@ -794,7 +993,23 @@ impl Feed {
                         .child(line())
                         .into_any_element();
                 }
-                muted(ui::said(text), cx)
+                if let Some(recap) = text.strip_prefix(RECAP) {
+                    let title = t("Агент получил пересказ основной сессии");
+                    return self
+                        .folded_text(&item.id, title, recap.trim(), cx)
+                        .into_any_element();
+                }
+                let spent = text
+                    .strip_prefix("Stopped, because this session has reached its limit of $")
+                    .and_then(|sum| sum.parse::<f64>().ok());
+                let words = match spent {
+                    Some(sum) => fill(
+                        "Остановлено: сессия достигла предела {0}",
+                        &[&usage::money(sum)],
+                    ),
+                    None => ui::said(text),
+                };
+                muted(words, cx)
                     .text_color(match level {
                         Level::Error => p.danger,
                         Level::Warning => p.warning,
@@ -1058,6 +1273,12 @@ mod tests {
             "[Request interrupted by user]",
         );
         assert!(stopped(&cut));
+        let refused = "The user doesn't want to proceed with this tool use.";
+        let halted = tool(ToolKind::Execute, ToolStatus::Failed, "", refused);
+        assert!(stopped(&halted) && refusal(refused));
+        let said = "The user declined this and said: add a step";
+        let declined = tool(ToolKind::Execute, ToolStatus::Declined, "", said);
+        assert_eq!(reply(&declined), Some("add a step"));
         let edit = |title| tool(ToolKind::Edit, ToolStatus::Done, title, "");
         let (own, plan) = (edit("a.rs"), edit("/home/x/.claude/plans/p.md"));
         assert_eq!(summary(&[&own, &plan, &cut]), "Изменён 1 файл");
@@ -1066,6 +1287,19 @@ mod tests {
         assert_eq!(side_start(&items, 2), Some(1));
         assert_eq!(side_start(&items, 3), Some(2));
         assert_eq!(side_start(&items[1..], 2), None);
+    }
+
+    #[::core::prelude::v1::test]
+    fn what_pairbench_writes_and_a_review_are_known() {
+        let pull = "Pull request #11 needs work. It has conflicts with main.";
+        assert_eq!(written(pull), Some(("Pull request #11 needs work.", true)));
+        assert_eq!(written("Continue. And add a test."), None);
+        let block =
+            "Bugs.\n```findings\n{\"place\":\"a.py:3\",\"level\":\"high\",\"title\":\"t\"}\n```\n";
+        let found = review(block).unwrap();
+        assert_eq!((found.before, found.complete), ("Bugs.\n", true));
+        assert_eq!(file_and_line(&found.list[0].place), ("a.py", Some(3)));
+        assert!(review("```findings\nno\n```").is_none());
     }
 
     #[::core::prelude::v1::test]

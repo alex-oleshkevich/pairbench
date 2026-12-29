@@ -208,13 +208,9 @@ impl Left {
             tree.unwrap_or_else(|| meta.cwd.clone())
         });
         let api = state.api.clone();
-        let info = api.session::<Value>(&row.worker, &row.id, None, Of::Pull);
+        let count = api.session::<usize>(&row.worker, &row.id, None, Of::Dirty);
         cx.spawn(async move |this, cx| {
-            let dirty = info
-                .await
-                .ok()
-                .and_then(|info| info["dirty"].as_u64())
-                .unwrap_or(0);
+            let dirty = count.await.unwrap_or(0);
             if dirty == 0 {
                 return;
             }
@@ -230,7 +226,7 @@ impl Left {
                 }
             };
             let _ = this.update(cx, |this, cx| {
-                this.0 = Some((dirty as usize, path));
+                this.0 = Some((dirty, path));
                 cx.notify();
             });
         })

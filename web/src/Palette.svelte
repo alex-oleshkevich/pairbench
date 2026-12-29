@@ -111,7 +111,7 @@
         ...(row.state === "running" || row.state === "waiting" || row.commands
           ? ([["stop", t("Остановить агента"), "", () => link.to(id, "stop")], ["stop", t("Остановить всё в сессии"), "", () => link.to(id, "stop_all")]] as [IconName, string, string, () => void][])
           : []),
-        ["search", t("Проверить изменения вторым агентом"), t("Ревью агентом"), () => link.to(id, { review: null })],
+        ["search", t("Проверить изменения"), t("Ревью агентом"), () => link.to(id, { review: null })],
         ["more", t("Переименовать сессию"), "", rename],
         ["pick", folder === "pinned" ? t("Открепить сессию") : t("Закрепить сессию"), "", () => link.to(id, { folder: folder === "pinned" ? null : "pinned" })],
         ["check", doneLabel(row), "", () => link.to(id, { done: !archived })],

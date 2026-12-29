@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answered, arrows, named, asksOnly, flowNews, localOnly, planFile, projectName, ready, shelf, sideStart, stopped } from "../src/rules.ts";
+import { answered, arrows, named, asksOnly, flowNews, localOnly, planFile, projectName, ready, refusal, reply, review, shelf, sideStart, stopped, written } from "../src/rules.ts";
 import type { Item, Row, Worker } from "../src/wire.ts";
 
 const row = (more: Partial<Row>) => ({ state: "ready", archived: false, folder: null, ...more }) as Row;
@@ -80,4 +80,28 @@ test("arrows, Home and End move between tabs and leave other keys alone", () => 
 
 test("a session in a message is called by its title, an unknown one stays", () => {
   assert.equal(named("see @session:a-1 and @session:b", new Map([["a-1", { title: "Mend the door" }]])), "see @Mend the door and @session:b");
+});
+
+test("a call that was not let run shows what the person said, not the words of the CLI", () => {
+  const tool = (status: string, output: string) => ({ kind: "tool", status, output }) as Extract<Item, { kind: "tool" }>;
+  const cut = "The user doesn't want to proceed with this tool use. The tool use was rejected.";
+  assert.equal(stopped(tool("failed", cut)), true);
+  assert.equal(refusal(cut), true);
+  assert.equal(reply(tool("declined", "The user declined this and said: add a third step")), "add a third step");
+  assert.equal(reply(tool("declined", "The user declined this. Ask before trying another way.")), null);
+});
+
+test("messages that Pairbench writes are known", () => {
+  assert.deepEqual(written("Continue where you left off."), { line: "Continue where you left off.", more: false });
+  assert.deepEqual(written("Pull request #11 needs work. It has conflicts with main."), { line: "Pull request #11 needs work.", more: true });
+  assert.equal(written("Continue. And add a test."), null);
+});
+
+test("a review is a list, or stays text when a line is no finding", () => {
+  const line = '{"place":"a.py:3","level":"high","title":"t"}';
+  const whole = review(`Two bugs.\n\n\`\`\`findings\n${line}\n\`\`\`\n`)!;
+  assert.deepEqual([whole.list, whole.complete], [[{ place: "a.py:3", level: "high", title: "t", fix: "" }], true]);
+  assert.equal(review(`\`\`\`findings\n${line}\n{"pla`)!.complete, false);
+  assert.equal(review(`\`\`\`findings\n${line}\nno\n\`\`\``), null);
+  assert.equal(review("\`\`\`findings\n\`\`\`"), null);
 });
