@@ -582,6 +582,12 @@ impl Event {
         )
     }
 
+    /// What every new process finds out again. It stays one line of the conversation.
+    pub fn problem(text: String) -> Self {
+        let level = Level::Warning;
+        Self::item(format!("problem-{text}"), Body::Notice { level, text })
+    }
+
     pub fn item(id: impl Into<String>, body: Body) -> Self {
         Event::Item(Item::new(id, None, body))
     }

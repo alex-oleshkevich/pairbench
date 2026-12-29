@@ -459,6 +459,14 @@ fn keep_what_is_known(
         Some(true) if !was_loaded => update.all = true,
         _ => {}
     }
+    // An agent of its own modes only names them once it runs.
+    if let (Some(new), Some(old)) = (&mut update.head, &copy.head)
+        && new.agent_modes.is_empty()
+        && !new.live
+        && new.meta.agent == old.meta.agent
+    {
+        new.agent_modes.clone_from(&old.agent_modes);
+    }
     update
 }
 
@@ -627,19 +635,12 @@ async fn tell_client(
     let mut beat = tokio::time::interval(BEAT);
     let mut waiting = Outbox::default();
     waiting.add(Some(LIST), &list());
-    // Sessions that went on while a large message about them was on its way.
+    // Sessions that went on while something about them was still to be sent.
     let mut late = BTreeSet::new();
     let step = |waiting: &mut Outbox, step: Step| {
         waiting.add(Some(&step.update.session.clone()), &ToClient::Step(step));
     };
     loop {
-        if let Some(frame) = waiting.pop() {
-            let message = match frame {
-                Frame::Text(text) => Message::text(text),
-                Frame::Piece(piece) => Message::binary(piece),
-            };
-            out.send(message).await?;
-        }
         let caught_up = late.extract_if(.., |id: &String| !waiting.holds(id));
         let steps: Vec<_> = {
             let state = hub.state();
@@ -693,7 +694,15 @@ async fn tell_client(
                 }
                 Err(broadcast::error::RecvError::Closed) => return Ok(()),
             },
-            () = std::future::ready(()), if !waiting.is_empty() => {}
+            // Last, so that nothing that has happened stands behind the next piece.
+            () = std::future::ready(()), if !waiting.is_empty() => {
+                let Some(frame) = waiting.pop() else { continue };
+                let message = match frame {
+                    Frame::Text(text) => Message::text(text),
+                    Frame::Piece(piece) => Message::binary(piece),
+                };
+                out.send(message).await?;
+            }
         }
     }
 }

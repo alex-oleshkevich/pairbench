@@ -20,6 +20,7 @@ part (writing code you have specified, running builds and tests) to the sidekick
 Tell it exactly what to do and which files matter, then review the result.";
 const RULES_HOOK: &str = "rules";
 const EDITS_HOOK: &str = "edits";
+const NO_SUCH_MODE: &str = "Claude does not offer this mode here. It edits files by itself and asks about everything else.";
 
 fn changes_files(subject: &Subject) -> bool {
     let Subject::Exec(command) = subject else {
@@ -603,6 +604,10 @@ impl Claude {
                     self.io.send(Event::ModeChanged { mode });
                 }
             }
+            "control_response" => {
+                let done = |(id, _): &mut (String, Mode)| frame["response"]["request_id"] == **id;
+                self.changing.take_if(done);
+            }
             "result" => self.result(&frame),
             _ => {}
         }
@@ -680,7 +685,20 @@ impl Claude {
                     self.tasks.remove(known);
                 }
             }
-            "task_notification" => drop(known.map(|known| self.tasks.remove(known))),
+            "task_notification" => {
+                drop(known.map(|known| self.tasks.remove(known)));
+                let of = frame["tool_use_id"].as_str().unwrap_or_default();
+                if let Some((parent, mut tool)) = self.tools.remove(of) {
+                    tool.output = frame["summary"].as_str().unwrap_or_default().into();
+                    tool.status = match frame["status"].as_str() {
+                        Some("completed") => ToolStatus::Done,
+                        Some("failed") => ToolStatus::Failed,
+                        _ => ToolStatus::Stopped,
+                    };
+                    let item = Item::new(of, parent, Body::Tool(tool));
+                    self.io.send(Event::Item(item));
+                }
+            }
             // Everything that runs in the background, in case something else was missed.
             "background_tasks_changed" => {
                 let live = frame["tasks"].as_array().into_iter().flatten();
@@ -709,6 +727,16 @@ impl Claude {
             return;
         };
         match mode_from(name) {
+            Some(Mode::Ask)
+                if matches!(self.spec.mode, Mode::Smart | Mode::Bypass)
+                    && self.changing.is_none() =>
+            {
+                self.spec.mode = Mode::Code;
+                let mode = permission_mode(Mode::Code);
+                self.control(json!({ "subtype": "set_permission_mode", "mode": mode }));
+                self.io.send(Event::ModeChanged { mode: Mode::Code });
+                self.io.send(Event::notice(Level::Warning, NO_SUCH_MODE));
+            }
             // Also what Claude falls back to when it may not use the mode it was given. It
             // asks before every change then, which is not what our Ask mode is.
             Some(Mode::Ask) if self.spec.mode != Mode::Ask => self.io.send(Event::Status {
@@ -902,6 +930,13 @@ impl Claude {
             let Some((parent, mut tool)) = self.tools.remove(id) else {
                 continue;
             };
+            if detail["isAsync"] == true {
+                // Only says that it has begun. Its answer comes with a notification.
+                let item = Item::new(id, parent.clone(), Body::Tool(tool.clone()));
+                self.io.send(Event::Item(item));
+                self.tools.insert(id.into(), (parent, tool));
+                continue;
+            }
             tool.output = content_text(&block["content"]);
             tool.status = if block["is_error"] == true {
                 ToolStatus::Failed

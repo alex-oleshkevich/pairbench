@@ -55,7 +55,7 @@ pub enum Frame {
 /// about the same thing.
 #[derive(Default)]
 pub struct Outbox {
-    quick: VecDeque<String>,
+    quick: VecDeque<(Option<String>, String)>,
     slow: VecDeque<(Option<String>, Frame)>,
 }
 
@@ -64,8 +64,14 @@ impl Outbox {
         let text = serde_json::to_string(message).expect("plain data");
         let frames = match packed(&text) {
             Some(pieces) => pieces.into_iter().map(Frame::Piece).collect(),
-            None if about.is_some_and(|about| self.holds(about)) => vec![Frame::Text(text)],
-            None => return self.quick.push_back(text),
+            None if self
+                .slow
+                .iter()
+                .any(|(own, _)| about.is_some() && own.as_deref() == about) =>
+            {
+                vec![Frame::Text(text)]
+            }
+            None => return self.quick.push_back((about.map(String::from), text)),
         };
         let about = about.map(String::from);
         let frames = frames.into_iter().map(|frame| (about.clone(), frame));
@@ -73,13 +79,13 @@ impl Outbox {
     }
 
     pub fn holds(&self, about: &str) -> bool {
-        self.slow
-            .iter()
-            .any(|(own, _)| own.as_deref() == Some(about))
+        let quick = self.quick.iter().map(|(own, _)| own);
+        let mut all = quick.chain(self.slow.iter().map(|(own, _)| own));
+        all.any(|own| own.as_deref() == Some(about))
     }
 
     pub fn pop(&mut self) -> Option<Frame> {
-        let quick = self.quick.pop_front().map(Frame::Text);
+        let quick = self.quick.pop_front().map(|(_, text)| Frame::Text(text));
         quick.or_else(|| Some(self.slow.pop_front()?.1))
     }
 
@@ -367,6 +373,7 @@ mod tests {
         assert!(matches!(first, Some(Frame::Piece(_))));
         out.add(Some("a"), &"later");
         out.add(Some("b"), &"now");
+        assert!(out.holds("b"));
         out.add(None, &"also now");
         let mut texts = vec![];
         let mut pieces = Pieces::default();
