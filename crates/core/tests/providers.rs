@@ -1325,7 +1325,7 @@ fn openai_terminal_app_in_the_sandbox() {
 fn openai_terminal_app_in_smart_mode() {
     let app = |args: &str| call(debil_core::tui::NAME, args);
     for level in [sandbox::Level::Off, sandbox::Level::Offline] {
-        if level != sandbox::Level::Off && sandbox::problem(level).is_some() {
+        if level != sandbox::Level::Off && !sandbox::blocks_all() {
             continue;
         }
         let (mut agent, _bodies) = server(vec![
@@ -1636,7 +1636,7 @@ fn openai_tool_loop() {
 }
 
 fn openai_commands_in_a_sandbox() {
-    if sandbox::problem(sandbox::Level::Offline).is_some() {
+    if !sandbox::blocks_all() {
         return;
     }
     let (mut agent, bodies) = server(vec![
