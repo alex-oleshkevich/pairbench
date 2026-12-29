@@ -548,8 +548,8 @@ mod tests {
                 format!("bash -c 'touch {out}/new'"),
                 format!("kill {}", std::process::id()),
             ] {
-                // Landlock keeps signals back since Linux 6.12.
-                if version() < 6 && bad.starts_with("kill") {
+                // Before Linux 6.12 nothing holds the signal back, and it would end the tests.
+                if bad.starts_with("kill") && version() < 6 {
                     continue;
                 }
                 let result = run(level, &bad).await;
