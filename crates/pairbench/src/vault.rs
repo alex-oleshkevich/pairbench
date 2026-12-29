@@ -42,6 +42,25 @@ pub struct Tool {
     pub env: BTreeMap<String, String>,
     pub headers: BTreeMap<String, String>,
     pub projects: Vec<PathBuf>,
+    /// Without it no projects means all of them, as it did before there was a pool.
+    pub unassigned: bool,
+}
+
+impl Tool {
+    fn is_for(&self, project: &Path) -> bool {
+        !self.unassigned && is_for(&self.projects, project)
+    }
+
+    pub fn assign(&mut self, project: PathBuf, on: bool) {
+        if self.projects.is_empty() && !self.unassigned {
+            return;
+        }
+        self.projects.retain(|own| *own != project);
+        if on {
+            self.projects.push(project);
+        }
+        self.unassigned = self.projects.is_empty();
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -145,7 +164,7 @@ impl Vault {
             give: secret.give,
             projects: secret.projects.clone(),
         };
-        let tools = self.tools.iter();
+        let tools = self.tools.iter().filter(|(_, tool)| !tool.unassigned);
         let secrets = self.secrets.iter();
         Catalog {
             tools: tools
@@ -207,7 +226,7 @@ impl Vault {
             Target::Tool(name) => {
                 let tool = self.tools.get(name).cloned();
                 let tool = tool
-                    .filter(|tool| is_for(&tool.projects, project))
+                    .filter(|tool| tool.is_for(project))
                     .with_context(|| format!("There is no server {name} for this project."))?;
                 let fill = |vault: &mut Self, all: &BTreeMap<String, String>| {
                     all.iter()
@@ -673,6 +692,35 @@ mod tests {
                 .unwrap()
                 .contains("s3cret")
         );
+    }
+
+    #[test]
+    fn a_server_is_only_where_it_is_assigned() {
+        let mut vault = Vault::default();
+        let old = r#"{"url":"https://hub.test/mcp","projects":[]}"#;
+        vault.put("tool", "all".into(), old).unwrap();
+        let new = r#"{"url":"https://hub.test/mcp","unassigned":true}"#;
+        vault.put("tool", "pool".into(), new).unwrap();
+        let (work, other) = (Path::new("/work"), Path::new("/other"));
+        let may = |vault: &mut Vault, name: &str, project| {
+            let told = vault.catalog().tools;
+            let told = told.get(name).is_some_and(|own| is_for(own, project));
+            let plan = vault.plan(&to(Target::Tool(name.into()), ""), project);
+            assert_eq!(told, plan.is_ok(), "{name}");
+            told
+        };
+        assert!(may(&mut vault, "all", work) && !may(&mut vault, "pool", work));
+
+        let assign = |vault: &mut Vault, name: &str, on| {
+            let tool = vault.tools.get_mut(name).unwrap();
+            tool.assign("/work".into(), on);
+        };
+        assign(&mut vault, "pool", true);
+        assert!(may(&mut vault, "pool", work) && !may(&mut vault, "pool", other));
+        assign(&mut vault, "pool", false);
+        assert!(!may(&mut vault, "pool", work) && !may(&mut vault, "pool", other));
+        assign(&mut vault, "all", true);
+        assert!(may(&mut vault, "all", other));
     }
 
     #[tokio::test]

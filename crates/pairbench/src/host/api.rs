@@ -101,6 +101,7 @@ pub enum Ask {
     },
     Vault,
     SetTool(String, Tool),
+    Assign(String, PathBuf, bool),
     SetSkill(String, Skill),
     SetSecret(String, Secret),
     Drop(Kept, String),
@@ -396,6 +397,12 @@ impl Hub {
     }
 
     async fn keep(&self, kind: Kept, name: String, value: Value) -> Said {
+        self.save(kind, name, value).await?;
+        self.programs.renew();
+        Ok(Value::Null)
+    }
+
+    async fn save(&self, kind: Kept, name: String, value: Value) -> Said {
         let good = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
         if name.is_empty() || !name.chars().all(good) {
             return Err("A name has letters, digits, _ and - only.".into());
@@ -404,9 +411,15 @@ impl Hub {
         let kept = self.db.put(kind.name(), name.clone(), value.clone()).await;
         kept.and_then(|()| self.state().vault.put(kind.name(), name, &value))
             .map_err(|error| format!("{error:#}"))?;
-        self.programs.renew();
         self.tell_catalog();
         Ok(Value::Null)
+    }
+
+    async fn assign(&self, name: String, project: PathBuf, on: bool) -> Said {
+        let tool = self.state().vault.tools.get(&name).cloned();
+        let mut tool = tool.ok_or("This server is no longer there.")?;
+        tool.assign(project, on);
+        self.save(Kept::Tool, name, json!(tool)).await
     }
 
     async fn move_session(&self, session: String, to: &str) -> Said {
@@ -620,6 +633,7 @@ pub(super) async fn host(
             }))
         }
         Ask::SetTool(name, tool) => hub.keep(Kept::Tool, name, json!(tool)).await,
+        Ask::Assign(name, project, on) => hub.assign(name, project, on).await,
         Ask::SetSkill(name, skill) => hub.keep(Kept::Skill, name, json!(skill)).await,
         Ask::SetSecret(name, mut secret) => {
             // The value never comes back to a client, so one that changes the rest leaves it out.
