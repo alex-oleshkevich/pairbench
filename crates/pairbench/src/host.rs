@@ -977,8 +977,9 @@ async fn hear_worker(hub: &Shared, name: &str, mut input: In, out: &UnboundedSen
                 let value = hub.project(name, &session).and_then(|project| {
                     let mut state = hub.state();
                     let value = state.vault.value(&secret, &project);
-                    if value.is_ok() && !again {
-                        state.vault.used(&secret, &session, "agent");
+                    if value.is_ok() {
+                        let by = if again { "restart" } else { "agent" };
+                        state.vault.used(&secret, &session, by);
                     }
                     value.map_err(|error| format!("{error:#}"))
                 });

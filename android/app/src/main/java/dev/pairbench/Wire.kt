@@ -245,7 +245,7 @@ val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
     val error: String? = null,
     val flow: Flow? = null,
 )
-@Serializable data class StepDone(val output: String = "", val session: String? = null, val from: Long = 0, val to: Long = 0, val failed: Boolean = false)
+@Serializable data class StepDone(val output: String = "", val session: String? = null, val from: Long = 0, val to: Long = 0, val failed: Boolean = false, val skipped: Boolean = false)
 @Serializable data class FlowRun(
     val id: String,
     val project: String,

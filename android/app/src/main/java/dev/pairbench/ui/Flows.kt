@@ -21,6 +21,7 @@ import kotlinx.serialization.json.JsonElement
 private val STATES = mapOf(
     "running" to R.string.state_running, "waiting" to R.string.state_waiting, "interrupted" to R.string.run_interrupted,
     "failed" to R.string.state_failed, "done" to R.string.state_ready, "stopped" to R.string.run_stopped,
+    "skipped" to R.string.step_skipped,
 )
 
 private val EXAMPLE = """name: Разбор новых задач
@@ -257,6 +258,7 @@ private fun RunMark(state: String) = when (state) {
     "waiting", "interrupted" -> Dot(colors.wa)
     "failed" -> Dot(colors.er)
     "stopped" -> Dot(colors.mu)
+    "skipped" -> Unit
     else -> Mark(Glyph.Check, 14.dp, colors.ac)
 }
 
@@ -277,7 +279,7 @@ private fun RunStep(state: State, run: FlowRun, at: Int, step: FlowStep) {
         }
         Row(Modifier.padding(start = 24.dp), verticalAlignment = Alignment.CenterVertically) {
             if (now != "pending") {
-                val word = stringResource(STATES[now] ?: R.string.state_running) + (done?.let { ", " + took(it.from, it.to).text(context) } ?: "")
+                val word = stringResource(STATES[now] ?: R.string.state_running) + (done?.takeUnless { it.skipped }?.let { ", " + took(it.from, it.to).text(context) } ?: "")
                 Text(word, color = when (now) { "failed" -> colors.er; "waiting", "interrupted" -> colors.wa; else -> colors.mu }, style = MaterialTheme.typography.bodySmall)
             }
             Spacer(Modifier.weight(1f))

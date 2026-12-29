@@ -403,6 +403,7 @@
     <string name="flow_yaml">Workflow YAML</string>
     <string name="run_at">%1$s, %2$s on %3$s</string>
     <string name="run_interrupted">Interrupted</string>
+    <string name="step_skipped">Skipped</string>
     <string name="run_stopped">Stopped</string>
     <string name="go_on">Yes, continue</string>
     <string name="run_broke">The run was interrupted, and the step may be half done. Check what it managed to do.</string>
@@ -533,6 +534,7 @@
     <string name="secret_put">The host adds it to requests to %1$s</string>
     <string name="last_uses">Recent uses</string>
     <string name="given_to_agent">given to the agent</string>
+    <string name="given_again">to the worker after a restart, to keep the value hidden</string>
     <string name="used_for">for %1$s</string>
     <string name="session_deleted">Session deleted</string>
     <string name="in_projects">Projects: %1$s</string>

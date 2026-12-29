@@ -63,7 +63,9 @@ fun NewSession(state: State, back: (() -> Unit)? = null, modifier: Modifier = Mo
     var chosenEffort by remember(agent?.id) { mutableStateOf(state.store.get("effort.${agent?.id}")) }
     val model = models?.find { it.id == chosenModel }
     val modelId = if (models == null) chosenModel else model?.id
-    val effort = chosenEffort?.takeIf { models == null || it in model?.efforts.orEmpty() }
+    val usual = models?.find { it.id == "default" }
+    val efforts = (model ?: usual.takeIf { modelId == null })?.efforts.orEmpty()
+    val effort = chosenEffort?.takeIf { models == null || it in efforts }
 
     // Still in the outbox after the process died.
     val sent = link.commands.any { !it.done && it.message == null && it.creates(text) }
@@ -121,7 +123,6 @@ fun NewSession(state: State, back: (() -> Unit)? = null, modifier: Modifier = Mo
                         close()
                     }
                 }
-                val usual = models?.find { it.id == "default" }
                 if (dir.isNotEmpty()) Pick(stringResource(R.string.model), model?.let { modelName(it) } ?: modelId ?: usual?.let { modelName(it) } ?: stringResource(R.string.model_usual)) { close ->
                     fun choose(id: String?) {
                         chosenModel = id
@@ -132,14 +133,14 @@ fun NewSession(state: State, back: (() -> Unit)? = null, modifier: Modifier = Mo
                     if (usual == null) Choice(stringResource(R.string.model_usual), on = modelId == null) { choose(null) }
                     for (m in models.orEmpty()) Choice(modelName(m), m.description, m.id == (modelId ?: usual?.id)) { choose(m.id) }
                 }
-                if (!model?.efforts.isNullOrEmpty()) Pick(stringResource(R.string.reasoning), effort?.let { effortName(it) } ?: stringResource(R.string.effort_usual)) { close ->
+                if (efforts.isNotEmpty()) Pick(stringResource(R.string.reasoning), effort?.let { effortName(it) } ?: stringResource(R.string.effort_usual)) { close ->
                     fun choose(value: String?) {
                         chosenEffort = value
                         state.store.put("effort.${agent?.id}", value)
                         close()
                     }
                     Choice(stringResource(R.string.effort_usual), on = effort == null) { choose(null) }
-                    for (e in model.efforts) Choice(effortName(e), on = effort == e) { choose(e) }
+                    for (e in efforts) Choice(effortName(e), on = effort == e) { choose(e) }
                 }
                 Pick(stringResource(R.string.worker), worker.name) { close ->
                     for (w in workers) Choice(w.name, if (w.online) null else stringResource(R.string.offline), w.name == worker.name) {

@@ -104,7 +104,11 @@ fun Secrets(state: State) {
             Text(stringResource(R.string.last_uses), style = MaterialTheme.typography.titleSmall)
             for (used in vault.uses) Column {
                 Text(used.secret)
-                val by = if (used.by == "agent") stringResource(R.string.given_to_agent) else stringResource(R.string.used_for, used.by)
+                val by = when (used.by) {
+                    "agent" -> stringResource(R.string.given_to_agent)
+                    "restart" -> stringResource(R.string.given_again)
+                    else -> stringResource(R.string.used_for, used.by)
+                }
                 Muted("${used.title ?: stringResource(R.string.session_deleted)}, $by, ${ago(used.time, now)}")
             }
         }

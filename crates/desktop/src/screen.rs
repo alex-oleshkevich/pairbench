@@ -253,7 +253,7 @@ pub fn item(
     cx: &App,
 ) -> Stateful<Div> {
     let title: SharedString = title.into();
-    ui::row(id, on, cx)
+    ui::reachable(ui::row(id, on, cx), cx)
         .w_full()
         .flex_none()
         .role(Role::Button)
