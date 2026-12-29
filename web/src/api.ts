@@ -1,5 +1,5 @@
 import { link } from "./link.svelte";
-import type { HostQuery, Of, Query, Row } from "./wire";
+import type { HostQuery, Of, ProjectAsk, Query, Row } from "./wire";
 
 async function post<T>(path: string, body: unknown, key?: string): Promise<T> {
   let answer: Response;
@@ -34,6 +34,15 @@ export function askWorker<K extends keyof Query>(worker: string, name: K, about:
 export function askSession<K extends keyof Of>(row: Row, name: K, about: Of[K][0]): Promise<Of[K][1]> {
   const of = { session: row.id, what: named(name, about) };
   return post(`/api/worker/${encodeURIComponent(row.worker)}`, { of }, link.key);
+}
+
+export function askProject<T>(worker: string, project: string, what: ProjectAsk): Promise<T> {
+  return askWorker(worker, "about", { project, what });
+}
+
+/** Pull requests of a project without a session. */
+export function askPulls<K extends keyof Of>(worker: string, project: string, name: K, about: Of[K][0]): Promise<Of[K][1]> {
+  return askWorker(worker, "pulls", { project, what: named(name, about) });
 }
 
 export async function pair(code: string, name: string) {

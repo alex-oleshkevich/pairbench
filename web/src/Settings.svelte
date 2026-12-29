@@ -3,6 +3,8 @@
   import SettingsDevices from "./SettingsDevices.svelte";
   import SettingsGeneral from "./SettingsGeneral.svelte";
   import SettingsProjects from "./SettingsProjects.svelte";
+  import SettingsSecrets from "./SettingsSecrets.svelte";
+  import SettingsTools from "./SettingsTools.svelte";
   import SettingsWorkers from "./SettingsWorkers.svelte";
   import { view } from "./view.svelte";
 
@@ -11,6 +13,8 @@
     ["devices", "Устройства"],
     ["workers", "Воркеры"],
     ["projects", "Проекты"],
+    ["tools", "MCP и скиллы"],
+    ["secrets", "Секреты"],
     ["about", "О программе"],
   ] as const;
 
@@ -49,6 +53,10 @@
         <SettingsWorkers />
       {:else if section[0] === "projects"}
         <SettingsProjects />
+      {:else if section[0] === "tools"}
+        <SettingsTools />
+      {:else if section[0] === "secrets"}
+        <SettingsSecrets />
       {:else}
         <p>Телеметрии нет, все данные на вашем хосте.</p>
       {/if}

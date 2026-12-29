@@ -92,6 +92,7 @@ export interface Head {
   current_model: string | null;
   status_line: string;
   interrupting: boolean;
+  limits?: Limit[];
 }
 
 export type Change = { whole: Item } | { more: { text: string; updated: number } };
@@ -128,6 +129,8 @@ export interface Worker {
   agents: { id: string; name: string; installed: boolean }[];
   projects: string[];
   online: boolean;
+  /** Runs of workflows that wait for a person. */
+  waiting?: number;
 }
 
 export interface Talk { agent: string; id: string; title: string; cwd: string; updated: number; file: string }
@@ -150,6 +153,8 @@ export type Do =
   | { limit: number | null }
   | { revert: [string, string][] }
   | { review: string | null }
+  | { add_folder: string }
+  | { drop_folder: string }
   | "stop"
   | "stop_all"
   | "implement"
@@ -207,7 +212,7 @@ export interface Pull {
   review: string;
   conflicts: boolean;
   checks: Check[];
-  remarks: { author: string; text: string; place: [string, number | null] | null; url: string; resolved: boolean }[];
+  remarks: { author: string; text: string; place: [string, number | null] | null; url: string; resolved: boolean; thread?: { id: string; resolvable: boolean } | null }[];
 }
 export interface PullInfo { remote: boolean; branch: string | null; base: string | null; dirty: number; pull: Pull | null }
 export interface NewPull { title: string; body: string; base: string; branch: string; from: string | null; draft: boolean }
@@ -235,6 +240,11 @@ export interface Of {
   change_pull: [{ number: number; what: "ready" | "close" | "reopen" }, null];
   pull_log: [Check, string];
   pull_diff: [number, string];
+  pull_of: [number, Pull | null];
+  /** Sends a whole review. Lines are those of the new file, unless `old`. */
+  submit: [{ pull: Pull; review: { verdict: "comment" | "approve" | "request_changes"; text: string; comments: [{ path: string; line: number | null; old: boolean; start: [boolean, number] | null }, string][] } }, null];
+  /** An empty text only resolves. */
+  reply: [{ pull: Pull; thread: { id: string; resolvable: boolean }; text: string; resolve: boolean }, null];
   pulls: [null, { number: number; title: string; author: string; head: string; url: string; draft: boolean; review: string; day: string }[]];
 }
 
@@ -255,6 +265,22 @@ export interface Query {
   /** What to tell an agent about another session. */
   history: [string, string];
   talks: [string, Talk[]];
+  /** Sources of a project: issues and documents. */
+  about: [{ project: string; what: ProjectAsk }, never];
+  /** What `Of` answers, for a project instead of a session. Only what is about pull requests. */
+  pulls: [{ project: string; what: unknown }, never];
+  flows: [null, { flows: FlowFile[]; runs: FlowRun[] }];
+  /** `text: null` deletes the file. */
+  write_flow: [{ project: string; file: string; text: string | null }, null];
+  start_flow: [{ project: string; file: string }, string];
+  answer_flow: [{ run: string; yes: boolean }, null];
+  /** For a run that was interrupted or failed: does its step again, or goes on after it. */
+  resume_flow: [{ run: string; skip: boolean }, null];
+  stop_flow: [string, null];
+  /** Whether the agent hears of failed checks and conflicts of its pull request. `null` only asks. */
+  watch: [{ session: string; on: boolean | null }, boolean];
+  /** A message for a time to come, a second and the text. `null` only asks, an empty text takes it back. */
+  later: [{ session: string; what: [number, string] | null }, [number, string] | null];
 }
 
 export interface Key { id: string; kind: "client" | "worker"; name: string; created: number; seen: number }
@@ -267,6 +293,15 @@ export interface HostQuery {
   ticket: [{ worker: string; session: string; path: string; shared: boolean }, { path: string; until: number; size: number }];
   /** Opens a port of the worker at the host, only for the address of this device. Answers with the port there. */
   port: [{ worker: string; port: number }, number];
+  vault: [null, Vault];
+  set_tool: [[string, Tool], null];
+  set_skill: [[string, Skill], null];
+  /** Without a value the old one stays. */
+  set_secret: [[string, Secret & { value: string }], null];
+  drop: [["tool" | "skill" | "secret", string], null];
+  search: [string, { session: string; hits: { item: string; text: string }[] }[]];
+  /** Copies a session to another worker. Answers with the id of the new one. */
+  move: [{ session: string; to: string }, string];
 }
 
 export type Term =
@@ -373,4 +408,63 @@ export interface DeviceAbout {
     mark: { area: [number, number, number, number]; name: string } | null;
     crashes: number;
   } | null;
+}
+
+/** A limit of the subscription: `used` in percent, `resets` a second. */
+export interface Limit { minutes: number; used: number; resets: number; full: boolean }
+
+/** `url` or `command`. `${secret:NAME}` in a value of `env` or `headers` stands for a secret. No projects means all. */
+export interface Tool { url: string; command: string; env: Record<string, string>; headers: Record<string, string>; projects: string[] }
+export interface Skill { about: string; text: string; projects: string[] }
+/** With `give` the agent gets the value if the person agrees. Otherwise the host adds `header` (`{}` is the value,
+ * empty is `Authorization: Bearer {}`) to requests to `sites`. */
+export interface Secret { sites: string[]; header: string; give: boolean; projects: string[] }
+export interface Vault {
+  tools: Record<string, Tool>;
+  skills: Record<string, Skill>;
+  secrets: Record<string, Secret>;
+  uses: { secret: string; by: string; time: number; session: string; title: string | null }[];
+}
+
+export type ProjectAsk =
+  | { sources: Sources | null }
+  | "issues"
+  | { issue: string }
+  | { comment: { issue: string; text: string } }
+  | { close: string }
+  | "docs"
+  | { doc: string };
+export interface Sources { issues: "github" | "linear" | "none"; team: string; docs: string | null }
+export interface Issue {
+  id: string;
+  name: string;
+  title: string;
+  url: string;
+  updated: string;
+  author: string | null;
+  labels: string[];
+  assignees: string[];
+  state: string;
+  /** Only when one is asked for. */
+  text: string | null;
+  comments: { author: string | null; text: string; time: string }[];
+}
+
+export interface FlowStep { name: string | null; agent: string | null; run: string | null; ask: string | null; with: string | null; model: string | null; worktree: boolean | null }
+export interface Flow { name: string; when: { schedule: string | null; webhook: boolean; pull: boolean; issue: boolean }; steps: FlowStep[] }
+export interface FlowFile { project: string; file: string; text: string; hook: string | null; trusted: boolean; next: number | null; error: string | null; flow: Flow | null }
+export interface FlowRun {
+  id: string;
+  project: string;
+  file: string;
+  flow: Flow;
+  /** What started it: empty for a person, a schedule, `webhook`, `pull #12` or `issue #7`. */
+  cause: string;
+  input: string;
+  started: number;
+  state: "running" | "waiting" | "interrupted" | "failed" | "done" | "stopped";
+  /** Of the steps that are over. The step at `done.length` goes on now. */
+  done: { output: string; session: string | null; from: number; to: number }[];
+  session: string | null;
+  since: number;
 }

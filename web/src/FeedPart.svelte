@@ -5,6 +5,7 @@
   import Deeds from "./Deeds.svelte";
   import type { FeedContext } from "./Feed.svelte";
   import FeedItem from "./FeedItem.svelte";
+  import { shownPage } from "./Shown.svelte";
   import type { Item } from "./wire";
 
   interface Props { entries: Entry[]; first: number; count: number; last: boolean; wanted: boolean }
@@ -26,8 +27,8 @@
     if (!near && !last && !wanted) return all;
     for (const entry of shown) {
       const { kind, id } = entry.item;
-      // The card of a subagent stands by itself, so that it can be found.
-      const card = entry.item.kind === "tool" && (entry.item.tool === "agent" || feed.under.has(id));
+      // The card of a subagent stands by itself, so that it can be found, and a page is there to be seen.
+      const card = entry.item.kind === "tool" && (entry.item.tool === "agent" || feed.under.has(id) || !!shownPage(entry.item));
       if (card || (kind !== "tool" && kind !== "thought")) all.push({ key: id, deeds: null, entry });
       else if (all.at(-1)?.deeds) all.at(-1)!.deeds!.push(entry.item);
       else all.push({ key: id, deeds: [entry.item], entry });

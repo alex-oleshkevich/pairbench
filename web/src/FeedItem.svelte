@@ -6,6 +6,7 @@
   import { link } from "./link.svelte";
   import Markdown from "./Markdown.svelte";
   import Menu from "./Menu.svelte";
+  import Shown, { shownPage } from "./Shown.svelte";
   import { view } from "./view.svelte";
   import { many } from "./text.svelte";
   import type { Item } from "./wire";
@@ -21,6 +22,7 @@
   const known = $derived(feed.copy.head?.meta.snapshots?.[item.id]);
   const under = $derived(feed.under.get(item.id) ?? []);
   let open = $state(false);
+  const page = $derived(shownPage(item));
 
   function rewrite(files: boolean) {
     const { session } = feed;
@@ -31,7 +33,7 @@
 </script>
 
 {#if item.kind === "user"}
-  <div class="item me">
+  <div class="item me" data-item={item.id}>
     {item.text}
     <span class="again">
       <Menu label="Изменить сообщение" class="ib">
@@ -46,7 +48,7 @@
     </span>
   </div>
 {:else if item.kind === "assistant"}
-  {#if item.text}<div class="item"><Markdown text={item.text} /></div>{/if}
+  {#if item.text}<div class="item" data-item={item.id}><Markdown text={item.text} /></div>{/if}
 {:else if item.kind === "thought"}
   {#if item.text}
     <details class="item mu">
@@ -54,6 +56,8 @@
       <div class="text">{item.text}</div>
     </details>
   {/if}
+{:else if page}
+  <Shown {...page} />
 {:else if item.kind === "tool" && (item.tool === "agent" || under.length)}
   <details class="item tool" data-item={item.id} bind:open>
     <summary class="row">
