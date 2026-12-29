@@ -25,6 +25,7 @@ pub mod oauth;
 pub mod price;
 pub mod process;
 pub mod programs;
+pub mod project;
 pub mod provider;
 pub mod pull;
 pub mod review;

@@ -1667,6 +1667,9 @@ pub fn after_worktree(project: &Path, tree: &Path, trusted: bool) -> Result<(), 
         let done = host.call("customize.after_worktree", (project, tree, trusted));
         return done.unwrap_or_else(|e| Err(format!("{e:#}")));
     }
+    if trusted {
+        crate::project::set_up(project, tree).map_err(|error| format!("{error:#}"))?;
+    }
     let hooks = load(project, trusted).hooks;
     for hook in hooks.iter().filter(|h| h.event == "post_setup_worktree") {
         let failed = |why: &str| {
