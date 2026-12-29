@@ -1,0 +1,243 @@
+<script module lang="ts">
+  interface Tab { id: string; command: string | null; name: string }
+  const seen = new Map<string, { tabs: Tab[]; active: string }>();
+</script>
+
+<script lang="ts">
+  import { tick, untrack } from "svelte";
+  import { askWorker } from "./api";
+  import Icon from "./Icon.svelte";
+  import TerminalView from "./TerminalView.svelte";
+  import { view } from "./view.svelte";
+  import type { Project, Row } from "./wire";
+
+  interface Props { row: Row }
+  let { row }: Props = $props();
+
+  const session = $derived(row.id);
+  const worker = $derived(row.worker);
+  const path = $derived(row.project);
+
+  let tabs = $state<Tab[]>([]);
+  let active = $state("");
+  let loaded = $state(false);
+  let failed = $state("");
+  let project = $state.raw<Project | null>(null);
+  let refused = $state("");
+  let asked = $state.raw<{ name: string; command: string } | null>(null);
+  let trusting = $state(false);
+  let ctrl = $state(false);
+  let tries = $state(0);
+  const views: Record<string, TerminalView> = $state({});
+
+  const KEYS = [["left", "←", "Влево"], ["up", "↑", "Вверх"], ["down", "↓", "Вниз"], ["right", "→", "Вправо"]] as const;
+
+  $effect(() => {
+    const [of, at, dir] = [session, worker, path];
+    void tries;
+    let stale = false;
+    loaded = false;
+    failed = refused = "";
+    project = asked = null;
+    tabs = [];
+    askWorker(at, "terminals", of).then(
+      (live) => {
+        if (stale) return;
+        const before = seen.get(of);
+        const old = (id: string) => before?.tabs.findIndex((t) => t.id === id) ?? -1;
+        for (const t of [...live].sort((a, b) => old(a.id) - old(b.id))) {
+          tabs.push({ ...t, name: before?.tabs[old(t.id)]?.name ?? t.command ?? shell() });
+        }
+        if (!tabs.length && view.run?.session !== of) add(null);
+        else active = tabs.find((t) => t.id === before?.active)?.id ?? tabs[0]?.id ?? "";
+        loaded = true;
+      },
+      (error: Error) => {
+        if (!stale) failed = error.message;
+      },
+    );
+    askWorker(at, "project", dir).then(
+      (answer) => {
+        if (!stale) project = answer;
+      },
+      (error: Error) => {
+        if (!stale) refused = error.message;
+      },
+    );
+    return () => {
+      stale = true;
+      if (loaded) seen.set(of, { tabs: $state.snapshot(tabs), active });
+    };
+  });
+
+  $effect(() => {
+    const wanted = view.run;
+    if (!loaded || !project || wanted?.session !== session) return;
+    view.run = null;
+    untrack(() => start(wanted.command, wanted.command));
+  });
+
+  function shell() {
+    let n = 1;
+    while (tabs.some((t) => t.name === `Терминал ${n}`)) n++;
+    return `Терминал ${n}`;
+  }
+
+  function add(command: string | null) {
+    const id = crypto.randomUUID();
+    tabs.push({ id, command, name: command ?? shell() });
+    active = id;
+  }
+
+  async function choose(id: string) {
+    active = id;
+    await tick();
+    views[id]?.focus();
+  }
+
+  function open(command: string | null) {
+    add(command);
+    choose(active);
+  }
+
+  function start(name: string, command: string) {
+    refused = "";
+    if (project?.trusted) open(command);
+    else asked = { name, command };
+  }
+
+  async function trust() {
+    const [wanted, of, at, dir] = [asked!, session, worker, path];
+    trusting = true;
+    refused = "";
+    try {
+      await askWorker(at, "trust", [dir, true]);
+      if (of !== session || asked !== wanted) return;
+      project = { ...project!, trusted: true };
+      asked = null;
+      open(wanted.command);
+    } catch (error) {
+      if (of === session) refused = (error as Error).message;
+    } finally {
+      trusting = false;
+    }
+  }
+
+  function close(at: number) {
+    const { id } = tabs[at]!;
+    if (!views[id]?.close()) return;
+    tabs.splice(at, 1);
+    delete views[id];
+    if (active === id) active = tabs[Math.min(at, tabs.length - 1)]?.id ?? "";
+  }
+
+  function again(at: number) {
+    const id = crypto.randomUUID();
+    delete views[tabs[at]!.id];
+    tabs[at] = { ...tabs[at]!, id };
+    choose(id);
+  }
+
+  function hand() {
+    const text = views[active]?.output();
+    if (!text) return;
+    const fence = text.includes("```") ? "````" : "```";
+    view.insert = { session, text: `Вывод терминала:\n${fence}\n${text}\n${fence}` };
+    view.part = "agent";
+  }
+</script>
+
+<div class="bar">
+  <div class="buttons">
+    {#each Object.entries(project?.about.buttons ?? {}) as [name, command], n (name)}
+      <button class="btn2" title={command} disabled={!loaded} onclick={() => start(name, command)}>
+        {#if !n}<Icon name="play" size={12} />{/if}
+        {name}
+      </button>
+    {/each}
+  </div>
+  <span class="grow"></span>
+  <button class="btn2" title="Выделенное или последние 100 строк" disabled={!active} onclick={hand}>Отправить агенту</button>
+</div>
+
+<div class="names">
+  <div class="list" role="tablist" aria-label="Терминалы">
+    {#each tabs as tab, at (tab.id)}
+      <span class={["name", { on: tab.id === active }]} role="presentation">
+        <button role="tab" class="el" aria-selected={tab.id === active} title={tab.command ?? tab.name} onclick={() => choose(tab.id)}>{tab.name}</button>
+        <button class="ib" aria-label="Закрыть {tab.name}" title="Закрыть" onclick={() => close(at)}><Icon name="x" size={12} /></button>
+      </span>
+    {/each}
+  </div>
+  <button class="ib" aria-label="Новый терминал" title="Новый терминал" disabled={!loaded} onclick={() => open(null)}><Icon name="plus" size={14} /></button>
+</div>
+
+{#if asked}
+  <div class="ask trust" role="group" aria-label="Доверие проекту">
+    <p>Проект ещё не доверенный. «{asked.name}» выполнит на воркере:</p>
+    <pre>{asked.command}</pre>
+    <div class="row">
+      <span class="grow"></span>
+      <button class="btn2" onclick={() => (asked = null)}>Отмена</button>
+      <button class="btn" disabled={trusting} onclick={trust}>Доверять проекту и запустить</button>
+    </div>
+  </div>
+{/if}
+{#if refused}<p class="er note" role="alert">{refused}</p>{/if}
+
+<div class="stack">
+  {#if failed}
+    <div class="empty">
+      <p class="er" role="alert">{failed}</p>
+      <button class="btn2" onclick={() => tries++}>Повторить</button>
+    </div>
+  {:else if loaded && !tabs.length}
+    <p class="empty">Терминалов нет</p>
+  {/if}
+  {#each tabs as tab, at (tab.id)}
+    <div class={["one", { off: tab.id !== active }]} role="tabpanel" aria-label={tab.name}>
+      <TerminalView bind:this={views[tab.id]} bind:ctrl {session} {worker} id={tab.id} command={tab.command} again={() => again(at)} />
+    </div>
+  {/each}
+</div>
+
+{#if active}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="keys" onpointerdown={(e) => e.preventDefault()}>
+    <button onclick={() => views[active]?.press("esc")}>Esc</button>
+    <button onclick={() => views[active]?.press("tab")}>Tab</button>
+    <button aria-pressed={ctrl} onclick={() => (ctrl = !ctrl)}>Ctrl</button>
+    {#each KEYS as [key, sign, name] (key)}
+      <button aria-label={name} onclick={() => views[active]?.press(key)}>{sign}</button>
+    {/each}
+  </div>
+{/if}
+
+<style>
+  .bar { height: auto; min-height: 34px; padding-block: 3px; }
+  .buttons { min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+  .buttons button { display: flex; align-items: center; gap: 5px; }
+  .names { flex: none; display: flex; align-items: center; gap: 2px; padding: 2px 8px; border-bottom: 1px solid var(--ln); }
+  .list { min-width: 0; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+  .name { flex: none; display: flex; align-items: center; border-radius: 4px; color: var(--mu); }
+  .name.on { background: var(--hv); color: var(--ink); font-weight: 500; }
+  .name [role="tab"] { max-width: 180px; height: 24px; padding: 0 4px 0 8px; }
+  .name .ib { width: 22px; }
+  .trust { flex: none; margin: 8px; }
+  .trust pre { max-height: 120px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .trust .row { flex-wrap: wrap; justify-content: end; }
+  .note { flex: none; padding: 4px 12px; }
+  .stack { position: relative; flex: 1; min-height: 0; display: flex; }
+  .one { position: absolute; inset: 0; display: flex; flex-direction: column; }
+  .one.off { visibility: hidden; }
+  .empty button { margin-top: 8px; }
+  .keys { display: none; }
+  @media (pointer: coarse) {
+    .bar { min-height: 52px; }
+    .name [role="tab"] { height: 44px; }
+    .name .ib { width: 44px; }
+    .keys { flex: none; display: flex; background: var(--term); color: var(--termi); }
+    .keys button { flex: 1; min-width: 44px; height: 48px; text-align: center; font-family: var(--mono); border-radius: 4px; }
+    .keys button[aria-pressed="true"] { background: var(--acs); color: var(--ac); }
+  }
+</style>

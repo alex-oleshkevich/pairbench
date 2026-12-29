@@ -1,5 +1,19 @@
+<script lang="ts" module>
+  import type { Copy, Entry } from "./copy.svelte";
+
+  export interface FeedContext {
+    readonly copy: Copy;
+    session: string;
+    /** What a subagent did, by the call that started it. */
+    readonly under: Map<string, Entry[]>;
+    /** The notice that only repeats what the card below says. */
+    readonly echo: string | null;
+  }
+</script>
+
 <script lang="ts">
-  import type { Copy } from "./copy.svelte";
+  import { setContext, tick, untrack } from "svelte";
+  import Doing from "./Doing.svelte";
   import FeedPart from "./FeedPart.svelte";
   import { link } from "./link.svelte";
   import RequestCard from "./RequestCard.svelte";
@@ -14,10 +28,74 @@
   let inner: HTMLElement;
   /** The feed follows the answer only while the person is at its end. */
   let atEnd = $state(true);
+  /** A part that is drawn wherever it is, because something in it is to be shown. */
+  let wanted = $state(-1);
 
   const parts = $derived(Math.ceil(copy.entries.length / PART));
   const head = $derived(copy.head);
   const sending = $derived(link.commands.filter((c) => c.message?.session === session));
+
+  const under = $derived.by(() => {
+    const entries = copy.entries;
+    // Who started an item never changes, so a word more in one of them does not count.
+    return untrack(() => {
+      const seen = new Set<string>();
+      const all = new Map<string, Entry[]>();
+      for (const entry of entries) {
+        const { id, parent } = entry.item;
+        seen.add(id);
+        if (!parent || !seen.has(parent)) continue;
+        const own = all.get(parent);
+        if (own) own.push(entry);
+        else all.set(parent, [entry]);
+      }
+      return all;
+    });
+  });
+
+  const end = $derived(head?.meta.last_end);
+  const failed = $derived(!head?.meta.in_turn && !head?.requests.length && typeof end === "object" && end ? end.failed : null);
+  const echo = $derived.by(() => {
+    const last = copy.entries.at(-1)?.item;
+    return failed !== null && last?.kind === "notice" && last.text === failed ? last.id : null;
+  });
+
+  // svelte-ignore state_referenced_locally
+  setContext<FeedContext>("feed", {
+    get copy() {
+      return copy;
+    },
+    session,
+    get under() {
+      return under;
+    },
+    get echo() {
+      return echo;
+    },
+  });
+
+  function again() {
+    const last = copy.entries.findLast((e) => e.item.kind === "user" && !e.item.parent)?.item;
+    if (last?.kind !== "user") return;
+    const { text, images, context, goal } = last;
+    link.to(session, { submit: { prompt: { text, images, context, goal }, when: "next", terminal: null } });
+    toEnd();
+  }
+
+  async function show(id: string) {
+    const at = copy.entries.findIndex((e) => e.item.id === id);
+    if (at < 0) return;
+    atEnd = false;
+    wanted = Math.floor(at / PART);
+    await tick();
+    const card = box.querySelector<HTMLDetailsElement>(`[data-item="${CSS.escape(id)}"]`);
+    if (!card) return;
+    card.open = true;
+    card.scrollIntoView({ block: "start" });
+    card.querySelector("summary")?.focus({ preventScroll: true });
+    // The parts around it take their real height only now.
+    setTimeout(() => card.scrollIntoView({ block: "start" }), 100);
+  }
 
   $effect(() => {
     const follow = new ResizeObserver(() => {
@@ -49,7 +127,7 @@
 <section class="feed" aria-label="Разговор" tabindex="0" bind:this={box} onscroll={scrolled}>
   <div class="inner" bind:this={inner}>
     {#each { length: parts }, n (n)}
-      <FeedPart entries={copy.entries} first={n * PART} count={Math.min(PART, copy.entries.length - n * PART)} last={n === parts - 1} />
+      <FeedPart entries={copy.entries} first={n * PART} count={Math.min(PART, copy.entries.length - n * PART)} last={n === parts - 1} wanted={n === wanted} />
     {/each}
     {#each sending as command (command.id)}
       <div class="me sending">
@@ -63,16 +141,31 @@
     {#if head?.meta.in_turn && !head.requests.length}
       <p class="mu" role="status">{head.interrupting ? "Останавливаю" : head.status_line || "Работает"}</p>
     {/if}
+    {#if failed !== null}
+      <section class="ask" aria-label="Ход не закончился">
+        <strong>Ход не закончился</strong>
+        <p class="why">{failed}</p>
+        <div><button class="btn" disabled={sending.length > 0} onclick={again}>Повторить</button></div>
+      </section>
+    {/if}
+    {#if head?.meta.limit_hit}
+      <section class="ask" aria-label="Предел расходов">
+        <strong>Сессия дошла до предела ${head.meta.limit}</strong>
+        <div><button class="btn" onclick={() => link.to(session, { limit: null })}>Продолжить без предела</button></div>
+      </section>
+    {/if}
   </div>
 </section>
 {#if !atEnd}
   <button class="btn2 end" onclick={toEnd}>{head?.requests.length ? "Агент ждёт ответа" : "К концу"}</button>
 {/if}
+<Doing {copy} {session} {show} />
 
 <style>
   .feed { flex: 1; min-height: 0; overflow: auto; overflow-anchor: auto; }
   .inner { max-width: 860px; margin: 0 auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
   .me { align-self: flex-end; max-width: 84%; padding: 7px 10px; border-radius: 7px; background: var(--bg); white-space: pre-wrap; overflow-wrap: anywhere; }
   .sending span { display: block; }
+  .why { white-space: pre-wrap; overflow-wrap: anywhere; }
   .end { align-self: center; margin-bottom: 6px; }
 </style>

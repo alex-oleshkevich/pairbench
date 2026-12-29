@@ -1,6 +1,6 @@
 import { SvelteMap } from "svelte/reactivity";
 import { Copy } from "./copy.svelte";
-import type { Do, FromClient, NewSession, Place, Result, Row, Switch, ToClient, What, Worker } from "./wire";
+import type { Do, FromClient, NewSession, Place, Prompt, Result, Row, Switch, ToClient, What, Worker } from "./wire";
 
 const KEY = "pairbench.key";
 const OUTBOX = "pairbench.outbox";
@@ -18,13 +18,13 @@ interface Command {
   done?: boolean;
 }
 
+const given = new URLSearchParams(location.hash.slice(1));
+
 function takeKey(): string {
-  const key = new URLSearchParams(location.hash.slice(1)).get("key");
-  if (key) {
-    localStorage.setItem(KEY, key);
-    // It must not stay in the address, which people copy.
-    history.replaceState(null, "", location.pathname);
-  }
+  const key = given.get("key");
+  // They must not stay in the address, which people copy.
+  if (location.hash) history.replaceState(null, "", location.pathname);
+  if (key) localStorage.setItem(KEY, key);
   return key ?? localStorage.getItem(KEY) ?? "";
 }
 
@@ -35,8 +35,15 @@ class Link {
   /** The session on screen. */
   current: string | null = $state(null);
   copy: Copy = $state.raw(new Copy());
+  /** The side chat shown over the session on screen. */
+  beside: string | null = $state(null);
+  besideCopy: Copy = $state.raw(new Copy());
+  /** Hears of a row that changes while connected. */
+  heard: ((row: Row, old: Row | undefined) => void) | null = null;
   commands: Command[] = $state.raw([]);
   problem: string | null = $state(null);
+  /** From a link or a QR code that lets this device in. */
+  code = given.get("pair") ?? "";
 
   #copies = new Map<string, Copy>();
   #answers = new Map<string, (answer: Result) => void>();
@@ -52,12 +59,17 @@ class Link {
     } catch {
       localStorage.removeItem(OUTBOX);
     }
-    this.#connect();
+    if (this.code) this.state = "refused";
+    else this.#connect();
     setInterval(() => this.#send("beat"), 10_000);
     addEventListener("online", () => this.#hurry());
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden) this.#hurry();
     });
+  }
+
+  get key() {
+    return this.#key;
   }
 
   useKey(key: string) {
@@ -68,11 +80,34 @@ class Link {
   }
 
   open(id: string | null) {
+    if (id !== this.current) this.beside = null;
     this.current = id;
-    let copy = id ? this.#copies.get(id) : new Copy();
-    if (!copy) this.#copies.set(id!, (copy = new Copy()));
-    this.copy = copy;
+    this.copy = id ? this.#copyOfSession(id) : new Copy();
     this.#watch();
+    this.#read(id);
+  }
+
+  openBeside(id: string | null) {
+    this.beside = id;
+    if (id) this.besideCopy = this.#copyOfSession(id);
+    this.#watch();
+    this.#read(id);
+  }
+
+  /** Opens the session of a row, which may be a side chat. */
+  go(id: string) {
+    const main = this.rows.get(id)?.beside;
+    this.open(main ?? id);
+    if (main) this.openBeside(id);
+  }
+
+  #copyOfSession(id: string): Copy {
+    let copy = this.#copies.get(id);
+    if (!copy) this.#copies.set(id, (copy = new Copy()));
+    return copy;
+  }
+
+  #read(id: string | null) {
     if (id && this.rows.get(id)?.unread) this.to(id, { unread: false });
   }
 
@@ -88,9 +123,31 @@ class Link {
     if (worker) this.#command(worker, { own: { switch: { session, to } } });
   }
 
+  /** Answers with the id that the session will have. */
+  importTalk(worker: string, file: string): string {
+    const session = crypto.randomUUID();
+    this.#command(worker, { own: { import: { session, file } } });
+    return session;
+  }
+
+  rewind(session: string, item: string, files: boolean) {
+    const worker = this.rows.get(session)?.worker;
+    if (worker) this.#command(worker, { own: { rewind: { session, item, files } } });
+  }
+
   /** Answers with the id of the session, or fails with why there is none. */
-  async create(worker: string, session: NewSession, text: string): Promise<string> {
-    const id = this.#command(worker, { ask: { create: [session, { text }] } });
+  async create(worker: string, session: NewSession, prompt: Prompt): Promise<string> {
+    return this.#answer(this.#command(worker, { ask: { create: [session, prompt] } }));
+  }
+
+  /** Answers with the id of the new session. */
+  async copyOf(session: string, how: "duplicate" | "side_chat"): Promise<string> {
+    const worker = this.rows.get(session)?.worker;
+    if (!worker) throw new Error("Сессии больше нет.");
+    return this.#answer(this.#command(worker, { ask: { to: [session, how] } }));
+  }
+
+  async #answer(id: string): Promise<string> {
     const answer = await new Promise<Result>((resolve) => this.#answers.set(id, resolve));
     if ("Err" in answer) throw new Error(answer.Err);
     return answer.Ok;
@@ -114,8 +171,9 @@ class Link {
 
   #watch() {
     if (this.state !== "open") return;
-    const place: Place = this.copy.place;
-    this.#send({ watch: this.current ? { [this.current]: place } : {} });
+    const watch: Record<string, Place> = {};
+    for (const id of [this.current, this.beside]) if (id) watch[id] = this.#copyOfSession(id).place;
+    this.#send({ watch });
   }
 
   #hurry() {
@@ -175,12 +233,14 @@ class Link {
     } else if ("step" in message) {
       const { session } = message.step.update;
       const copy = this.#copies.get(session);
-      if (copy && !copy.apply(message.step) && session === this.current) this.#watch();
+      if (copy && !copy.apply(message.step) && (session === this.current || session === this.beside)) this.#watch();
       if (copy) this.#settle(session, copy);
     } else if ("row" in message) {
       const { row } = message;
+      const old = this.rows.get(row.id);
       this.rows.set(row.id, row);
-      if (row.unread && row.id === this.current && !document.hidden) this.to(row.id, { unread: false });
+      this.heard?.(row, old);
+      if (row.unread && (row.id === this.current || row.id === this.beside) && !document.hidden) this.to(row.id, { unread: false });
     } else if ("worker" in message) {
       this.workers.set(message.worker.name, message.worker);
     } else if ("gone" in message) {
@@ -223,6 +283,7 @@ class Link {
   #forget(id: string) {
     this.rows.delete(id);
     this.#copies.delete(id);
+    if (this.beside === id) this.beside = null;
     if (this.current === id) this.open(null);
   }
 }

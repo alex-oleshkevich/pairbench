@@ -1,0 +1,70 @@
+<script lang="ts">
+  import { link } from "./link.svelte";
+  import Menu from "./Menu.svelte";
+  import type { Head } from "./wire";
+
+  interface Props { session: string; meta: Head["meta"] }
+  let { session, meta }: Props = $props();
+
+  const usage = $derived(meta.usage);
+  const full = $derived(usage.window ? Math.round((usage.context / usage.window) * 100) : null);
+  const count = new Intl.NumberFormat("ru");
+  const money = (value: number) => `${value.toLocaleString("ru", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $`;
+
+  function time(seconds: number) {
+    const [h, m, s] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
+    return h ? `${h} ч ${m} мин` : m ? `${m} мин ${s} с` : `${s} с`;
+  }
+
+  function limit(event: SubmitEvent, close: () => void) {
+    event.preventDefault();
+    const text = String(new FormData(event.currentTarget as HTMLFormElement).get("limit")).trim().replace(",", ".");
+    const value = text ? Number(text) : null;
+    if (value !== null && !(value > 0)) return;
+    link.to(session, { limit: value });
+    close();
+  }
+</script>
+
+<Menu label={full === null ? "Расход" : `Расход, контекст ${full} %`} title="Расход" class="usage" up>
+  {#snippet button()}<span class={{ wa: full !== null && full >= 80 }}>{full === null ? "Расход" : `Контекст ${full} %`}</span>{/snippet}
+  {#snippet children(close)}
+    <div class="sheet">
+      {#if full !== null}
+        <div class="line2"><span>Контекст</span><span class="mu">{count.format(usage.context)} из {count.format(usage.window)}</span></div>
+        <progress max={usage.window} value={usage.context} aria-label="Заполнен контекст"></progress>
+        <hr />
+      {/if}
+      <div class="line2"><span>Вход</span><span>{count.format(usage.input)}</span></div>
+      <div class="line2 mu"><span>из них из кэша</span><span>{count.format(usage.cached)}</span></div>
+      <div class="line2"><span>Выход</span><span>{count.format(usage.output)}</span></div>
+      <hr />
+      <div class="line2"><span>Эта сессия</span><span>{usage.cost === null ? "неизвестно" : money(usage.cost)}</span></div>
+      {#if usage.estimated}<p class="mu sm">Оценка по ценам API</p>{/if}
+      {#if usage.unpriced}<p class="mu sm">{usage.cost === null ? "Цена этой модели неизвестна" : "Цена части моделей неизвестна, сумма неполная"}</p>{/if}
+      {#if meta.last_turn?.seconds}<div class="line2"><span>Последний ход</span><span>{time(meta.last_turn.seconds)}</span></div>{/if}
+      <hr />
+      <form class="row" onsubmit={(e) => limit(e, close)}>
+        <label class="row grow">Остановить на $ <input class="field" name="limit" inputmode="decimal" autocomplete="off" placeholder="не задано" value={meta.limit ?? ""} /></label>
+        <button class="btn2">Задать</button>
+      </form>
+    </div>
+  {/snippet}
+</Menu>
+
+<style>
+  :global(.usage) { height: 20px; padding: 0 5px; border-radius: 4px; }
+  :global(.usage:hover) { background: var(--hv); }
+  .sheet { width: min(288px, 100vw - 26px); padding: 7px 8px; display: grid; gap: 4px; font-size: 13px; color: var(--ink); white-space: normal; }
+  .line2 { display: flex; justify-content: space-between; gap: 12px; font-variant-numeric: tabular-nums; }
+  progress { width: 100%; height: 4px; border: 0; border-radius: 2px; overflow: hidden; background: var(--ln); appearance: none; }
+  progress::-webkit-progress-bar { background: var(--ln); }
+  progress::-webkit-progress-value { background: var(--ac); }
+  progress::-moz-progress-bar { background: var(--ac); }
+  hr { margin: 4px 0; border: 0; border-top: 1px solid var(--ln); }
+  .field { height: 26px; min-width: 0; flex: 1; }
+  @media (pointer: coarse) {
+    :global(.usage) { height: 44px; }
+    .field { height: 44px; }
+  }
+</style>

@@ -1,70 +1,174 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
+  import AddProject from "./AddProject.svelte";
+  import Icon from "./Icon.svelte";
+  import ImportTalks from "./ImportTalks.svelte";
   import { link } from "./link.svelte";
+  import Menu from "./Menu.svelte";
+  import SettingsOffer from "./SettingsOffer.svelte";
+  import { folderName } from "./text.svelte";
+  import type { Mode } from "./wire";
+
+  const MODES: [Mode, string][] = [["ask", "Спрашивает"], ["plan", "Планирует"], ["smart", "Работает сам"], ["bypass", "Полный доступ"]];
+  const DRAFT = "pairbench.new";
+  const last = localStorage.getItem("pairbench.dir") ?? "";
 
   let chosenWorker = $state("");
-  let agent = $state("claude");
-  let dir = $state(localStorage.getItem("pairbench.dir") ?? "");
-  let worktree = $state(false);
-  let text = $state("");
+  let chosenAgent = $state("");
+  let picked = $state(last);
+  let mode = $state<Mode>("smart");
+  let worktree = $state(localStorage.getItem("pairbench.worktree") !== "false");
+  let text = $state(localStorage.getItem(DRAFT) ?? "");
   let error = $state("");
   let busy = $state(false);
+  let adding = $state(false);
+  let importing = $state(false);
+  let gone = false;
+
+  onDestroy(() => (gone = true));
 
   const workers = $derived([...link.workers.values()]);
-  const worker = $derived(link.workers.get(chosenWorker) ?? workers.find((w) => w.online) ?? workers[0]);
+  const worker = $derived(
+    link.workers.get(chosenWorker) ??
+      workers.find((w) => w.online && w.projects.includes(last)) ??
+      workers.find((w) => w.online) ??
+      workers[0],
+  );
+  const dir = $derived(picked || worker?.projects[0] || "");
+  const dirs = $derived([...new Set([...(worker?.projects ?? []), ...(dir ? [dir] : [])])]);
+  const installed = $derived(worker?.agents.filter((a) => a.installed) ?? []);
+  const agent = $derived(installed.find((a) => a.id === chosenAgent) ?? installed.find((a) => a.id === "claude") ?? installed[0]);
+  const ready = $derived(!busy && !!text.trim() && !!dir && !!agent);
 
-  async function start(event: SubmitEvent) {
-    event.preventDefault();
-    if (!worker || busy) return;
+  function keep() {
+    if (text) localStorage.setItem(DRAFT, text);
+    else localStorage.removeItem(DRAFT);
+  }
+
+  function move(name: string) {
+    if (!link.workers.get(name)?.projects.includes(dir)) picked = "";
+    chosenWorker = name;
+  }
+
+  async function start() {
+    if (!ready || !worker || !agent) return;
     busy = true;
     error = "";
+    const sent = text;
     localStorage.setItem("pairbench.dir", dir);
     try {
       const place = worktree ? "new_worktree" : "local";
-      const session = { dir, extra: [], agent, mode: "smart", model: null, team: { kind: "single" }, tuning: {}, place } as const;
-      link.open(await link.create(worker.name, { ...session, extra: [] }, text));
+      const id = await link.create(
+        worker.name,
+        { dir, extra: [], agent: agent.id, mode, model: null, team: { kind: "single" }, tuning: { effort: null, fast: false }, place },
+        { text: sent },
+      );
+      if (localStorage.getItem(DRAFT) === sent) localStorage.removeItem(DRAFT);
+      if (!gone) link.open(id);
     } catch (e) {
       error = (e as Error).message;
+      if (!gone && link.problem === error) link.problem = null;
     }
     busy = false;
   }
+
+  function pressed(event: KeyboardEvent) {
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    start();
+  }
+
+  function focus(box: HTMLTextAreaElement) {
+    // On a phone the keyboard would cover the list of sessions below.
+    if (!matchMedia("(pointer: coarse)").matches) box.focus();
+  }
 </script>
 
-<form onsubmit={start}>
-  <h1>Новая сессия</h1>
-  {#if !workers.length}
-    <p class="mu">Нет ни одного воркера. Запустите <code>pairbench worker</code> на машине с кодом.</p>
+{#if workers.length}
+  <div class="new">
+    <h1>Новая сессия</h1>
+    <div class="box">
+      <textarea aria-label="Задача" placeholder="Что сделать?" rows="4" bind:value={text} oninput={keep} onkeydown={pressed} {@attach focus}></textarea>
+      <div class="tools">
+        <Menu label="Проект: {dir || 'не выбран'}" title={dir || "Проект"} class="acc">
+          {#snippet button()}<Icon name="folder" size={13} /><span class="el">{dir ? folderName(dir) : "Проект"}</span><Icon name="chevd" size={12} />{/snippet}
+          {#snippet children(close)}
+            {#each dirs as d (d)}
+              <button type="button" class={["mi", { on: d === dir }]} onclick={() => { picked = d; close(); }}>
+                <span>{folderName(d)}</span><span class="mu sm el">{d}</span>
+              </button>
+            {/each}
+            {#if dirs.length}<div class="line"></div>{/if}
+            <button type="button" class="mi" disabled={!worker?.online} onclick={() => { close(); adding = true; }}><Icon name="plus" size={13} />Добавить проект…</button>
+          {/snippet}
+        </Menu>
+        {#if workers.length > 1}
+          <Menu label="Воркер: {worker?.name}" title="Воркер" class="acc">
+            {#snippet button()}<span class="el">{worker?.name}</span><Icon name="chevd" size={12} />{/snippet}
+            {#snippet children(close)}
+              {#each workers as w (w.name)}
+                <button type="button" class={["mi", { on: w.name === worker?.name }]} onclick={() => { move(w.name); close(); }}>
+                  {w.name}{#if !w.online}<span class="wa sm">не на связи</span>{/if}
+                </button>
+              {/each}
+            {/snippet}
+          </Menu>
+        {/if}
+        <Menu label="Агент: {agent?.name ?? 'нет'}" title="Агент" class="acc">
+          {#snippet button()}<span class="el">{agent?.name ?? "Нет агента"}</span><Icon name="chevd" size={12} />{/snippet}
+          {#snippet children(close)}
+            {#each worker?.agents ?? [] as a (a.id)}
+              <button type="button" class={["mi", { on: a.id === agent?.id }]} disabled={!a.installed} onclick={() => { chosenAgent = a.id; close(); }}>
+                {a.name}{#if !a.installed}<span class="sm">не установлен</span>{/if}
+              </button>
+            {/each}
+          {/snippet}
+        </Menu>
+        <Menu label="Режим: {MODES.find(([m]) => m === mode)![1]}" title="Режим" class={["acc", mode === "bypass" ? "danger" : ""].join(" ")}>
+          {#snippet button()}<span>{MODES.find(([m]) => m === mode)![1]}</span><Icon name="chevd" size={12} />{/snippet}
+          {#snippet children(close)}
+            {#each MODES as [value, name] (value)}
+              <button type="button" class={["mi", { on: value === mode, bad: value === "bypass" }]} onclick={() => { mode = value; close(); }}>{name}</button>
+            {/each}
+          {/snippet}
+        </Menu>
+        <label class="acc"><input type="checkbox" bind:checked={worktree} onchange={() => localStorage.setItem("pairbench.worktree", String(worktree))} />Отдельный worktree</label>
+        <span class="grow"></span>
+        <button class="btn" disabled={!ready} onclick={start}>{busy ? "Создаю" : "Начать"}</button>
+      </div>
+    </div>
+    {#if dir && worker?.online}<button class="btn2 old" onclick={() => (importing = true)}>Продолжить разговор из Claude Code или Codex</button>{/if}
+    {#if error}<p class="er" role="alert">{error}</p>{/if}
+    {#if worker && !worker.online}<p class="wa">Воркер {worker.name} не на связи.</p>{/if}
+  </div>
+  {#if adding && worker}
+    <AddProject worker={worker.name} added={(d) => { picked = d; adding = false; }} close={() => (adding = false)} />
   {/if}
-  <label>
-    Воркер
-    <select class="field" value={worker?.name} onchange={(e) => (chosenWorker = e.currentTarget.value)}>
-      {#each workers as w (w.name)}<option value={w.name}>{w.name}{w.online ? "" : " (не на связи)"}</option>{/each}
-    </select>
-  </label>
-  <label>
-    Папка проекта
-    <input class="field" list="projects" required placeholder="/home/me/project" bind:value={dir} />
-    <datalist id="projects">{#each worker?.projects ?? [] as project (project)}<option value={project}></option>{/each}</datalist>
-  </label>
-  <label>
-    Агент
-    <select class="field" bind:value={agent}>
-      {#each worker?.agents ?? [] as a (a.id)}<option value={a.id} disabled={!a.installed}>{a.name}</option>{/each}
-    </select>
-  </label>
-  <label class="row"><input type="checkbox" bind:checked={worktree} /> В отдельном git worktree</label>
-  <label>
-    Задача
-    <textarea class="field" rows="4" required bind:value={text}></textarea>
-  </label>
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
-  <button class="btn" disabled={busy || !worker}>{busy ? "Создаю" : "Начать"}</button>
-</form>
+  {#if importing && worker}<ImportTalks worker={worker.name} {dir} close={() => (importing = false)} />{/if}
+{:else if link.state === "open"}
+  <section>
+    <h1>Подключите первый воркер</h1>
+    <p class="mu">Воркер запускает агентов на вашей машине. Выполните на ней эту команду:</p>
+    <SettingsOffer kind="worker" />
+  </section>
+{/if}
 
 <style>
-  form { width: 100%; max-width: 520px; margin: 0 auto; padding: 24px 16px; display: grid; gap: 12px; overflow: auto; }
+  .new, section { width: 100%; max-width: 640px; margin: 0 auto; padding: 24px 20px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; overflow: auto; }
+  .new { padding-top: min(18vh, 150px); }
   h1 { font-size: 17px; font-weight: 600; }
-  label:not(.row) { display: grid; gap: 4px; font-weight: 500; }
-  textarea { height: auto; padding: 7px 9px; font-weight: 400; }
-  .btn { justify-self: start; }
-  .error { color: var(--er); }
+  .box { border: 1px solid var(--ln); border-radius: 7px; background: var(--sf); }
+  .box:focus-within { border-color: var(--ac); }
+  textarea { display: block; width: 100%; min-height: 84px; padding: 9px 10px; border: 0; outline: 0; background: none; resize: vertical; }
+  .tools { padding: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+  .tools :global(.acc) { min-width: 0; max-width: 180px; }
+  .tools :global(.danger) { color: var(--er); }
+  label { gap: 5px; cursor: pointer; white-space: nowrap; }
+  @media (pointer: coarse) {
+    input[type="checkbox"] { width: 20px; height: 20px; }
+  }
+  @media (width < 720px) {
+    .new, section { padding: 12px; }
+  }
+  .old { justify-self: start; }
 </style>

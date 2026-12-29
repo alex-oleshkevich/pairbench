@@ -1,0 +1,87 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { askWorker } from "./api";
+  import { folderName } from "./text.svelte";
+  import type { Project } from "./wire";
+
+  interface Props { worker: string; dir: string }
+  let { worker, dir }: Props = $props();
+
+  const EXAMPLE = `prepare: npm ci
+copy: [.env]
+buttons:
+  Запустить: npm run dev
+  Тесты: npm test`;
+
+  let project = $state.raw<Project | null>(null);
+  let error = $state("");
+  let busy = $state(false);
+
+  const buttons = $derived(Object.entries(project?.about.buttons ?? {}));
+  const empty = $derived(!project?.about.prepare && !project?.about.copy.length && !buttons.length);
+
+  async function load() {
+    error = "";
+    try {
+      project = await askWorker(worker, "project", dir);
+    } catch (e) {
+      error = (e as Error).message;
+    }
+  }
+
+  async function trust(on: boolean) {
+    busy = true;
+    error = "";
+    try {
+      await askWorker(worker, "trust", [dir, on]);
+      await load();
+    } catch (e) {
+      error = (e as Error).message;
+    }
+    busy = false;
+  }
+
+  onMount(() => void load());
+</script>
+
+<section class="card" aria-label="{folderName(dir)} на {worker}">
+  <div>
+    <div class="grow">
+      <p><b>{folderName(dir)}</b> <code class="mu">{dir}</code></p>
+      {#if project}<p class={["sm", project.trusted ? "mu" : "wa"]}>{project.trusted ? "Доверяете: хуки, MCP и команды проекта работают" : "Не доверяете: хуки, MCP и команды проекта выключены"}</p>{/if}
+    </div>
+    {#if project}
+      <button class="btn2" disabled={busy} onclick={() => trust(!project!.trusted)}>{project.trusted ? "Отозвать доверие" : "Доверять"}</button>
+    {/if}
+  </div>
+  {#if error}<div><p class="er" role="alert">{error}</p></div>{/if}
+  {#if project}
+    <div>
+      {#if empty}
+        <details>
+          <summary class="mu sm">Настроек нет. Пример <code>.pairbench/project.yaml</code></summary>
+          <pre>{EXAMPLE}</pre>
+        </details>
+      {:else}
+        <dl class="sm">
+          {#if project.about.prepare}<dt class="mu">Подготовка</dt><dd><code>{project.about.prepare}</code></dd>{/if}
+          {#if project.about.copy.length}<dt class="mu">Копируются</dt><dd><code>{project.about.copy.join(", ")}</code></dd>{/if}
+          {#each buttons as [name, command] (name)}<dt class="mu">Кнопка «{name}»</dt><dd><code>{command}</code></dd>{/each}
+        </dl>
+      {/if}
+    </div>
+  {:else if !error}
+    <div><p class="mu sm">Загружаю</p></div>
+  {/if}
+</section>
+
+<style>
+  b { font-weight: 500; }
+  code { overflow-wrap: anywhere; }
+  dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; }
+  dd { margin: 0; }
+  details { min-width: 0; }
+  summary { cursor: pointer; }
+  pre { margin-top: 6px; overflow: auto; }
+  @media (pointer: coarse) { summary { min-height: 44px; align-content: center; } }
+</style>

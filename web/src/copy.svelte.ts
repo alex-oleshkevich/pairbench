@@ -19,7 +19,7 @@ export class Copy {
   apply({ epoch, from, to, update }: Step): boolean {
     const known = epoch === this.place.epoch;
     if (known && to <= this.place.number) return true;
-    if (!update.all && !(known && from === this.place.number)) return false;
+    if (!update.all && !(known && from <= this.place.number)) return false;
     if (update.head) this.head = update.head;
     let entries = update.all ? [] : this.entries;
     for (const [index, change] of update.items) {

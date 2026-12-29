@@ -1,13 +1,39 @@
 <script lang="ts">
+  import { getContext, untrack } from "svelte";
   import type { Attachment } from "svelte/attachments";
   import type { Entry } from "./copy.svelte";
+  import Deeds from "./Deeds.svelte";
+  import type { FeedContext } from "./Feed.svelte";
   import FeedItem from "./FeedItem.svelte";
+  import type { Item } from "./wire";
 
-  interface Props { entries: Entry[]; first: number; count: number; last: boolean }
-  let { entries, first, count, last }: Props = $props();
+  interface Props { entries: Entry[]; first: number; count: number; last: boolean; wanted: boolean }
+  let { entries, first, count, last, wanted }: Props = $props();
 
   /** What a part takes that nobody has seen yet. */
   const GUESS = 80;
+
+  const feed = getContext<FeedContext>("feed");
+
+  const shown = $derived.by(() => {
+    const list = entries.slice(first, first + count);
+    const { under, echo } = feed;
+    return untrack(() => list.filter(({ item }) => item.id !== echo && !(item.parent && under.has(item.parent))));
+  });
+
+  const blocks = $derived.by(() => {
+    const all: { key: string; deeds: Item[] | null; entry: Entry }[] = [];
+    if (!near && !last && !wanted) return all;
+    for (const entry of shown) {
+      const { kind, id } = entry.item;
+      // The card of a subagent stands by itself, so that it can be found.
+      const card = entry.item.kind === "tool" && (entry.item.tool === "agent" || feed.under.has(id));
+      if (card || (kind !== "tool" && kind !== "thought")) all.push({ key: id, deeds: null, entry });
+      else if (all.at(-1)?.deeds) all.at(-1)!.deeds!.push(entry.item);
+      else all.push({ key: id, deeds: [entry.item], entry });
+    }
+    return all;
+  });
 
   let near = $state(false);
   let height = $state(0);
@@ -27,14 +53,16 @@
   };
 </script>
 
-{#if near || last}
+{#if !shown.length}
+  <!-- All of it is inside a card further up. -->
+{:else if near || last || wanted}
   <div class="part" {@attach watch}>
-    {#each entries.slice(first, first + count) as entry (entry.item.id)}
-      <FeedItem item={entry.item} />
+    {#each blocks as { key, deeds, entry } (key)}
+      {#if deeds}<Deeds items={deeds} />{:else}<FeedItem item={entry.item} />{/if}
     {/each}
   </div>
 {:else}
-  <div class="part" style:height="{height || count * GUESS}px" {@attach watch}></div>
+  <div class="part" style:height="{height || shown.length * GUESS}px" {@attach watch}></div>
 {/if}
 
 <style>

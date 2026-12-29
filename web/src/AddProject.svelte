@@ -1,0 +1,122 @@
+<script lang="ts">
+  import { onDestroy, onMount } from "svelte";
+  import { askWorker } from "./api";
+  import Icon from "./Icon.svelte";
+  import type { Query } from "./wire";
+
+  interface Props { worker: string; added: (dir: string) => void; close: () => void }
+  let { worker, added, close }: Props = $props();
+
+  let tab = $state<"folder" | "clone">("folder");
+  let path = $state("~");
+  let here = $state.raw<Query["folders"][1] | null>(null);
+  let address = $state("");
+  let into = $state("~/projects");
+  let error = $state("");
+  let busy = $state(false);
+  let asked = 0;
+  let gone = false;
+
+  onDestroy(() => (gone = true));
+
+  async function browse(to: string) {
+    const mine = ++asked;
+    error = "";
+    try {
+      const found = await askWorker(worker, "folders", to);
+      if (mine !== asked) return;
+      here = found;
+      path = found.dir;
+    } catch (e) {
+      if (mine === asked) error = (e as Error).message;
+    }
+  }
+
+  async function finish(work: () => Promise<string>) {
+    busy = true;
+    error = "";
+    try {
+      const dir = await work();
+      if (!gone) added(dir);
+    } catch (e) {
+      error = (e as Error).message;
+    }
+    busy = false;
+  }
+
+  function choose() {
+    finish(async () => (await askWorker(worker, "folders", path.trim() || "~")).dir);
+  }
+
+  function clone(event: SubmitEvent) {
+    event.preventDefault();
+    finish(async () => {
+      let to = into.trim();
+      if (to === "~" || to.startsWith("~/")) to = (await askWorker(worker, "folders", "~")).dir + to.slice(1);
+      return askWorker(worker, "clone", { address: address.trim(), into: to });
+    });
+  }
+
+  function typed(event: SubmitEvent) {
+    event.preventDefault();
+    browse(path.trim() || "~");
+  }
+
+  const child = (name: string) => `${here!.dir.replace(/\/$/, "")}/${name}`;
+
+  onMount(() => void browse("~"));
+</script>
+
+<dialog aria-label="Добавить проект" {@attach (d) => d.showModal()} onclose={close}>
+  <div class="row">
+    <h2 class="grow">Добавить проект</h2>
+    <button class="ib" aria-label="Закрыть" onclick={close}><Icon name="x" /></button>
+  </div>
+  <div class="seg" role="group" aria-label="Откуда">
+    <button aria-pressed={tab === "folder"} onclick={() => { tab = "folder"; error = ""; }}>Папка на {worker}</button>
+    <button aria-pressed={tab === "clone"} onclick={() => { tab = "clone"; error = ""; }}>Клонировать</button>
+  </div>
+  {#if tab === "folder"}
+    <form class="row" onsubmit={typed}>
+      <button type="button" class="ib" aria-label="Наверх" title="Наверх" disabled={!here || here.dir === "/"} onclick={() => browse(here!.dir.replace(/\/[^/]+\/?$/, "") || "/")}><Icon name="up" /></button>
+      <input class="field path" aria-label="Папка" spellcheck="false" autocapitalize="off" bind:value={path} />
+    </form>
+    <ul aria-label="Папки">
+      {#each here?.folders ?? [] as [name, git] (name)}
+        <li>
+          <button class="mi" onclick={() => browse(child(name))}>
+            <Icon name="folder" size={14} /><span class="grow el">{name}</span>{#if git}<span class="git sm">git</span>{/if}
+          </button>
+        </li>
+      {:else}
+        <li class="mu none">{here ? "Вложенных папок нет." : "Загружаю"}</li>
+      {/each}
+    </ul>
+    {#if error}<p class="er" role="alert">{error}</p>{/if}
+    <div class="row">
+      <span class="grow mu sm">{here?.git && here.dir === path ? "Это репозиторий git" : ""}</span>
+      <button class="btn" disabled={busy || !here} onclick={choose}>Добавить</button>
+    </div>
+  {:else}
+    <form class="clone" onsubmit={clone}>
+      <label>Адрес репозитория <input class="field path" required spellcheck="false" autocapitalize="off" placeholder="git@github.com:team/app.git" bind:value={address} /></label>
+      <label>В папку <input class="field path" required spellcheck="false" autocapitalize="off" bind:value={into} /></label>
+      {#if error}<p class="er" role="alert">{error}</p>{/if}
+      <div class="row"><span class="grow"></span><button class="btn" disabled={busy}>{busy ? "Клонирую" : "Клонировать"}</button></div>
+    </form>
+  {/if}
+</dialog>
+
+<style>
+  dialog { width: min(520px, 100vw - 24px); max-height: calc(100dvh - 24px); }
+  dialog[open] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  h2 { font-size: 17px; font-weight: 600; }
+  .seg { justify-self: start; }
+  .path { font-family: var(--mono); font-size: 12px; }
+  ul { height: min(240px, 40dvh); overflow: auto; margin: 0; padding: 4px; list-style: none; border: 1px solid var(--ln); border-radius: 7px; }
+  .git { color: var(--ac); }
+  .none { padding: 4px 9px; }
+  .clone, label { display: grid; gap: 10px; }
+  label { gap: 4px; }
+  @media (pointer: coarse) { .path { font-size: 16px; } }
+</style>

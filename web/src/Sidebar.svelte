@@ -1,0 +1,103 @@
+<script lang="ts">
+  import Icon from "./Icon.svelte";
+  import { link } from "./link.svelte";
+  import Menu from "./Menu.svelte";
+  import SessionMenu from "./SessionMenu.svelte";
+  import { ago, clock, folderName } from "./text.svelte";
+  import type { Row } from "./wire";
+
+  interface Props { rename: (row: Row) => void }
+  let { rename }: Props = $props();
+
+  const STATES = { running: "Работает", waiting: "Ждёт вас", failed: "Ошибка", ready: "Готово" };
+
+  function isLater(row: Row) {
+    return row.folder?.startsWith("later:") && Number(row.folder.slice(6)) > clock.now / 1000 && row.state !== "waiting";
+  }
+
+  const all = $derived([...link.rows.values()].filter((r) => !r.beside).sort((a, b) => b.updated - a.updated));
+  const pinned = $derived(all.filter((r) => !r.archived && r.folder === "pinned"));
+  const later = $derived(all.filter((r) => !r.archived && isLater(r)));
+  const done = $derived(all.filter((r) => r.archived));
+  const projects = $derived.by(() => {
+    const groups = new Map<string, Row[]>();
+    for (const row of all) {
+      if (row.archived || row.folder === "pinned" || isLater(row)) continue;
+      const own = groups.get(row.project);
+      if (own) own.push(row);
+      else groups.set(row.project, [row]);
+    }
+    return [...groups];
+  });
+</script>
+
+{#snippet session(row: Row)}
+  <div class={["session", { on: row.id === link.current }]}>
+    <button class="open" aria-current={row.id === link.current} onclick={() => link.open(row.id)}>
+      <span class="dot {row.state}" title={STATES[row.state]}></span>
+      <span class={["grow el", { unread: row.unread }]}>{row.title || "Новая сессия"}</span>
+      <time class="mu sm">{ago(row.updated)}</time>
+    </button>
+    <Menu label="Действия с сессией" class="ib more">
+      {#snippet button()}<Icon name="more" size={14} />{/snippet}
+      {#snippet children(close)}<SessionMenu {row} {close} rename={() => rename(row)} />{/snippet}
+    </Menu>
+  </div>
+{/snippet}
+
+<nav aria-label="Сессии">
+  <div class="head">
+    <h2 class="grow">Сессии</h2>
+    <button class="ib" aria-label="Новая сессия" title="Новая сессия (Alt+N)" onclick={() => link.open(null)}><Icon name="plus" /></button>
+  </div>
+  {#if pinned.length}
+    <h3>Закреплённые</h3>
+    {#each pinned as row (row.id)}{@render session(row)}{/each}
+  {/if}
+  {#each projects as [project, rows] (project)}
+    <h3 title={project}>{folderName(project)}</h3>
+    {#each rows as row (row.id)}{@render session(row)}{/each}
+  {/each}
+  {#if !all.length}<p class="mu none">Сессий пока нет.</p>{/if}
+  <div class="grow"></div>
+  {#each [["Отложенные", later], ["Завершённые", done]] as const as [name, rows] (name)}
+    {#if rows.length}
+      <details>
+        <summary>{name} <span>{rows.length}</span></summary>
+        {#each rows as row (row.id)}{@render session(row)}{/each}
+      </details>
+    {/if}
+  {/each}
+</nav>
+
+<style>
+  nav { height: 100%; padding: 0 6px 6px; overflow: auto; display: flex; flex-direction: column; background: var(--bg); }
+  .head { height: 34px; flex: none; padding-left: 8px; display: flex; align-items: center; }
+  h2 { font-size: 13px; font-weight: 600; }
+  h3, summary { height: 24px; flex: none; margin-top: 6px; padding: 0 8px; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 400; color: var(--mu); }
+  summary { cursor: pointer; }
+  .session { position: relative; flex: none; display: flex; border-radius: 4px; }
+  .session:hover { background: var(--hv); }
+  .session.on { background: var(--acs); }
+  .open { flex: 1; min-width: 0; min-height: 26px; padding: 0 8px 0 6px; display: flex; align-items: center; gap: 7px; }
+  .on .open, .unread { font-weight: 500; }
+  .unread { font-weight: 600; }
+  time { font-weight: 400; }
+  .session :global(.more) { position: absolute; right: 2px; top: 1px; opacity: 0; background: inherit; }
+  .session:hover :global(.more), .session:focus-within :global(.more), .session :global(.more[aria-expanded="true"]) { opacity: 1; }
+  .session:hover time, .session:focus-within time { visibility: hidden; }
+  .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+  .running { border: 2px solid var(--ac); border-right-color: transparent; animation: turn 1.2s linear infinite; }
+  .waiting { background: var(--wa); }
+  .failed { background: var(--er); }
+  .none { padding: 8px; }
+  @keyframes turn { to { transform: rotate(1turn); } }
+  @media (prefers-reduced-motion: reduce) { .running { animation: none; } }
+  @media (pointer: coarse) {
+    .head { height: 52px; }
+    .open { min-height: 48px; }
+    .session :global(.more) { position: static; opacity: 1; }
+    .session:hover time, .session:focus-within time { visibility: visible; }
+    h3, summary { min-height: 32px; font-size: 14px; }
+  }
+</style>

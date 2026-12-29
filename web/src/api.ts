@@ -1,0 +1,50 @@
+import { link } from "./link.svelte";
+import type { HostQuery, Of, Query, Row } from "./wire";
+
+async function post<T>(path: string, body: unknown, key?: string): Promise<T> {
+  let answer: Response;
+  try {
+    answer = await fetch(path, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(key && { authorization: `Bearer ${key}` }) },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new Error("Нет связи с хостом.");
+  }
+  if (answer.status === 403) throw new Error("Хост больше не пускает это устройство.");
+  const said = (await answer.json()) as { Ok: T } | { Err: string };
+  if ("Err" in said) throw new Error(said.Err);
+  return said.Ok;
+}
+
+/** Questions without anything to tell are only a name, as the worker reads them. */
+function named(name: string, about: unknown) {
+  return about === null && name !== "rules" ? name : { [name]: about };
+}
+
+export function askHost<K extends keyof HostQuery>(name: K, about: HostQuery[K][0]): Promise<HostQuery[K][1]> {
+  return post("/api/host", named(name, about), link.key);
+}
+
+export function askWorker<K extends keyof Query>(worker: string, name: K, about: Query[K][0]): Promise<Query[K][1]> {
+  return post(`/api/worker/${encodeURIComponent(worker)}`, named(name, about), link.key);
+}
+
+export function askSession<K extends keyof Of>(row: Row, name: K, about: Of[K][0]): Promise<Of[K][1]> {
+  const of = { session: row.id, what: named(name, about) };
+  return post(`/api/worker/${encodeURIComponent(row.worker)}`, { of }, link.key);
+}
+
+export async function pair(code: string, name: string) {
+  const { key } = await post<{ key: string }>("/api/pair", { kind: "client", code, name });
+  link.useKey(key);
+}
+
+export async function download(row: Row, path: string) {
+  const ticket = await askHost("ticket", { worker: row.worker, session: row.id, path, shared: false });
+  const a = document.createElement("a");
+  a.href = ticket.path;
+  a.download = "";
+  a.click();
+}
