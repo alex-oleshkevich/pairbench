@@ -238,6 +238,9 @@ fun Remote(state: State, row: Row, device: Boolean, modifier: Modifier = Modifie
                     TextButton({ act(obj("key" to key)) }) { Text(stringResource(label)) }
                 }
                 TextButton({ act("rotate") }) { Text(stringResource(R.string.rotate)) }
+                for ((key, label) in listOf("volume_down" to R.string.quieter, "volume_up" to R.string.louder)) {
+                    TextButton({ act(obj("key" to key)) }) { Text(stringResource(label)) }
+                }
                 if (screen["waiting"].flag()) TextButton({ act("release") }) { Text(stringResource(R.string.release)) }
                 TextButton({ act(obj("stop" to screen["id"].text())) }) { Text(stringResource(R.string.turn_off), color = colors.er) }
             }

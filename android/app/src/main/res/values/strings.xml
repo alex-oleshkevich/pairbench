@@ -230,6 +230,8 @@
     <string name="home">Домой</string>
     <string name="recents">Недавние</string>
     <string name="rotate">Повернуть</string>
+    <string name="quieter">Тише</string>
+    <string name="louder">Громче</string>
     <string name="release">Вернуть агенту</string>
     <string name="turn_off">Выключить</string>
     <string name="no_devices">Эмуляторов нет.</string>

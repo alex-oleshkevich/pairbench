@@ -229,6 +229,8 @@
     <string name="home">Home</string>
     <string name="recents">Recents</string>
     <string name="rotate">Rotate</string>
+    <string name="quieter">Volume down</string>
+    <string name="louder">Volume up</string>
     <string name="release">Return to agent</string>
     <string name="turn_off">Shut down</string>
     <string name="no_devices">No emulators.</string>
