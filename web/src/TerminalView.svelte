@@ -92,6 +92,13 @@
     term.loadAddon(fit);
     term.open(box);
     term.attachCustomKeyEventHandler(keys);
+    const pasted = (event: ClipboardEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      // An escape in the text could end the paste, and the rest would run as typed.
+      term.paste((event.clipboardData?.getData("text/plain") ?? "").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, ""));
+    };
+    box.addEventListener("paste", pasted, true);
 
     let replaying = false;
     let sizing = 0;

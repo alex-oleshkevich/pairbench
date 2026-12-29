@@ -341,7 +341,9 @@ private fun TermView(state: State, row: Row, id: String, command: String?, modif
             val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
             press(stringResource(R.string.paste)) {
                 val text = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-                if (text.isNotEmpty()) type(if (term.bracketedPaste) "\u001b[200~$text\u001b[201~" else text)
+                // An escape in the text could end the paste, and the rest would run as typed.
+                val clean = text.filter { it in "\n\r\t" || !it.isISOControl() }
+                if (clean.isNotEmpty()) type(if (term.bracketedPaste) "\u001b[200~$clean\u001b[201~" else clean)
             }
             press(stringResource(R.string.to_agent)) {
                 val all = (maxOf(0, term.length - 100) until term.length).joinToString("\n") { i ->
