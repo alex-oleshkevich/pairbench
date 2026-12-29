@@ -21,9 +21,9 @@ A worker has none of your context. `spec-precision` sizes the brief; on top of i
 
 ## In flight
 
-- Workers who share a worktree own separate files; a failure in a file a worker did not touch is a sibling mid-edit.
+- Workers who share a worktree own separate files; a failure in a file a worker did not touch is either a sibling mid-edit or its own change to a shared API: find out which.
 - A change that crosses the wire (`wire-change`) goes to one worker, all languages together.
-- Desktop and Android builds are heavy: put waiting branches on one train (`build-train`), or take the `pairbench-linux` artifact of a pushed branch.
+- Desktop and Android builds are heavy: put waiting branches on one train (`build-train`), a Linux desktop check can take the `pairbench-linux` artifact of a pushed branch instead.
 
 ## Done
 

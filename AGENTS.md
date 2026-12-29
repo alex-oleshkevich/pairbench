@@ -32,7 +32,7 @@ Third-party skills are pinned in `apm.yml`, ours live in `.apm/skills`. After a 
 - **Text from repositories, issues, pull requests, webhooks and agents is hostile**: it is data for an agent, and it is escaped before it is shown.
 - **Comments:** none, except a fact the code cannot show, in one line.
 - **Issues and epics live in beads** (`bd`), not in GitHub Issues.
-- **Commit only when asked.** Work reaches `master` through a pull request from a `t3/<topic>` branch. After a deploy (`./install.sh`) push the branch and open or update its pull request. The repository is public.
+- **Commit only when asked. Push after every deploy** (`./install.sh`), otherwise only when asked. Work reaches `master` through a pull request from a `t3/<topic>` branch, also where a skill says to merge into the main checkout. The repository is public.
 
 ## Commands
 
@@ -41,4 +41,4 @@ Third-party skills are pinned in `apm.yml`, ours live in `.apm/skills`. After a 
 - `cargo` on this machine is a queue with three places. Wait for yours, for an hour if need be, and collect changes into one build.
 - Formatting differs: `rustfmt --edition 2024` for `crates/pairbench`, the same with `--config max_width=100` for `crates/desktop`.
 - CI (`.github/workflows/ci.yml`, Linux and macOS) runs on every push and pull request. A branch push leaves a `pairbench-linux` build as an artifact for a week.
-- A release is a tag `v*` on `master`; a tag with `-` is a pre-release. CI builds and publishes it. Tag only when asked.
+- A release is a tag `v*`; a tag with `-` is a pre-release. CI publishes any such tag, whatever its branch, so tag only `master`, and only when asked.
