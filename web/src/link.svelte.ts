@@ -26,6 +26,8 @@ interface Command {
   message?: { session: string; text: string; files?: string[] };
   accepted?: boolean;
   done?: boolean;
+  /** It holds a secret, so it goes no further than the memory of this page. */
+  secret?: boolean;
 }
 
 const given = new URLSearchParams(location.hash.slice(1));
@@ -90,7 +92,7 @@ class Link {
     this.commands = stored().filter((c) => !c.done);
     for (const c of this.commands) this.#remember(c.what);
     addEventListener("storage", (e) => {
-      if (e.key === OUTBOX) this.commands = stored();
+      if (e.key === OUTBOX) this.commands = [...stored(), ...this.commands.filter((c) => c.secret)];
     });
     if (this.code) this.state = "refused";
     else this.#connect();
@@ -164,11 +166,11 @@ class Link {
     if (id && this.rows.get(id)?.unread) this.to(id, { unread: false });
   }
 
-  to(session: string, what: Do) {
+  to(session: string, what: Do, secret = false) {
     const worker = this.rows.get(session)?.worker;
     if (!worker) return;
     const message = typeof what === "object" && "submit" in what ? { session, text: what.submit.prompt.text, files: names(what.submit.prompt.images, what.submit.prompt.context) } : undefined;
-    this.#command(worker, { ask: { to: [session, what] } }, message);
+    this.#command(worker, { ask: { to: [session, what] } }, message, secret);
   }
 
   addProject(worker: string, dir: string) {
@@ -211,8 +213,8 @@ class Link {
     return answer.Ok;
   }
 
-  #command(worker: string, what: What, message?: Command["message"]): string {
-    const command: Command = { id: crypto.randomUUID(), worker, what, ...(message && { message }) };
+  #command(worker: string, what: What, message?: Command["message"], secret = false): string {
+    const command: Command = { id: crypto.randomUUID(), worker, what, ...(message && { message }), ...(secret && { secret }) };
     this.#keep([...this.commands, command]);
     this.#remember(what);
     if (this.state === "open") this.#send({ command: { id: command.id, worker, what } });
@@ -242,7 +244,7 @@ class Link {
 
   #keep(commands: Command[]) {
     this.commands = commands;
-    localStorage.setItem(OUTBOX, JSON.stringify(commands));
+    localStorage.setItem(OUTBOX, JSON.stringify(commands.filter((c) => !c.secret)));
   }
 
   #send(message: FromClient) {

@@ -86,7 +86,7 @@
   );
 
   function answer(answer: Answer, remember: "once" | "session" = "once") {
-    link.to(session, { answer: { request: request.id, answer, remember } });
+    link.to(session, { answer: { request: request.id, answer, remember } }, hidden);
   }
 
   function choose(question: number, value: string, multiple: boolean) {

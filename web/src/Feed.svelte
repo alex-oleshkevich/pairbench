@@ -182,7 +182,7 @@
       </div>
     {/each}
     {#each head?.requests ?? [] as request (request.id)}
-      <RequestCard {request} {session} />
+      {#key JSON.stringify(request)}<RequestCard {request} {session} />{/key}
     {/each}
     {#if (head?.meta.in_turn || head?.meta.held) && !head.requests.length}
       <p class="mu" role="status">{head.interrupting ? t("Останавливаю") : head.meta.held ? t("Ждёт свободного места на воркере") : head.status_line || t("Работает")}</p>
