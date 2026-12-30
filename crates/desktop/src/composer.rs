@@ -197,6 +197,10 @@ fn kept_file(part: &str) -> Option<&str> {
     (ours && !part.contains('\n') && path.contains("/files/")).then_some(path)
 }
 
+pub fn carried_names(prompt: &Prompt) -> Vec<String> {
+    carried(prompt).into_iter().map(|file| file.name).collect()
+}
+
 /// The attachments of a message, as the box had them.
 fn carried(prompt: &Prompt) -> Vec<Attached> {
     let file = |path: &str, image| {

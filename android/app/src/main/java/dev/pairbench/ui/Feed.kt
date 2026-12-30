@@ -231,7 +231,7 @@ private fun SideStart() {
 private fun Bubble(text: String, modifier: Modifier = Modifier, under: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth(), Arrangement.End) {
         Column(Modifier.widthIn(max = 520.dp).padding(start = 40.dp).clip(RoundedCornerShape(12.dp)).background(colors.bg).then(modifier).padding(horizontal = 14.dp, vertical = 10.dp)) {
-            Text(text, style = MaterialTheme.typography.bodyLarge)
+            if (text.isNotEmpty()) Text(text, style = MaterialTheme.typography.bodyLarge)
             under()
         }
     }
@@ -259,7 +259,10 @@ private fun FeedItem(state: State, row: Row, copy: Copy, entry: Entry) {
             Box {
                 Bubble(mentioned(if (whole) item.text else short, state.link.rows), Modifier.combinedClickable(onLongClick = { menu = true }) { menu = true }) {
                     if (short != item.text) TextButton({ whole = !whole }) { Text(stringResource(if (whole) R.string.show_less else R.string.show_full)) }
-                    if (item.images.isNotEmpty()) Muted(pluralStringResource(R.plurals.images, item.images.size, item.images.size))
+                    for (path in item.images + carried(item.context).first) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Mark(Glyph.Clip, 14.dp, colors.mu)
+                        Text(fileName(path), Modifier.padding(start = 4.dp), colors.mu, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
                 DropdownMenu(menu, { menu = false }) {
                     Choice(stringResource(R.string.rewind_keep), stringResource(R.string.rewind_about)) { rewrite(false) }
@@ -580,7 +583,7 @@ fun RequestCard(state: State, session: String, request: Request) {
                     Secondary(stringResource(if (kind.kind == "plan") R.string.implement else R.string.allow), Modifier.fillMaxWidth()) { answer(Answer.allow()) }
                 } else {
                     Primary(stringResource(if (kind.kind == "plan") R.string.implement else R.string.allow), Modifier.fillMaxWidth()) { answer(Answer.allow()) }
-                    if (kind.kind != "plan") Secondary(stringResource(R.string.allow_session), Modifier.fillMaxWidth()) { answer(Answer.allow(), true) }
+                    if (kind.kind != "plan") Secondary(stringResource(if (kind.kind == "command" || kind.kind == "outside") R.string.allow_session else R.string.allow_session_other), Modifier.fillMaxWidth()) { answer(Answer.allow(), true) }
                     Secondary(stringResource(R.string.deny), Modifier.fillMaxWidth()) { answer(Answer.deny()) }
                 }
             }

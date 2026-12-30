@@ -63,6 +63,7 @@
     <string name="plan_stopped">stopped</string>
     <string name="allow">Allow</string>
     <string name="allow_session">Allow such commands until the session ends</string>
+    <string name="allow_session_other">Allow this until the session ends</string>
     <string name="deny">Deny</string>
     <string name="question">Question</string>
     <string name="own_answer">Your own answer</string>
@@ -301,10 +302,6 @@
     <string name="channel_sessions">Sessions</string>
     <string name="channel_watch">Background connection</string>
     <string name="watching">Keeping the connection to the host</string>
-    <plurals name="images">
-        <item quantity="one">%d image</item>
-        <item quantity="other">%d images</item>
-    </plurals>
     <plurals name="changed_files">
         <item quantity="one">%d file changed</item>
         <item quantity="other">%d files changed</item>

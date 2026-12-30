@@ -64,6 +64,7 @@
     <string name="plan_stopped">остановлен</string>
     <string name="allow">Разрешить</string>
     <string name="allow_session">Разрешать такие команды до конца сессии</string>
+    <string name="allow_session_other">Разрешать такое до конца сессии</string>
     <string name="deny">Отклонить</string>
     <string name="question">Вопрос</string>
     <string name="own_answer">Свой ответ</string>
@@ -302,12 +303,6 @@
     <string name="channel_sessions">Сессии</string>
     <string name="channel_watch">Связь в фоне</string>
     <string name="watching">Держу связь с хостом</string>
-    <plurals name="images">
-        <item quantity="one">%d картинка</item>
-        <item quantity="few">%d картинки</item>
-        <item quantity="many">%d картинок</item>
-        <item quantity="other">%d картинки</item>
-    </plurals>
     <plurals name="changed_files">
         <item quantity="one">изменён %d файл</item>
         <item quantity="few">изменены %d файла</item>

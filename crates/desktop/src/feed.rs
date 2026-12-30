@@ -1,3 +1,4 @@
+use crate::composer::carried_names;
 use crate::files::download;
 use crate::hub::{Hub, Told, Want, when_done};
 use crate::request;
@@ -971,7 +972,7 @@ impl Feed {
     }
 
     fn message(&self, item: &Item, prompt: &Prompt, cx: &Context<Self>) -> Div {
-        let (text, files) = (prompt.text.as_str(), prompt.images.len());
+        let (text, files) = (prompt.text.as_str(), carried_names(prompt));
         let p = palette(cx);
         let head = self.hub.read(cx).head(&self.session);
         let known = head.is_some_and(|head| head.meta.snapshots.contains_key(&item.id));
@@ -1062,11 +1063,16 @@ impl Feed {
                     .py(px(7.))
                     .rounded(px(7.))
                     .bg(p.bg)
-                    .child(SharedString::from(shown))
+                    .when(!shown.is_empty(), |this| {
+                        this.child(SharedString::from(shown))
+                    })
                     .children(fold)
-                    .when(files > 0, |this| {
-                        this.child(muted(many(files, "вложение", "вложения", "вложений"), cx))
-                    }),
+                    .children(files.into_iter().map(|name| {
+                        h_flex()
+                            .gap(px(4.))
+                            .child(ui::symbol(IconName::Paperclip, cx))
+                            .child(muted(name, cx).min_w_0().truncate())
+                    })),
             )
     }
 
