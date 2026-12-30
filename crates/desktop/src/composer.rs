@@ -1264,13 +1264,13 @@ impl Composer {
                 })
                 .rounded(px(5.))
                 .text_size(ui::SMALL)
-                .tooltip(ui::tip(hover))
+                .tooltip(ui::tip(visible(&hover)))
                 .child(div().min_w_0().truncate().child(visible(&file.name)))
                 .child(muted(state, cx).flex_none())
                 .child(
                     quiet(("remove", id as usize), cx)
                         .icon(IconName::X)
-                        .accessibility_label(fill("Убрать {0}", &[&file.name]))
+                        .accessibility_label(fill("Убрать {0}", &[&visible(&file.name)]))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.files.retain(|file| file.id != id);
                             this.keep(cx);
