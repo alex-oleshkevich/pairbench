@@ -629,16 +629,16 @@ pub fn said(text: &str) -> String {
 
 /// A title is the words of a person, unless the server made it.
 pub fn said_title(title: &str) -> String {
-    if let Some(name) = title.strip_suffix(" (copy)") {
-        let added = match is_english() {
-            true => "Copy: ".to_owned(),
-            false => said(" (copy)"),
-        };
-        return added + &said_title(name);
-    }
-    match title.strip_prefix("Side chat: ") {
+    let copied = title.strip_suffix(" (copy)");
+    let name = copied.unwrap_or(title);
+    let own = match name.strip_prefix("Side chat: ") {
         Some(name) => said("Side chat: ") + name,
-        None => title.to_owned(),
+        None => name.to_owned(),
+    };
+    match copied {
+        Some(_) if is_english() => format!("Copy: {own}"),
+        Some(_) => said(" (copy)") + &own,
+        None => own,
     }
 }
 
@@ -733,6 +733,17 @@ mod tests {
         let rows = BTreeMap::from([("a-1".to_owned(), row)]);
         let said = named("см. @session:a-1, и @session:b", &rows);
         assert_eq!(said, "см. @Login, и @session:b");
+    }
+
+    #[::core::prelude::v1::test]
+    fn a_title_keeps_the_words_of_the_person() {
+        let own = "a is not a git repository";
+        assert_eq!(said_title(own), own);
+        assert_eq!(
+            said_title(&format!("Side chat: {own} (copy)")),
+            format!("Копия: Боковой чат: {own}")
+        );
+        assert_eq!(said_title("a (copy) (copy)"), "Копия: a (copy)");
     }
 
     #[::core::prelude::v1::test]

@@ -404,7 +404,7 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
                 Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Mark(Glyph.File, 16.dp, colors.mu)
                     Spacer(Modifier.width(8.dp))
-                    Text(file.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(plain(file.name), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     when {
                         file.error != null -> Text(stringResource(R.string.not_uploaded), color = colors.er, style = MaterialTheme.typography.bodySmall)
                         file.path.isEmpty() -> Muted("${if (file.size > 0) file.done * 100 / file.size else 0} %")

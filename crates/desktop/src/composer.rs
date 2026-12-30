@@ -1265,7 +1265,7 @@ impl Composer {
                 .rounded(px(5.))
                 .text_size(ui::SMALL)
                 .tooltip(ui::tip(hover))
-                .child(div().min_w_0().truncate().child(file.name.clone()))
+                .child(div().min_w_0().truncate().child(visible(&file.name)))
                 .child(muted(state, cx).flex_none())
                 .child(
                     quiet(("remove", id as usize), cx)

@@ -369,6 +369,7 @@ class SaidTest {
         val said = Said(listOf("Side chat: {0}" to "Боковой чат: {0}", "{0} (copy)" to "Копия: {0}", "{0} is not a git repository" to "{0} не git-репозиторий"))
         assertEquals("Боковой чат: a is not a git repository", titled("Side chat: a is not a git repository", said::tr))
         assertEquals("Копия: Боковой чат: a", titled("Side chat: a (copy)", said::tr))
+        assertEquals("Копия: a (copy)", titled("a (copy) (copy)", said::tr))
         assertEquals("a is not a git repository", titled("a is not a git repository", said::tr))
     }
 

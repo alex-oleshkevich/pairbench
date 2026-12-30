@@ -261,7 +261,7 @@ private fun FeedItem(state: State, row: Row, copy: Copy, entry: Entry) {
                     if (short != item.text) TextButton({ whole = !whole }) { Text(stringResource(if (whole) R.string.show_less else R.string.show_full)) }
                     for (path in item.images + carried(item.context).first) Row(verticalAlignment = Alignment.CenterVertically) {
                         Mark(Glyph.Clip, 14.dp, colors.mu)
-                        Text(fileName(path), Modifier.padding(start = 4.dp), colors.mu, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(plain(fileName(path)), Modifier.padding(start = 4.dp), colors.mu, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 DropdownMenu(menu, { menu = false }) {

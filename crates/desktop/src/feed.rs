@@ -1071,7 +1071,7 @@ impl Feed {
                         h_flex()
                             .gap(px(4.))
                             .child(ui::symbol(IconName::Paperclip, cx))
-                            .child(muted(name, cx).min_w_0().truncate())
+                            .child(muted(visible(&name), cx).min_w_0().truncate())
                     })),
             )
     }

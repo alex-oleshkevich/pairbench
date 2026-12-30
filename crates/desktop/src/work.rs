@@ -11,7 +11,7 @@ use crate::ui::{self, icon, muted, quiet};
 use crate::words::t;
 use debil_core::event::{Body, Item, ToolKind, ToolStatus};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -202,7 +202,11 @@ impl Work {
                 if let Some(talk) = self.side_chat().filter(|_| tab == Tab::Side) {
                     let place = talk.typing(cx);
                     // The palette gives the focus back when it closes.
-                    window.defer(cx, move |window, cx| place.focus(window, cx));
+                    window.defer(cx, move |window, cx| {
+                        if !window.has_active_dialog(cx) {
+                            place.focus(window, cx);
+                        }
+                    });
                 }
             }
             Want::File { path, line } => {

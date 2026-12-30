@@ -69,10 +69,10 @@ fun Context.said(text: String): String {
 fun Context.titled(title: String): String = if (getString(R.string.lang) == "ru") titled(title) { said(it) } else title
 
 /** Only what the server added is translated: the rest are the words of a person. */
-fun titled(title: String, said: (String) -> String): String = when {
-    title.endsWith(" (copy)") -> said(" (copy)") + titled(title.removeSuffix(" (copy)"), said)
-    title.startsWith("Side chat: ") -> said("Side chat: ") + title.removePrefix("Side chat: ")
-    else -> title
+fun titled(title: String, said: (String) -> String): String {
+    val name = title.removeSuffix(" (copy)")
+    val own = if (name.startsWith("Side chat: ")) said("Side chat: ") + name.removePrefix("Side chat: ") else name
+    return if (name == title) own else said(" (copy)") + own
 }
 
 private val MENTION = Regex("""(?<!\S)@(terminal|pr(?::(\d+))?)(?![\w/:-]|\.\w)""")
