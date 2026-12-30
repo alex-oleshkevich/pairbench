@@ -876,6 +876,7 @@ impl Composer {
         });
         self.rewinding = true;
         let answer = self.hub.update(cx, |hub, _| hub.ask(&worker, what));
+        let own = cx.entity();
         cx.spawn_in(window, async move |this, cx| {
             let answer = answer.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -887,6 +888,7 @@ impl Composer {
                 }
                 cx.notify();
             });
+            drop(own);
         })
         .detach();
         cx.notify();
@@ -966,6 +968,8 @@ impl Composer {
     fn defer_stored(&mut self, at: u64, window: &mut Window, cx: &mut Context<Self>) {
         let sent = self.input.read(cx).value();
         let prompt = self.prompt(cx);
+        self.rewinding = true;
+        let own = cx.entity();
         cx.spawn_in(window, async move |this, cx| {
             let (prompt, missing) = prompt.await;
             let _ = this.update(cx, |this, cx| {
@@ -984,13 +988,15 @@ impl Composer {
             }) else {
                 return;
             };
-            if done.await {
-                let _ = this.update_in(cx, |this, window, cx| {
-                    if this.input.read(cx).value() == sent {
-                        this.write(String::new(), window, cx);
-                    }
-                });
-            }
+            let done = done.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.rewinding = false;
+                if done && this.input.read(cx).value() == sent {
+                    this.write(String::new(), window, cx);
+                }
+                cx.notify();
+            });
+            drop(own);
         })
         .detach();
     }
@@ -1939,7 +1945,7 @@ impl Render for Composer {
             let words = t("Вы меняете сообщение из очереди.").into();
             let (row, button) = Self::note(words, "keep-queued", t("Отменить"), cx);
             let back = cx.listener(|this, _, window, cx| this.leave_queued(window, cx));
-            row.child(button.on_click(back))
+            row.child(button.disabled(self.rewinding).on_click(back))
         });
         let plan = plan.map(|(at, text)| {
             let words = fill(

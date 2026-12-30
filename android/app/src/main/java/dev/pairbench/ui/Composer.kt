@@ -296,7 +296,7 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
     fun defer(second: Long) {
         val sent = field.text
         if (second * 1000 <= System.currentTimeMillis()) link.problem = past
-        if (sending || sent.isBlank() || files.isNotEmpty() || rewriting != null || second * 1000 <= System.currentTimeMillis()) return
+        if (box.sending || sent.isBlank() || files.isNotEmpty() || rewriting != null || second * 1000 <= System.currentTimeMillis()) return
         box.sending = true
         state.run {
             try {
@@ -318,7 +318,7 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
     val cold = meta?.let { cold(it, row.agent, worker, now()) }
 
     fun send(now: Boolean) {
-        if (!ready) return
+        if (!ready || box.sending) return
         box.sending = true
         val written = field.text
         val text = written.trim()
