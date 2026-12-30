@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -37,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.pairbench.R
+import dev.pairbench.said
 
 enum class Glyph(val path: String) {
     Chat("M4 5h16v11H10l-4 4v-4H4z"),
@@ -110,7 +112,7 @@ fun Muted(text: String, modifier: Modifier = Modifier, style: TextStyle = Materi
     Text(text, modifier, colors.mu, style = style, maxLines = lines, overflow = TextOverflow.Ellipsis)
 
 @Composable
-fun Problem(text: String, modifier: Modifier = Modifier) = Text(text, modifier, colors.er, style = MaterialTheme.typography.bodyMedium)
+fun Problem(text: String, modifier: Modifier = Modifier) = Text(LocalContext.current.said(text), modifier, colors.er, style = MaterialTheme.typography.bodyMedium)
 
 @Composable
 fun Rule(modifier: Modifier = Modifier) = HorizontalDivider(modifier, color = colors.ln)
