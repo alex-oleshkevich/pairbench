@@ -134,6 +134,10 @@ impl Run {
             State::Running | State::Waiting | State::Interrupted
         )
     }
+
+    fn unseen(&self) -> bool {
+        self.state == State::Failed && !self.seen
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -255,8 +259,7 @@ impl Flows {
 
     pub fn failed(&self) -> usize {
         let inner = self.inner();
-        let failed = |run: &&Run| run.state == State::Failed && !run.seen;
-        inner.runs.values().filter(failed).count()
+        inner.runs.values().filter(|run| run.unseen()).count()
     }
 
     pub fn seen(&self, id: &str) {
@@ -286,7 +289,10 @@ impl Flows {
         }
         self.remember(&inner.memory);
         let mut runs: Vec<Run> = inner.runs.values().cloned().collect();
-        runs.sort_by_key(|run| (!run.goes_on(), std::cmp::Reverse(run.started)));
+        runs.sort_by_key(|run| {
+            let over = !run.goes_on() && !run.unseen();
+            (over, std::cmp::Reverse(run.started))
+        });
         runs.truncate(TOLD_RUNS);
         for done in runs.iter_mut().flat_map(|run| &mut run.done) {
             done.output = tail(&done.output, TOLD_OUTPUT).to_owned();
@@ -800,6 +806,17 @@ mod tests {
         assert_eq!(flows.inner().runs["b"].state, State::Done);
         assert_eq!(flows.waiting(), 1);
         assert_eq!(flows.failed(), 1);
+        for started in 1..=TOLD_RUNS as u64 {
+            let run = Run {
+                id: started.to_string(),
+                state: State::Done,
+                started,
+                ..Run::default()
+            };
+            flows.inner().runs.insert(run.id.clone(), run);
+        }
+        let told = flows.list(&[], |_| true)["runs"].to_string();
+        assert!(told.contains(r#""id":"a""#) && told.contains(r#""id":"c""#));
         flows.seen("c");
         assert_eq!(flows.failed(), 0);
     }
