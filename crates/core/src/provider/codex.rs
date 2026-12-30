@@ -138,8 +138,8 @@ async fn connect(spec: &SessionSpec) -> Result<Rpc> {
     let mut rpc = Rpc::spawn(&launch(spec))?;
     let info = json!({
         "clientInfo": { "name": "debil", "title": "debil", "version": env!("CARGO_PKG_VERSION") },
-        // Codex takes more than one folder only from a client that asks for this.
-        "capabilities": { "experimentalApi": !spec.extra.is_empty() }
+        // Codex takes more than one folder and ends a command only for a client that asks for this.
+        "capabilities": { "experimentalApi": true }
     });
     if let Err(error) = rpc.call("initialize", info, START).await {
         let tail = rpc.process.stderr_tail();
@@ -194,6 +194,13 @@ pub async fn probe(spec: &SessionSpec) -> Result<Vec<ModelInfo>> {
     models
 }
 
+struct Shell {
+    process: String,
+    title: String,
+    /// A person stopped it, which Codex tells as a failure.
+    stopped: bool,
+}
+
 struct Codex {
     spec: SessionSpec,
     io: Io,
@@ -214,12 +221,18 @@ struct Codex {
     stopped: bool,
     failure: Option<String>,
     tools: HashMap<String, Tool>,
+    /// Commands that run now, by item. They can outlive their turn.
+    shells: BTreeMap<String, Shell>,
+    /// The commands that Codex was asked to end, by request.
+    ending: HashMap<i64, String>,
     /// Edits of subagents, which only their approvals need.
     far: HashMap<String, Tool>,
     /// The turns of subagents that run now, by thread.
     agents: BTreeMap<String, String>,
     /// What the subagents were asked to do.
     names: HashMap<String, String>,
+    /// The cards of the subagents, by thread.
+    crew: HashMap<String, Tool>,
     requests: HashMap<String, (Value, String, Value)>,
     /// Of the current turn, for its price.
     used_model: Option<String>,
@@ -255,9 +268,12 @@ pub async fn run(spec: SessionSpec, io: Io, first: Prompt) -> Result<()> {
         stopped: false,
         failure: None,
         tools: HashMap::new(),
+        shells: BTreeMap::new(),
+        ending: HashMap::new(),
         far: HashMap::new(),
         agents: BTreeMap::new(),
         names: HashMap::new(),
+        crew: HashMap::new(),
         requests: HashMap::new(),
         used_model: None,
         usage: Usage::default(),
@@ -575,6 +591,11 @@ impl Codex {
                 if let Some(turn) = self.agents.get(&thread) {
                     let params = json!({ "threadId": thread, "turnId": turn });
                     self.rpc.request("turn/interrupt", params);
+                    let params = json!({ "threadId": thread });
+                    self.rpc
+                        .request("thread/backgroundTerminals/clean", params);
+                } else {
+                    self.end_shell(&thread);
                 }
             }
             Command::Answer { request, answer } => self.answer(&request, answer),
@@ -600,6 +621,18 @@ impl Codex {
                 );
             }
             None => self.interrupt_early = true,
+        }
+    }
+
+    /// Codex lets a command go on when its turn is stopped.
+    fn end_shell(&mut self, id: &str) {
+        if let Some(shell) = self.shells.get_mut(id).filter(|shell| !shell.stopped) {
+            shell.stopped = true;
+            let request = self.rpc.request(
+                "thread/backgroundTerminals/terminate",
+                json!({ "threadId": self.thread, "processId": shell.process }),
+            );
+            self.ending.insert(request, id.into());
         }
     }
 
@@ -635,6 +668,14 @@ impl Codex {
             }
             Err(error) => {
                 log::warn!("codex: {error}");
+                let ending = self.ending.remove(&id);
+                if let Some(shell) = ending.and_then(|id| self.shells.get_mut(&id)) {
+                    shell.stopped = false;
+                    self.io.send(Event::notice(
+                        Level::Warning,
+                        format!("Codex could not stop the command: {}", shell.title),
+                    ));
+                }
                 // The turn ended before the message got there, so it becomes the next one.
                 if let Some(prompt) = self.steering.remove(&id) {
                     if self.stopped {
@@ -652,7 +693,14 @@ impl Codex {
                     }
                 }
             }
-            Ok(_) => drop(self.steering.remove(&id)),
+            Ok(value) => {
+                self.steering.remove(&id);
+                let ending = self.ending.remove(&id);
+                if let Some(shell) = ending.and_then(|id| self.shells.get_mut(&id)) {
+                    // It has ended by itself otherwise.
+                    shell.stopped = value["terminated"] == true;
+                }
+            }
         }
     }
 
@@ -814,12 +862,56 @@ impl Codex {
             "turn/started" => {
                 let turn = params["turn"]["id"].as_str().unwrap_or_default();
                 self.agents.insert(thread.into(), turn.into());
+                self.tell_card(thread, ToolStatus::Running);
             }
-            "turn/completed" => drop(self.agents.remove(thread)),
-            "thread/closed" => drop(self.agents.remove(thread)),
+            "turn/completed" | "thread/closed" => {
+                let status = match params["turn"]["status"].as_str() {
+                    Some("completed") => ToolStatus::Done,
+                    Some("failed") => ToolStatus::Failed,
+                    _ => ToolStatus::Stopped,
+                };
+                if self.agents.remove(thread).is_some() {
+                    self.tell_card(thread, status);
+                }
+            }
+            "item/started" if params["item"]["type"] == "subAgentActivity" => {
+                return self.join(&params["item"]);
+            }
             _ => return,
         }
         self.tell_agents();
+    }
+
+    fn join(&mut self, item: &Value) {
+        let thread = item["agentThreadId"].as_str().unwrap_or_default();
+        let path = item["agentPath"].as_str().unwrap_or_default();
+        let name = path.strip_prefix("/root/").unwrap_or(path);
+        self.names.insert(thread.into(), name.into());
+        let card = Tool {
+            name: "Subagent".into(),
+            title: name.into(),
+            tool: ToolKind::Agent,
+            input: json!({ "model": item["model"] }),
+            ..Tool::default()
+        };
+        // A new process of Codex goes on with a subagent of the last one.
+        self.crew.entry(thread.into()).or_insert(card);
+        let runs = self.agents.contains_key(thread);
+        if runs || item["kind"] == "started" {
+            self.tell_card(thread, ToolStatus::Running);
+        }
+        if runs {
+            self.tell_agents();
+        }
+    }
+
+    /// A card with the id of the task stays open after the turn.
+    fn tell_card(&mut self, thread: &str, status: ToolStatus) {
+        if let Some(card) = self.crew.get_mut(thread) {
+            card.status = status;
+            let card = Body::Tool(card.clone());
+            self.io.send(Event::item(thread, card));
+        }
     }
 
     fn tell_agents(&self) {
@@ -829,8 +921,16 @@ impl Codex {
             agent: true,
             movable: false,
         });
+        // A command that the turn waits for has its own card already.
+        let left = |(id, _): &(&String, &Shell)| !self.tools.contains_key(*id);
+        let shells = self.shells.iter().filter(left).map(|(id, shell)| Work {
+            id: id.clone(),
+            title: shell.title.clone(),
+            agent: false,
+            movable: false,
+        });
         self.io.send(Event::Tasks {
-            tasks: tasks.collect(),
+            tasks: tasks.chain(shells).collect(),
         });
     }
 
@@ -864,13 +964,19 @@ impl Codex {
         for (id, _) in self.requests.extract_if(|_, request| ours(request)) {
             self.io.send(Event::RequestClosed { id });
         }
-        for (id, mut tool) in self.tools.drain() {
+        for (id, mut tool) in std::mem::take(&mut self.tools) {
             tool.status = if turn["status"] == "interrupted" {
+                self.end_shell(&id);
                 ToolStatus::Stopped
+            } else if self.shells.contains_key(&id) {
+                ToolStatus::Done
             } else {
                 ToolStatus::Failed
             };
             self.io.send(Event::item(id, Body::Tool(tool)));
+        }
+        if !self.shells.is_empty() {
+            self.tell_agents();
         }
         let error = turn["error"]["message"]
             .as_str()
@@ -922,16 +1028,38 @@ impl Codex {
             "reasoning" => Body::Thought {
                 text: joined("summary"),
             },
+            "subAgentActivity" => {
+                if !done {
+                    self.join(item);
+                }
+                return;
+            }
             "contextCompaction" => Body::Notice {
                 level: Level::Info,
                 text: COMPACTED.into(),
             },
             kind => match tool(kind, item, &self.spec.cwd, done) {
-                Some(tool) => {
+                Some(mut tool) => {
                     if tool.status == ToolStatus::Running {
                         self.tools.insert(id.clone(), tool.clone());
+                        if let Some(process) = item["processId"].as_str() {
+                            let shell = Shell {
+                                process: process.into(),
+                                title: tool.title.clone(),
+                                stopped: false,
+                            };
+                            self.shells.insert(id.clone(), shell);
+                        }
                     } else {
-                        self.tools.remove(&id);
+                        let ours = self.tools.remove(&id).is_some();
+                        if let Some(shell) = self.shells.remove(&id) {
+                            if shell.stopped {
+                                tool.status = ToolStatus::Stopped;
+                            }
+                            if !ours {
+                                self.tell_agents();
+                            }
+                        }
                     }
                     Body::Tool(tool)
                 }
@@ -1270,6 +1398,7 @@ fn tool(kind: &str, item: &Value, cwd: &Path, done: bool) -> Option<Tool> {
             status,
             ..Tool::default()
         },
+        "collabAgentToolCall" if item["tool"] == "wait" => return None,
         "collabAgentToolCall" => Tool {
             name: "Subagent".into(),
             title: text("prompt").lines().next().unwrap_or_default().into(),
