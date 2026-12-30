@@ -503,5 +503,20 @@
   "отклонён": "declined",
   "серьёзно": "high",
   "мелочь": "low",
-  "Исправь замечания ревью:": "Fix the review findings:"
+  "Исправь замечания ревью:": "Fix the review findings:",
+  "Значение в хранилище секретов": "The value is kept with the secrets",
+  "агент увидит, если разрешите": "the agent sees it if you allow",
+  "только для {0}": "only for {0}",
+  "только для серверов MCP": "only for MCP servers",
+  "Секрет {0}: {1}": "Secret {0}: {1}",
+  "уже сохранён": "already saved",
+  "Заканчивается на {0}": "Ends with {0}",
+  "Агент значение не увидит. Только для {0}": "The agent does not see the value. Only for {0}",
+  "Вставить как текст": "Paste as text",
+  "Ключ останется в разговоре": "The key stays in the conversation",
+  "Секрет {0} уже есть, значение другое.": "There is a secret {0} with another value.",
+  "Секрет {0} уже есть у другого проекта.": "Another project has a secret {0}.",
+  "Заменить": "Replace",
+  "Сохранить под другим именем": "Save under another name",
+  "Где взять: {0}": "Get one: {0}"
 }

@@ -37,6 +37,8 @@ class View {
   file = $state.raw<{ path: string; line?: number } | null>(null);
   /** Text that something wants in the message box. */
   insert = $state.raw<{ session: string; text: string; files?: Attached[]; fresh?: File[] } | null>(null);
+  /** A pasted key for the card that asks for one. */
+  key = $state.raw<{ session: string; value: string } | null>(null);
   /** Commands of the project that wait for a terminal. */
   run = $state.raw<{ session: string; command: string } | null>(null);
 

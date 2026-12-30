@@ -104,6 +104,7 @@ pub enum Ask {
     Assign(String, PathBuf, bool),
     SetSkill(String, Skill),
     SetSecret(String, Secret),
+    SameSecret(String, String),
     Drop(Kept, String),
     Search(String),
     Forget(String),
@@ -676,6 +677,11 @@ pub(super) async fn host(
                 secret.value.clone_from(&old.value);
             }
             hub.keep(Kept::Secret, name, json!(secret)).await
+        }
+        Ask::SameSecret(name, value) => {
+            let state = hub.state();
+            let known = state.vault.secrets.get(&name);
+            Ok(json!(known.is_some_and(|known| known.value == value)))
         }
         Ask::Drop(kind, name) => {
             let gone = hub.db.drop_thing(kind.name(), name.clone()).await;

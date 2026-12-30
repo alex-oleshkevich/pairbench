@@ -59,7 +59,10 @@
   import { attachedTo, carried, keepAttached, type Attached } from "./attach";
   import type { Copy } from "./copy.svelte";
   import { canDictate, Dictation } from "./dictate.svelte";
+  import { held, look, store, swap } from "./held.svelte";
   import Icon from "./Icon.svelte";
+  import KeyChips from "./KeyChips.svelte";
+  import { mentioned } from "./keys";
   import { link } from "./link.svelte";
   import { mentions } from "./mention";
   import Menu from "./Menu.svelte";
@@ -216,6 +219,7 @@
     if (!deferrable || !(second * 1000 > Date.now())) return;
     const sent = text;
     const of = row;
+    if (!(await stored())) return;
     const { context } = await prompt();
     const done = await later(of, [second, context ? `${sent.trim()}\n\n${context}` : sent.trim()]);
     if (done && text === sent) {
@@ -344,9 +348,36 @@
     }
   }
 
+  let raw = false;
+
+  async function stored() {
+    try {
+      return await store(row.id, text, row.project);
+    } catch (e) {
+      link.problem = (e as Error).message;
+      return false;
+    }
+  }
+
   function pasted(event: ClipboardEvent) {
     const given = [...(event.clipboardData?.files ?? [])];
-    if (!given.length) return;
+    if (!given.length) {
+      const whole = event.clipboardData?.getData("text/plain") ?? "";
+      const asIs = raw;
+      raw = false;
+      const next = asIs ? whole : swap(row.id, whole);
+      if (next === whole) return;
+      event.preventDefault();
+      const only = held.get(row.id)?.find((key) => mentioned(key.name) === next.trim());
+      if (only && copy.head?.requests.some((r) => r.kind.kind === "other" && r.kind.subject === "secret-new")) {
+        view.key = { session: row.id, value: only.value };
+        return;
+      }
+      // Unlike a new value, this can be undone.
+      document.execCommand("insertText", false, next);
+      look(row.id, text, row.project).catch(() => {});
+      return;
+    }
     event.preventDefault();
     add(given);
   }
@@ -390,6 +421,7 @@
     if ((!text.trim() && !files.length) || loading || sending) return;
     const of = row.id;
     sending = true;
+    if (!(await stored())) return void (sending = false);
     const what = await prompt();
     const rewind = rewriting && copy.entries.some((e) => e.item.id === rewriting!.item) ? rewriting : null;
     if (rewind) {
@@ -420,10 +452,12 @@
     if (rewriting) remember(null);
     link.to(of, { submit: { prompt: what, when: place ?? when, terminal: null } });
     typed = "";
+    held.delete(of);
     give(was ?? { text: "", files: [] });
   }
 
   function pressed(event: KeyboardEvent) {
+    raw = event.shiftKey && event.code === "KeyV";
     if (hints.length) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         chosen = (chosen + (event.key === "ArrowDown" ? 1 : hints.length - 1)) % hints.length;
@@ -534,6 +568,7 @@
       {/each}
     </div>
   {/if}
+  <KeyChips owner={row.id} {text} project={row.project} write={(next) => { text = next; keep(); box.focus(); }} />
   {#if dictation.on}
     <p class="said" aria-live="polite">{text} <span class="mu">{dictation.text}</span></p>
     <div class="row">

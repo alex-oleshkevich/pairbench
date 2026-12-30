@@ -540,7 +540,8 @@ async fn own(
             "serverInfo": { "name": HOST, "version": env!("CARGO_PKG_VERSION") },
             "instructions": "The user may be on another device, often a phone, and cannot open paths or \
                 links to files on this machine. When they ask for a file, hand it over with the tool \
-                `artifact`, if you have it."
+                `artifact`, if you have it. `@secret:NAME` in their message stands for a secret kept outside \
+                the conversation: get it with the tool `secret`."
         })))
         .into_response(),
         "ping" => axum::Json(say(json!({}))).into_response(),
@@ -666,7 +667,9 @@ fn offered(desk: &Desk, session: &str) -> Vec<Value> {
              address on this computer to use in place of https://<site>, which adds the secret by itself. \
              Any other is only given if the user agrees. Ask for one that is missing with `site` for a \
              token of a web service, or without it for a value a program has to read. Never ask the user \
-             to write a secret into the conversation."
+             to write a secret into the conversation. `@secret:NAME` in a message of the user stands \
+             for the one with this name, kept here: ask for it by NAME, and never write the mention itself \
+             into a file or a command."
         ),
         json!({
             "name": { "type": "string", "description": "Such as SENTRY_TOKEN." },

@@ -18,6 +18,7 @@
   interface Props { item: Item }
   let { item }: Props = $props();
 
+  const SECRET = /@secret:([A-Za-z0-9_-]+)/;
   const TOOL = { running: t("идёт"), done: "", failed: t("ошибка"), declined: t("отклонено"), stopped: t("остановлено") };
 
   const handoff = $derived(item.id.startsWith("handoff-") && item.kind === "notice" ? item.text.split(" handed over to ") : null);
@@ -81,7 +82,7 @@
   <p class="item mu sm" data-item={item.id}>{said(auto.line)}</p>
 {:else if item.kind === "user"}
   <div class="item me" data-item={item.id}>
-    <div class="text">{named(whole ? item.text : short, link.rows)}</div>{#if short !== item.text}<button class="acc sm" aria-expanded={whole} onclick={() => (whole = !whole)}>{whole ? t("Свернуть") : t("Показать полностью")}</button>{/if}{#if attached.length}<span class="attached mu sm">{#each attached as name, n (n)}<span><Icon name="clip" size={12} />{plain(name)}</span>{/each}</span>{/if}
+    <div class="text">{#each named(whole ? item.text : short, link.rows).split(SECRET) as part, n (n)}{#if n % 2}<span class="key" title={t("Значение в хранилище секретов")}><Icon name="lock" size={12} />{part}</span>{:else}{part}{/if}{/each}</div>{#if short !== item.text}<button class="acc sm" aria-expanded={whole} onclick={() => (whole = !whole)}>{whole ? t("Свернуть") : t("Показать полностью")}</button>{/if}{#if attached.length}<span class="attached mu sm">{#each attached as name, n (n)}<span><Icon name="clip" size={12} />{plain(name)}</span>{/each}</span>{/if}
     <span class="again">
       <Menu label={t("Изменить сообщение")} class="ib">
         {#snippet button()}<Icon name="edit" size={14} />{/snippet}
@@ -173,6 +174,7 @@
 <style>
   .me { align-self: flex-end; max-width: 84%; padding: 7px 10px; border-radius: 7px; background: var(--bg); }
   .me { position: relative; justify-self: end; }
+  .key { display: inline-flex; align-items: center; gap: 4px; padding: 0 5px; border: 1px solid var(--ln); border-radius: 4px; background: var(--sf); font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
   .again { position: absolute; right: 100%; top: 2px; padding-right: 4px; opacity: 0; white-space: normal; }
   .me:hover .again, .again:focus-within { opacity: 1; }
   @media (hover: none) { .again { opacity: .6; } }

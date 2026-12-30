@@ -2,8 +2,10 @@
   import { untrack } from "svelte";
   import { askHost } from "./api";
   import Icon from "./Icon.svelte";
+  import { shapeOf, takeKeys } from "./keys";
   import { link } from "./link.svelte";
   import Markdown from "./Markdown.svelte";
+  import { view } from "./view.svelte";
   import { plain, said, t } from "./words";
   import type { Answer, Request } from "./wire";
 
@@ -37,6 +39,16 @@
     return { fresh: kind.subject === "secret-new", name, site: (site ?? "").trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "") };
   });
 
+  const shape = $derived(secret?.site ? shapeOf(secret.site) : undefined);
+  let shown = $state(false);
+  let field = $state<HTMLInputElement>();
+  $effect(() => {
+    if (!secret?.fresh || view.key?.session !== session) return;
+    value = view.key.value;
+    view.key = null;
+    field?.focus();
+  });
+
   async function save(event: SubmitEvent) {
     event.preventDefault();
     const project = link.rows.get(session)?.project;
@@ -51,7 +63,7 @@
       if (old?.projects.length && !old.projects.includes(project)) {
         throw new Error(t("Секрет {0} уже есть у других проектов. Добавьте этот проект в настройках секретов или отклоните запрос.", name));
       }
-      await askHost("set_secret", [name, { value, sites: site ? [site] : [], header: "", give: !site, projects: old ? old.projects : [project] }]);
+      await askHost("set_secret", [name, { value: takeKeys(value.trim()).keys[0]?.value ?? value, sites: site ? [site] : [], header: shape?.header ?? "", give: !site, projects: old ? old.projects : [project] }]);
       value = "";
       link.to(to, { answer: { request: id, answer: { allow: { command: null } }, remember: "once" } });
       if (to === session) write();
@@ -130,7 +142,8 @@
       {/if}
     </p>
     <form onsubmit={save}>
-      <label>{t("Значение")}<input class="field" type="password" bind:value required autocomplete="new-password" /></label>
+      <label>{t("Значение")}<span class="row value"><input class="field grow" type={shown ? "text" : "password"} bind:this={field} bind:value required autocomplete="new-password" spellcheck="false" /><button type="button" class="acc" aria-pressed={shown} onclick={() => (shown = !shown)}>{shown ? t("Скрыть") : t("Показать")}</button></span></label>
+      {#if shape?.page}<a class="sm" href={shape.page} target="_blank" rel="noreferrer">{t("Где взять: {0}", shape.page.replace("https://", ""))}</a>{/if}
       {#if error}<p class="er" role="alert">{error}</p>{/if}
       <div class="row">
         <button class="btn" disabled={busy}>{t("Сохранить")}</button>
@@ -183,6 +196,7 @@
 <style>
   pre { max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
   .row { flex-wrap: wrap; }
+  .value { flex-wrap: nowrap; }
   .plan { max-height: 40vh; overflow: auto; overflow-wrap: anywhere; }
   form { display: grid; gap: 8px; }
   label { display: grid; gap: 4px; font-size: 12px; font-weight: 500; }
