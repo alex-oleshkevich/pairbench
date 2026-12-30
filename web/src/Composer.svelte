@@ -513,13 +513,13 @@
   {#if editing}
     <p class="row note sm" role="status">
       <span class="grow">{t("Вы меняете сообщение из очереди.")}</span>
-      <button onclick={leaveQueued}>{t("Отменить")}</button>
+      <button disabled={sending} onclick={leaveQueued}>{t("Отменить")}</button>
     </p>
   {/if}
   {#if rewriting}
     <p class="row note sm" role="status">
       <span class="grow">{rewriting.files ? t("Вы меняете сообщение. После отправки всё, что ниже, исчезнет, файлы вернутся к тому времени.") : t("Вы меняете сообщение. После отправки всё, что ниже, исчезнет.")}</span>
-      <button onclick={keepAsItWas}>{t("Отменить")}</button>
+      <button disabled={sending} onclick={keepAsItWas}>{t("Отменить")}</button>
     </p>
   {/if}
   {#if planned.get(row.id)?.problem}<p class="er sm" role="alert">{planned.get(row.id)!.problem}</p>{/if}

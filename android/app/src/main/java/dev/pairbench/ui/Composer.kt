@@ -148,6 +148,7 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
     }
 
     fun giveUp() {
+        if (box.sending) return
         val before = editing?.before ?: rewriting?.before.orEmpty()
         if (editing != null) link.to(row.id, Do.edited())
         edit(null)

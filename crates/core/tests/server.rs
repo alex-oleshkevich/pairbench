@@ -648,6 +648,11 @@ fn a_talk_goes_back(mut desk: Desk) {
     assert!(desk.sessions[&id].items.iter().any(|i| i.id == red));
     desk.mock.say.send("Done").unwrap();
     desk.until("the end", |d| d.ended(&other) == 1);
+    let away = desk.dir.with_extension("away");
+    std::fs::rename(&desk.dir, &away).unwrap();
+    back(&mut desk).unwrap_err();
+    assert!(desk.sessions[&id].items.iter().any(|i| i.id == red));
+    std::fs::rename(&away, &desk.dir).unwrap();
     while desk.mock.asked.try_recv().is_ok() {}
     back(&mut desk).unwrap();
     assert!(!desk.sessions[&id].items.iter().any(|i| i.id == red));

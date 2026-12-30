@@ -308,8 +308,8 @@ impl Server {
                 lines.insert(0, what);
                 let text = lines.join("\n");
                 let done = match level {
-                    Level::Error => Err(text.clone()),
-                    _ => Ok(()),
+                    Level::Info => Ok(()),
+                    _ => Err(text.clone()),
                 };
                 this.say(News::PutBack(id.clone(), level, text, undo, undoing));
                 this.count(&id);

@@ -13,16 +13,18 @@ use axum::routing::{any, post};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use debil_core::bridge::HOST;
 use debil_core::customize::{McpConfig, McpServer, Scope};
-use debil_core::event::{self, Channel, Event, Mode, Prompt, Request, RequestKind};
+use debil_core::event::{self, Body, Channel, Event, Mode, Prompt, Request, RequestKind, TurnEnd};
 use debil_core::provider::supported_modes;
 use debil_core::server::{Ask, Do, NewSession, Own, Place};
 use debil_core::session::When;
-use debil_core::store::{SessionMeta, read_json, write_json};
+use debil_core::store::{SessionMeta, write_json};
 use futures_util::{StreamExt as _, stream};
 use serde_json::{Value, json};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::os::unix::fs::OpenOptionsExt as _;
+use std::fs::Permissions;
+use std::io::ErrorKind;
+use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -63,59 +65,118 @@ fn cover_text(text: &mut String, hidden: &[String]) -> bool {
     found
 }
 
-/// How much of the end of a text could go on as a secret.
-fn unfinished(text: &str, hidden: &[String]) -> usize {
-    let starts = hidden.iter().flat_map(|secret| {
-        secret
-            .char_indices()
-            .skip(1)
-            .map(move |(end, _)| &secret[..end])
-    });
-    let found = starts.filter(|start| text.ends_with(*start));
-    found.map(str::len).max().unwrap_or(0)
+/// Covers what is sure and leaves in `text` the end that may go on as a secret.
+fn cover_start(text: &mut String, hidden: &[String]) -> String {
+    let mut done = String::with_capacity(text.len());
+    let mut rest = text.as_str();
+    while let Some(next) = rest.chars().next() {
+        let goes_on = |secret: &String| secret.len() > rest.len() && secret.starts_with(rest);
+        if hidden.iter().any(goes_on) {
+            break;
+        }
+        match hidden.iter().find(|secret| rest.starts_with(*secret)) {
+            Some(secret) => {
+                done.push_str("••••");
+                rest = &rest[secret.len()..];
+            }
+            None => {
+                done.push(next);
+                rest = &rest[next.len_utf8()..];
+            }
+        }
+    }
+    *text = rest.to_owned();
+    done
 }
 
-/// Where the texts are that hold a secret, as JSON pointers.
-fn found(value: &Value, hidden: &[String], at: String, all: &mut Vec<String>) {
+fn cover_value(value: &mut Value, hidden: &[String]) {
     match value {
         Value::String(text) => {
-            if hidden.iter().any(|secret| text.contains(secret.as_str())) {
-                all.push(at);
-            }
+            cover_text(text, hidden);
         }
-        Value::Array(list) => {
-            for (place, one) in list.iter().enumerate() {
-                found(one, hidden, format!("{at}/{place}"), all);
-            }
-        }
-        Value::Object(map) => {
-            for (key, one) in map {
-                let key = key.replace('~', "~0").replace('/', "~1");
-                found(one, hidden, format!("{at}/{key}"), all);
-            }
-        }
+        Value::Array(list) => list.iter_mut().for_each(|one| cover_value(one, hidden)),
+        Value::Object(map) => map.values_mut().for_each(|one| cover_value(one, hidden)),
         _ => {}
     }
 }
 
-fn covered(event: Event, hidden: &[String]) -> Event {
-    let Ok(mut value) = serde_json::to_value(&event) else {
-        return event;
+/// Ids, folders and paths stay, because the core and the agent go by them.
+fn covered(mut event: Event, hidden: &[String]) -> Event {
+    let hide = |text: &mut String| {
+        cover_text(text, hidden);
     };
-    let mut all = vec![];
-    found(&value, hidden, String::new(), &mut all);
-    let mut clean = event;
-    for at in all {
-        let mut next = value.clone();
-        if let Some(Value::String(text)) = next.pointer_mut(&at) {
-            cover_text(text, hidden);
+    match &mut event {
+        Event::Item(item) => match &mut item.body {
+            Body::User(prompt) => {
+                hide(&mut prompt.text);
+                hide(&mut prompt.context);
+                prompt.goal.iter_mut().for_each(hide);
+            }
+            Body::Assistant { text } | Body::Thought { text } | Body::Notice { text, .. } => {
+                hide(text)
+            }
+            Body::Tool(tool) => {
+                hide(&mut tool.title);
+                hide(&mut tool.output);
+                hide(&mut tool.diff);
+                cover_value(&mut tool.input, hidden);
+            }
+        },
+        Event::Plan { entries } => entries.iter_mut().for_each(|entry| hide(&mut entry.text)),
+        Event::Request(request) => {
+            hide(&mut request.title);
+            hide(&mut request.reason);
+            let options = request.options.iter_mut();
+            options.for_each(|option| hide(&mut option.label));
+            match &mut request.kind {
+                RequestKind::Command { command: text, .. }
+                | RequestKind::Outside { command: text, .. }
+                | RequestKind::Edit { diff: text, .. }
+                | RequestKind::Plan { text }
+                | RequestKind::Link { url: text }
+                | RequestKind::Other { detail: text, .. } => hide(text),
+                RequestKind::Questions { questions } => {
+                    for question in questions {
+                        hide(&mut question.header);
+                        hide(&mut question.text);
+                        for (label, about) in &mut question.options {
+                            hide(label);
+                            hide(about);
+                        }
+                    }
+                }
+                RequestKind::Read { .. } => {}
+            }
         }
-        // A word of the format itself, such as the status of a tool, may read like a secret.
-        if let Ok(event) = serde_json::from_value(next.clone()) {
-            (clean, value) = (event, next);
+        Event::Tasks { tasks } => tasks.iter_mut().for_each(|task| hide(&mut task.title)),
+        Event::Servers { servers } => {
+            for server in servers {
+                hide(&mut server.error);
+                hide(&mut server.log);
+            }
         }
+        Event::Delta { text, .. } | Event::Title { text } | Event::Status { text } => hide(text),
+        Event::TurnEnded {
+            end: TurnEnd::Failed(text),
+        }
+        | Event::Stopped { error: Some(text) } => hide(text),
+        Event::TurnStarted
+        | Event::Snapshot { .. }
+        | Event::Cut { .. }
+        | Event::Limits { .. }
+        | Event::RequestClosed { .. }
+        | Event::Usage(_)
+        | Event::TurnEnded { .. }
+        | Event::ProviderSession { .. }
+        | Event::Models { .. }
+        | Event::AgentModes { .. }
+        | Event::AgentOptions { .. }
+        | Event::ModelRefused { .. }
+        | Event::Commands { .. }
+        | Event::ModeChanged { .. }
+        | Event::Stopped { .. } => {}
     }
-    clean
+    event
 }
 
 #[derive(Default)]
@@ -127,16 +188,30 @@ pub struct Tools {
 }
 
 impl Tools {
-    pub fn open(kept: PathBuf) -> Self {
+    pub fn open(kept: PathBuf) -> Result<Self> {
+        let hidden = match std::fs::read(&kept) {
+            Err(error) if error.kind() == ErrorKind::NotFound => vec![],
+            // It is made empty before the first value is written.
+            Ok(bytes) if bytes.is_empty() => vec![],
+            bytes => bytes
+                .map_err(anyhow::Error::from)
+                .and_then(|bytes| Ok(serde_json::from_slice(&bytes)?))
+                .with_context(|| {
+                    format!(
+                        "{} tells which secrets to cover in conversations, and it cannot be read",
+                        kept.display()
+                    )
+                })?,
+        };
         let shared = Shared {
-            hidden: read_json(&kept).unwrap_or_default(),
+            hidden,
             ..Shared::default()
         };
-        Self {
+        Ok(Self {
             kept,
             shared: Mutex::new(shared),
             next: AtomicU64::new(0),
-        }
+        })
     }
 
     fn shared(&self) -> MutexGuard<'_, Shared> {
@@ -168,11 +243,11 @@ impl Tools {
                 Event::Delta { id, channel, text } => {
                     let end = ends.remove(&id).map(|(_, end)| end);
                     let mut text = end.unwrap_or_default() + &text;
-                    cover_text(&mut text, hidden);
-                    let end = text.split_off(text.len() - unfinished(&text, hidden));
-                    if !end.is_empty() {
-                        ends.insert(id.clone(), (channel, end));
+                    let sure = cover_start(&mut text, hidden);
+                    if !text.is_empty() {
+                        ends.insert(id.clone(), (channel, text));
                     }
+                    let text = sure;
                     all.push(Event::Delta { id, channel, text });
                     continue;
                 }
@@ -180,11 +255,8 @@ impl Tools {
                 Event::Cut { .. } => ends.clear(),
                 Event::TurnEnded { .. } => {
                     let ends = std::mem::take(&mut ends).into_iter();
-                    all.extend(ends.map(|(id, (channel, text))| Event::Delta {
-                        id,
-                        channel,
-                        text,
-                    }));
+                    let ends = ends.map(|(id, (channel, text))| Event::Delta { id, channel, text });
+                    all.extend(ends.map(|end| covered(end, hidden)));
                 }
                 _ => {}
             }
@@ -210,7 +282,8 @@ impl Tools {
             hidden.sort_by_key(|secret| Reverse(secret.len()));
             // A file that is replaced keeps who may read it.
             let mut own = std::fs::OpenOptions::new();
-            own.create(true).append(true).mode(0o600).open(&self.kept)?;
+            let file = own.create(true).append(true).mode(0o600).open(&self.kept)?;
+            file.set_permissions(Permissions::from_mode(0o600))?;
             write_json(&self.kept, &hidden)?;
             shared.hidden = hidden;
         }
@@ -661,8 +734,8 @@ async fn secret_for(
         "This is not a name."
     );
     ensure!(
-        !desk.tools.hides(why) && !desk.tools.hides(site),
-        "Do not write a secret into `why` or `site`."
+        ![name, why, site].iter().any(|text| desk.tools.hides(text)),
+        "Do not write a secret into `name`, `why` or `site`."
     );
     let project = desk.meta(session).context("The session is gone.")?;
     let grant = (session.to_owned(), name.to_owned());
@@ -976,13 +1049,12 @@ async fn answer_of(desk: &Desk, id: &str, args: &Value) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use debil_core::event::{Body, Item};
-    use std::os::unix::fs::PermissionsExt as _;
+    use debil_core::event::Item;
 
     #[test]
     fn a_given_secret_is_covered_wherever_it_stands() {
         let dir = tempfile::tempdir().unwrap();
-        let tools = Tools::open(dir.path().join("given.json"));
+        let tools = Tools::open(dir.path().join("given.json")).unwrap();
         let event = |text: &str| {
             let text = text.into();
             Event::Item(Item::new("a", None, Body::Assistant { text }))
@@ -998,7 +1070,7 @@ mod tests {
     #[test]
     fn a_secret_in_pieces_is_covered() {
         let dir = tempfile::tempdir().unwrap();
-        let tools = Tools::open(dir.path().join("given.json"));
+        let tools = Tools::open(dir.path().join("given.json")).unwrap();
         tools.conceal("pässword-1").unwrap();
         let said = |pieces: &[(&str, &str)]| {
             let pieces = pieces.iter().map(|(id, text)| Event::Delta {
@@ -1024,13 +1096,22 @@ mod tests {
         assert_eq!(all["a"], "it is ••••!");
         assert_eq!(all["b"], "p");
         assert_eq!(said(&[("a", "a cap")])["a"], "a cap");
+        tools.conceal("pässword-1-more").unwrap();
+        let all = said(&[
+            ("a", "pässword-1"),
+            ("a", "-more"),
+            ("b", "pässword-1"),
+            ("b", "-m"),
+        ]);
+        assert_eq!(all["a"], "••••");
+        assert_eq!(all["b"], "••••-m");
     }
 
     #[test]
     fn what_was_given_is_covered_after_a_start() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("given.json");
-        let tools = Tools::open(file.clone());
+        let tools = Tools::open(file.clone()).unwrap();
         assert!(tools.conceal("abc").is_err());
         for value in ["first-1", "first-1-and-more", "done"] {
             tools.conceal(value).unwrap();
@@ -1042,12 +1123,25 @@ mod tests {
         };
         let mode = file.metadata().unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
-        let again = Tools::open(file);
+        let again = Tools::open(file.clone()).unwrap();
         let said = tool("done", "first-1-and-more first-1 done");
         assert_eq!(
             again.hide("s", vec![said]),
             [tool("done", "•••• •••• ••••")]
         );
         assert!(again.hides("it is first-1"));
+        for event in [
+            Event::Snapshot {
+                dir: "/work/done".into(),
+                tree: "first-1".into(),
+            },
+            Event::RequestClosed {
+                id: "first-1".into(),
+            },
+        ] {
+            assert_eq!(again.hide("s", vec![event.clone()]), [event]);
+        }
+        std::fs::write(&file, "[").unwrap();
+        assert!(Tools::open(file).is_err());
     }
 }

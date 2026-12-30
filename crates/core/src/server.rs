@@ -686,13 +686,22 @@ impl Server {
             if files && let Some(other) = this.sessions.beside(&id, &back.folders()) {
                 return reply.give(this, Err(format!("Nothing was put back. {other}")));
             }
-            this.with(&id, |s, store| s.rewind(&item, store));
-            if files && !back.folders().is_empty() {
-                this.put_back_then(&id, back, |this, done| {
-                    reply.give(this, done.map(|()| String::new()));
+            let of = id.clone();
+            // The conversation still knows how the files were, in case they cannot be put back.
+            let cut = move |this: &mut Self, done: Result<(), String>| {
+                let runs = this.sessions.find(&of).is_none_or(|s| s.is_running());
+                let done = done.and_then(|()| match runs {
+                    true => Err("The agent works again, so the conversation stays.".into()),
+                    false => Ok(String::new()),
                 });
-            } else {
-                reply.give(this, Ok(String::new()));
+                if done.is_ok() {
+                    this.with(&of, |s, store| s.rewind(&item, store));
+                }
+                reply.give(this, done);
+            };
+            match files && !back.folders().is_empty() {
+                true => this.put_back_then(&id, back, cut),
+                false => cut(this, Ok(())),
             }
         });
     }

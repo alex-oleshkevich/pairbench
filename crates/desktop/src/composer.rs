@@ -832,12 +832,13 @@ impl Composer {
         if !self.can_send(cx) || self.rewinding {
             return;
         }
+        let prompt = self.prompt(cx);
         let Some(rewriting) = self.rewriting(cx) else {
-            return self.deliver(now, false, window, cx);
+            return self.deliver(prompt, now, false, window, cx);
         };
         let items = self.hub.read(cx).items(&self.session);
         if !items.iter().any(|(item, _)| item.id == rewriting.item) {
-            return self.deliver(now, true, window, cx);
+            return self.deliver(prompt, now, true, window, cx);
         }
         let Some(row) = self.hub.read(cx).rows.get(&self.session) else {
             return;
@@ -855,7 +856,7 @@ impl Composer {
             let _ = this.update_in(cx, |this, window, cx| {
                 this.rewinding = false;
                 match answer {
-                    Ok(Ok(_)) => this.deliver(now, true, window, cx),
+                    Ok(Ok(_)) => this.deliver(prompt, now, true, window, cx),
                     Ok(Err(problem)) => this.hub.update(cx, |hub, cx| hub.problem(problem, cx)),
                     Err(_) => {}
                 }
@@ -866,8 +867,14 @@ impl Composer {
         cx.notify();
     }
 
-    fn deliver(&mut self, now: bool, rewritten: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let prompt = self.prompt(cx);
+    fn deliver(
+        &mut self,
+        prompt: impl Future<Output = (Prompt, Vec<String>)> + 'static,
+        now: bool,
+        rewritten: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let editing = self.queued(cx);
         let drafts = cx.default_global::<Drafts>();
         let draft = drafts.0.entry(self.session.clone()).or_default();
@@ -1851,6 +1858,7 @@ impl Render for Composer {
                 .child(
                     quiet("keep-message", cx)
                         .label(t("Отменить"))
+                        .disabled(self.rewinding)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.keep_as_it_was(window, cx)
                         })),
@@ -1944,6 +1952,7 @@ impl Render for Composer {
             .child(
                 Textarea::new(&self.input)
                     .appearance(false)
+                    .readonly(self.rewinding)
                     .aria_label(t("Сообщение агенту"))
                     .on_paste(move |item, _, cx| {
                         entity

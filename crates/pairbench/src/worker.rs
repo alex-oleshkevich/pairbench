@@ -571,21 +571,25 @@ impl Desk {
 
     /// Notes that the session was told to work, and says if its worktree was tidied away.
     fn missing_tree(&self, what: &What) -> Option<(String, WorktreeInfo)> {
-        let What::Ask(Ask::To(id, what)) = what else {
-            return None;
+        let works = match what {
+            What::Ask(Ask::To(_, what)) => matches!(
+                what,
+                Do::Submit { .. }
+                    | Do::SendNow(_)
+                    | Do::ResumeQueue
+                    | Do::Implement
+                    | Do::Review(_)
+            ),
+            What::Own(Own::Rewind { files, .. }) => *files,
+            _ => false,
         };
-        let works = matches!(
-            what,
-            Do::Submit { .. } | Do::SendNow(_) | Do::ResumeQueue | Do::Implement | Do::Review(_)
-        );
-        if !works {
-            return None;
-        }
+        let id = about(what).filter(|_| works)?;
         let meta = self.meta(id)?;
         let mut state = self.state();
         state.told.retain(|_, time| time.elapsed() < JUST);
         state.told.insert(id.clone(), Instant::now());
-        if !matches!(what, Do::Submit { prompt, .. } if prompt.text == COMPACT) {
+        if !matches!(what, What::Ask(Ask::To(_, Do::Submit { prompt, .. })) if prompt.text == COMPACT)
+        {
             state.compacted.remove(id);
             // Who writes to a session that was put off wants it back now.
             if meta
@@ -635,6 +639,13 @@ impl Desk {
     }
 }
 
+fn about(what: &What) -> Option<&String> {
+    match what {
+        What::Ask(Ask::To(id, _)) | What::Own(Own::Rewind { session: id, .. }) => Some(id),
+        _ => None,
+    }
+}
+
 fn has_answer(ask: &Ask) -> bool {
     let inner = |what: &Do| {
         matches!(
@@ -652,7 +663,7 @@ pub async fn run(config: Config, stop: impl Future<Output = ()>) -> Result<()> {
     let mut runtime = Runtime::new();
     runtime.browser = Some(browser.clone());
     runtime.android = Some(android.clone());
-    let tools = Arc::new(Tools::open(config.data.join("given.json")));
+    let tools = Arc::new(Tools::open(config.data.join("given.json"))?);
     let own = tools.clone();
     runtime.given = Some(Arc::new(move |meta| own.servers(meta)));
     let own = tools.clone();
@@ -785,9 +796,7 @@ pub async fn run(config: Config, stop: impl Future<Output = ()>) -> Result<()> {
         .boxed()
     };
     let begin = |work: Work, held: &mut HashMap<String, Vec<Work>>| {
-        if let What::Ask(Ask::To(id, _)) = &work.what
-            && let Some(waiting) = held.get_mut(id)
-        {
+        if let Some(waiting) = about(&work.what).and_then(|id| held.get_mut(id)) {
             waiting.push(work);
             return None;
         }
