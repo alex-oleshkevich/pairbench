@@ -641,8 +641,14 @@ impl Desk {
 
 fn about(what: &What) -> Option<&String> {
     match what {
-        What::Ask(Ask::To(id, _)) | What::Own(Own::Rewind { session: id, .. }) => Some(id),
-        _ => None,
+        What::Ask(Ask::To(id, _))
+        | What::Own(
+            Own::Switch { session: id, .. }
+            | Own::Rewind { session: id, .. }
+            | Own::Raise { session: id, .. }
+            | Own::Lower { session: id, .. },
+        ) => Some(id),
+        What::Ask(_) | What::Own(Own::Import { .. } | Own::Adopt { .. }) => None,
     }
 }
 
