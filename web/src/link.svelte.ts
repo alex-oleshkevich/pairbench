@@ -8,6 +8,8 @@ import { said, t, titled } from "./words";
 
 const KEY = "pairbench.key";
 const OUTBOX = "pairbench.outbox";
+/** A code that is not spent yet: a phone drops the page while another app is open. */
+export const PAIR = "pairbench.pair";
 /** Of this tab only, so that a reload stays where it was. */
 const OPEN = "pairbench.open";
 /** The host says something every ten seconds. */
@@ -75,7 +77,7 @@ class Link {
   heardWorker: ((worker: Worker, old: Worker | undefined) => void) | null = null;
   problem: string | null = $state(null);
   /** From a link or a QR code that lets this device in. */
-  code = given.get("pair") ?? "";
+  code = given.get("pair") ?? sessionStorage.getItem(PAIR) ?? "";
 
   #copies = new Map<string, Copy>();
   #answers = new Map<string, (answer: Result) => void>();
@@ -94,8 +96,10 @@ class Link {
     addEventListener("storage", (e) => {
       if (e.key === OUTBOX) this.commands = [...stored(), ...this.commands.filter((c) => c.secret)];
     });
-    if (this.code) this.state = "refused";
-    else this.#connect();
+    if (this.code) {
+      sessionStorage.setItem(PAIR, this.code);
+      this.state = "refused";
+    } else this.#connect();
     setInterval(() => this.#send("beat"), 10_000);
     addEventListener("online", () => this.#hurry());
     document.addEventListener("visibilitychange", () => {

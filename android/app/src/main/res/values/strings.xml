@@ -284,7 +284,7 @@
     <string name="enter_pin">Введите на новом устройстве PIN или откройте на нём ссылку:</string>
     <string name="code_valid">Код одноразовый, действует ещё %1$s.</string>
     <string name="connect_title">Подключение к хосту</string>
-    <string name="connect_about">Адрес хоста и PIN из «Настройки → Устройства» на подключённом устройстве или из команды pairbench pair. Можно вставить ссылку целиком.</string>
+    <string name="connect_about">Адрес хоста и PIN из «Настройки → Устройства» на подключённом устройстве или из команды pairbench pair. Можно вставить ссылку целиком или навести камеру телефона на QR-код.</string>
     <string name="host_address">Адрес хоста</string>
     <string name="host_hint">host.tail1a2b.ts.net</string>
     <string name="pin_hint">6 цифр</string>
