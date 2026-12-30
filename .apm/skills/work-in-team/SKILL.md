@@ -27,4 +27,4 @@ A worker has none of your context. `spec-precision` sizes the brief; on top of i
 
 ## Done
 
-The diff is read and its findings fixed, the live check passed, the issue has a note and is closed, the worktree and branch are gone.
+The diff is read and its findings fixed, the live check passed and its criteria are marked in Denrei, the pull request is approved on its current commit, green and merged, the issue has a closing comment, the worktree and branch are gone.
