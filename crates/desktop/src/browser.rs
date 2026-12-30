@@ -263,6 +263,9 @@ impl Screen {
 
     /// Keys that are not text. Text comes through the input method.
     pub fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.focus.is_focused(window) {
+            return;
+        }
         let stroke = &event.keystroke;
         let m = stroke.modifiers;
         if stroke.key == "escape" && m.shift {
@@ -1318,16 +1321,18 @@ impl Browser {
             .child(picture)
             .when_some(here, |this, url| {
                 this.child(
-                    ui::plain("open-here", t("Открыть на этом устройстве"))
-                        .icon(IconName::ExternalLink)
-                        .on_click(
-                            cx.listener(move |this, _, _, cx| this.open_here(url.clone(), cx)),
-                        ),
+                    icon(
+                        "open-here",
+                        IconName::ExternalLink,
+                        t("Открыть на этом устройстве"),
+                        cx,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| this.open_here(url.clone(), cx))),
                 )
             })
     }
 
-    fn stage(&self, about: Option<&Rc<About>>, cx: &mut Context<Self>) -> Div {
+    fn stage(&self, about: Option<&Rc<About>>, window: &Window, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
         let page = about.and_then(|about| about.open());
         let image = self.screen.read(cx).image.clone();
@@ -1346,7 +1351,7 @@ impl Browser {
             .overflow_hidden()
             .bg(p.bg)
             .track_focus(&focus)
-            .key_context("Screen")
+            .when(focus.is_focused(window), |this| this.key_context("Screen"))
             .on_key_down(move |event, window, cx| {
                 screen.update(cx, |screen, cx| screen.key(event, window, cx))
             })
@@ -1669,7 +1674,9 @@ impl Browser {
                 .track_focus(&self.dialog_focus)
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                     if event.keystroke.key == "enter" {
-                        this.answer(true, window, cx);
+                        if this.dialog_focus.is_focused(window) {
+                            this.answer(true, window, cx);
+                        }
                         cx.stop_propagation();
                     }
                 }))
@@ -1831,7 +1838,7 @@ impl Browser {
 }
 
 impl Render for Browser {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let about = self.about.clone();
         let many = about.as_deref().filter(|about| about.tabs.len() > 1);
         v_flex()
@@ -1850,7 +1857,7 @@ impl Render for Browser {
             .children(many.map(|about| self.pages(about, cx)))
             .child(self.tools(about.as_deref(), cx))
             .children(notes(&self.screen, cx))
-            .child(self.stage(about.as_ref(), cx))
+            .child(self.stage(about.as_ref(), window, cx))
             .when(self.logged, |this| this.child(self.console(cx)))
     }
 }
