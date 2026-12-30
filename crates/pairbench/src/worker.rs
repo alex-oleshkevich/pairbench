@@ -801,7 +801,19 @@ pub async fn run(config: Config, stop: impl Future<Output = ()>) -> Result<()> {
             return None;
         }
         let Some((id, tree)) = desk.missing_tree(&work.what) else {
-            return Some(carry_out(work));
+            let What::Own(Own::Rewind { session, .. }) = &work.what else {
+                return Some(carry_out(work));
+            };
+            // An agent must not begin while git puts the files back.
+            let (id, back) = (session.clone(), back.clone());
+            held.insert(id.clone(), vec![]);
+            let done = carry_out(work);
+            let done = async move {
+                let done = done.await;
+                let _ = back.send((id, None));
+                done
+            };
+            return Some(done.boxed());
         };
         held.insert(id.clone(), vec![work]);
         let (desk, back) = (desk.clone(), back.clone());
@@ -858,7 +870,7 @@ pub async fn run(config: Config, stop: impl Future<Output = ()>) -> Result<()> {
             Some((id, failed)) = came_back.recv() => {
                 for work in held.remove(&id).unwrap_or_default() {
                     match &failed {
-                        None => answers.push(carry_out(work)),
+                        None => answers.extend(begin(work, &mut held)),
                         Some(why) => {
                             let why = format!("The worktree could not be made again: {why}");
                             end((work.number, work.tell, Err(why)), &mut running);

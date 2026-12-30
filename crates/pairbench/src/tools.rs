@@ -35,6 +35,7 @@ use tokio::sync::oneshot;
 
 const PING: Duration = Duration::from_secs(10);
 const LONGEST: Duration = Duration::from_secs(50 * 60);
+const SHORTEST: usize = 4;
 const ASKED: &str = "pairbench-";
 const HOLDS: &str =
     "The task holds a secret. Name the secret instead, the other agent asks for it itself.";
@@ -189,7 +190,7 @@ pub struct Tools {
 
 impl Tools {
     pub fn open(kept: PathBuf) -> Result<Self> {
-        let hidden = match std::fs::read(&kept) {
+        let mut hidden: Vec<String> = match std::fs::read(&kept) {
             Err(error) if error.kind() == ErrorKind::NotFound => vec![],
             // It is made empty before the first value is written.
             Ok(bytes) if bytes.is_empty() => vec![],
@@ -203,6 +204,8 @@ impl Tools {
                     )
                 })?,
         };
+        hidden.retain(|secret| secret.len() >= SHORTEST);
+        hidden.sort_by_key(|secret| Reverse(secret.len()));
         let shared = Shared {
             hidden,
             ..Shared::default()
@@ -272,7 +275,7 @@ impl Tools {
     fn conceal(&self, value: &str) -> Result<()> {
         let whole = value.trim();
         ensure!(
-            whole.len() >= 4,
+            whole.len() >= SHORTEST,
             "The value is too short to be covered in the conversation, so it is not given."
         );
         let mut shared = self.shared();
@@ -1141,6 +1144,14 @@ mod tests {
         ] {
             assert_eq!(again.hide("s", vec![event.clone()]), [event]);
         }
+        std::fs::write(&file, r#"["", "first-1"]"#).unwrap();
+        let odd = Tools::open(file.clone()).unwrap();
+        let said = |text: &str| Event::Delta {
+            id: "a".into(),
+            channel: Channel::Assistant,
+            text: text.into(),
+        };
+        assert_eq!(odd.hide("s", vec![said("a first-1.")]), [said("a ••••.")]);
         std::fs::write(&file, "[").unwrap();
         assert!(Tools::open(file).is_err());
     }
