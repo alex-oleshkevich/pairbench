@@ -1333,8 +1333,7 @@ impl Terminals {
                     .rounded(px(4.))
                     .when(on, |this| this.bg(p.hover))
                     .child(
-                        div()
-                            .id(("terminal-tab", n))
+                        ui::reachable(div().id(("terminal-tab", n)), cx)
                             .role(Role::Tab)
                             .aria_selected(on)
                             .aria_label(SharedString::from(tab.name.clone()))

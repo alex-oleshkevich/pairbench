@@ -296,10 +296,9 @@ impl Bench {
                         }
                         None => cx.new(|cx| Work::new(id.clone(), hub.clone(), window, cx)),
                     };
-                    Page::Session {
-                        talk: Talk::new(id, &hub, window, cx),
-                        work,
-                    }
+                    let talk = Talk::new(id, &hub, window, cx);
+                    talk.composer.focus_handle(cx).focus(window, cx);
+                    Page::Session { talk, work }
                 }
             }
         } else {

@@ -608,8 +608,7 @@ impl Feed {
             .rounded(px(7.))
             .overflow_hidden()
             .child(
-                h_flex()
-                    .id(SharedString::from(format!("fold-{id}")))
+                ui::reachable(h_flex().id(SharedString::from(format!("fold-{id}"))), cx)
                     .role(Role::Button)
                     .aria_expanded(open)
                     .min_h(px(28.))
