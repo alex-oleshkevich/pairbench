@@ -264,8 +264,10 @@ impl Flows {
 
     pub fn seen(&self, id: &str) {
         self.change(id, |run| {
-            // It stays among the last ones, or it would go while somebody reads it.
-            (run.seen, run.since) = (true, now());
+            if run.unseen() {
+                // It stays among the last ones, or it would go while somebody reads it.
+                (run.seen, run.since) = (true, now());
+            }
         });
     }
 
@@ -826,7 +828,10 @@ mod tests {
             told.contains(&format!(r#""id":"{id}""#))
         };
         assert!(told("a") && told("c"));
+        flows.seen("a");
         flows.seen("c");
+        let since = |id: &str| flows.inner().runs[id].since;
+        assert!(since("a") == 0 && since("c") > 0);
         assert_eq!(flows.failed(), 0);
         assert!(told("a") && told("c"));
     }
