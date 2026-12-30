@@ -11,7 +11,7 @@ use gpui_kit::component::radio::Radio;
 use gpui_kit::component::{Disableable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use pairbench::vault::Secret;
+use pairbench::vault::{Secret, is_for};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -127,7 +127,20 @@ pub fn open(
         .spawn(cx, async move |cx| {
             let said = work.await;
             let _ = cx.update(|window, cx| match said {
-                Ok(vault) => drop(show(name, given, Rc::new(vault), hub, window, cx)),
+                Ok(vault) => {
+                    let old = name.as_ref().and_then(|name| vault.secrets.get(name));
+                    let asker = given.projects.first();
+                    if let (Some(name), Some(old), Some(project)) = (&name, old, asker)
+                        && !is_for(&old.projects, project)
+                    {
+                        let words = fill(
+                            "Секрет {0} уже есть у других проектов. Добавьте этот проект в настройках секретов или отклоните запрос.",
+                            &[name],
+                        );
+                        return hub.update(cx, |hub, cx| hub.problem(words, cx));
+                    }
+                    drop(show(name, given, Rc::new(vault), hub, window, cx))
+                }
                 Err(error) => hub.update(cx, |hub, cx| hub.problem(error.to_string(), cx)),
             });
         })
@@ -191,7 +204,11 @@ impl SecretForm {
     ) -> Self {
         let old = name.as_ref().and_then(|name| vault.secrets.get(name));
         let fixed = old.is_some();
-        let value = given.value.clone();
+        let value = if fixed {
+            String::new()
+        } else {
+            given.value.clone()
+        };
         let old = old.cloned().unwrap_or(given);
         let called = name.unwrap_or_default();
         let empty = if fixed {
