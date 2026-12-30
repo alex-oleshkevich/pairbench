@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answered, arrows, named, asksOnly, flowNews, localOnly, planFile, projectName, ready, refusal, reply, review, shelf, sideStart, stopped, written } from "../src/rules.ts";
-import type { Item, Row, Worker } from "../src/wire.ts";
+import { answered, arrows, named, asksOnly, flowNews, localOnly, newsRun, planFile, projectName, ready, refusal, reply, review, shelf, sideStart, stopped, written } from "../src/rules.ts";
+import type { FlowRun, Item, Row, Worker } from "../src/wire.ts";
 
 const row = (more: Partial<Row>) => ({ state: "ready", archived: false, folder: null, ...more }) as Row;
 
@@ -58,6 +58,14 @@ test("a workflow that newly waits or failed is told once", () => {
   assert.equal(flowNews(worker(0, 0), worker(0, 1)), "failed");
   assert.equal(flowNews(worker(1, 1), worker(1, 0)), null);
   assert.equal(flowNews(undefined, worker(1, 1)), null);
+});
+
+test("the news of a workflow is about its last run in that state", () => {
+  const run = (id: string, state: FlowRun["state"], since: number, to?: number) => ({ id, state, since, done: to ? [{ to }] : [] }) as unknown as FlowRun;
+  const runs = [run("late", "failed", 1, 9), run("early", "failed", 5, 6), run("asks", "waiting", 7), run("broken", "interrupted", 8), run("goes", "running", 10), { ...run("known", "failed", 11), seen: true }];
+  assert.equal(newsRun(runs, "failed")?.id, "late");
+  assert.equal(newsRun(runs, "waiting")?.id, "broken");
+  assert.equal(newsRun([], "failed"), undefined);
 });
 
 test("a side chat begins after what it took over", () => {

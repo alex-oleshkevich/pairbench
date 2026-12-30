@@ -134,6 +134,10 @@ impl Run {
             State::Running | State::Waiting | State::Interrupted
         )
     }
+
+    fn unseen(&self) -> bool {
+        self.state == State::Failed && !self.seen
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -255,12 +259,16 @@ impl Flows {
 
     pub fn failed(&self) -> usize {
         let inner = self.inner();
-        let failed = |run: &&Run| run.state == State::Failed && !run.seen;
-        inner.runs.values().filter(failed).count()
+        inner.runs.values().filter(|run| run.unseen()).count()
     }
 
     pub fn seen(&self, id: &str) {
-        self.change(id, |run| run.seen = true);
+        self.change(id, |run| {
+            if run.unseen() {
+                // It stays among the last ones, or it would go while somebody reads it.
+                (run.seen, run.since) = (true, now());
+            }
+        });
     }
 
     pub fn list(&self, projects: &[PathBuf], trusted: impl Fn(&Path) -> bool) -> Value {
@@ -286,7 +294,13 @@ impl Flows {
         }
         self.remember(&inner.memory);
         let mut runs: Vec<Run> = inner.runs.values().cloned().collect();
-        runs.sort_by_key(|run| (!run.goes_on(), std::cmp::Reverse(run.started)));
+        runs.sort_by_key(|run| {
+            let over = !run.goes_on() && !run.unseen();
+            let last = run.done.last().map_or(0, |done| done.to).max(run.since);
+            // One that goes on keeps its place with each step.
+            let at = if over { last } else { run.started };
+            (over, std::cmp::Reverse(at))
+        });
         runs.truncate(TOLD_RUNS);
         for done in runs.iter_mut().flat_map(|run| &mut run.done) {
             done.output = tail(&done.output, TOLD_OUTPUT).to_owned();
@@ -800,7 +814,25 @@ mod tests {
         assert_eq!(flows.inner().runs["b"].state, State::Done);
         assert_eq!(flows.waiting(), 1);
         assert_eq!(flows.failed(), 1);
+        for started in 1..=TOLD_RUNS as u64 {
+            let run = Run {
+                id: started.to_string(),
+                state: State::Done,
+                since: started,
+                ..Run::default()
+            };
+            flows.inner().runs.insert(run.id.clone(), run);
+        }
+        let told = |id: &str| {
+            let told = flows.list(&[], |_| true)["runs"].to_string();
+            told.contains(&format!(r#""id":"{id}""#))
+        };
+        assert!(told("a") && told("c"));
+        flows.seen("a");
         flows.seen("c");
+        let since = |id: &str| flows.inner().runs[id].since;
+        assert!(since("a") == 0 && since("c") > 0);
         assert_eq!(flows.failed(), 0);
+        assert!(told("a") && told("c"));
     }
 }

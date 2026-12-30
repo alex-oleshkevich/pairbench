@@ -388,7 +388,7 @@
     <string name="empty_file">The file is empty.</string>
     <string name="new_flow">New workflow</string>
     <string name="new_flow_in">New workflow in %1$s</string>
-    <string name="going">Running</string>
+    <string name="going">Runs</string>
     <string name="flow_files">Files</string>
     <string name="no_flows">The project has no workflows. They live in .pairbench/workflows.</string>
     <string name="flow_error">error</string>

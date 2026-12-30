@@ -1,3 +1,4 @@
+use crate::flows;
 use crate::hub::{Hub, Screen, Told, Want};
 use crate::ui::session_name;
 use crate::words::t;
@@ -15,6 +16,57 @@ fn flow_news(old: (usize, usize), now: (usize, usize)) -> Option<bool> {
         (_, true) => Some(false),
         _ => None,
     }
+}
+
+fn tell(
+    key: String,
+    title: String,
+    body: String,
+    open: impl Fn(&mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let note = Notification::new()
+        .title(title)
+        .message(body)
+        .id1::<Session>(SharedString::from(key))
+        .system()
+        .on_click(move |_, _, cx| open(cx));
+    window.push_notification(note, cx);
+}
+
+fn tell_flow(hub: Entity<Hub>, worker: String, failed: bool, window: &mut Window, cx: &mut App) {
+    let key = format!("flows {worker}");
+    let run = flows::news(hub.read(cx).api.clone(), worker.clone(), failed);
+    window
+        .spawn(cx, async move |cx| {
+            let run = match run.await {
+                Ok(Some(run)) => Some(run),
+                // Somebody has dealt with it on another device.
+                Ok(None) => return,
+                Err(_) => None,
+            };
+            let title = match failed {
+                true => t("Воркфлоу не выполнен"),
+                false => t("Воркфлоу ждёт ответа"),
+            };
+            let body = match &run {
+                Some(run) if !run.flow.name.is_empty() => run.flow.name.clone(),
+                Some(run) => run.file.clone(),
+                None => worker.clone(),
+            };
+            let open = move |cx: &mut App| {
+                let run = run.as_ref().map(|run| (worker.clone(), run.id.clone()));
+                flows::choose(run, cx);
+                hub.update(cx, |hub, cx| {
+                    hub.want(Want::Screen(Some(Screen::Flows)), cx)
+                });
+            };
+            let _ = cx.update(|window, cx| {
+                tell(key, title.to_owned(), body, open, window, cx);
+            });
+        })
+        .detach();
 }
 
 pub fn wanted() -> bool {
@@ -56,22 +108,20 @@ pub fn start(hub: &Entity<Hub>, window: &mut Window, cx: &mut App) {
                     State::Ready if !busy && (row.unread || current && !active) => t("Готово"),
                     _ => continue,
                 };
-                news.push((Some(row.id.clone()), session_name(row), body.to_owned()));
+                news.push((row.id.clone(), session_name(row), body.to_owned()));
             }
             seen = read
                 .rows
                 .values()
                 .map(|row| (row.id.clone(), (row.state, row.commands > 0)))
                 .collect();
+            let mut runs = Vec::new();
             for worker in read.workers.values() {
                 let now = (worker.waiting, worker.failed);
                 let old = flows.insert(worker.name.clone(), now);
-                let title = match old.and_then(|old| flow_news(old, now)) {
-                    Some(true) => t("Воркфлоу не выполнен"),
-                    Some(false) => t("Воркфлоу ждёт ответа"),
-                    None => continue,
-                };
-                news.push((None, title.to_owned(), worker.name.clone()));
+                if let Some(failed) = old.and_then(|old| flow_news(old, now)) {
+                    runs.push((worker.name.clone(), failed));
+                }
             }
             let waits = |row: &&pairbench::wire::Row| {
                 let counts = row.state == State::Waiting || (!row.archived && row.unread);
@@ -85,24 +135,18 @@ pub fn start(hub: &Entity<Hub>, window: &mut Window, cx: &mut App) {
                     count => window.set_window_title(&format!("({count}) Pairbench")),
                 }
             }
-            if news.is_empty() || !wanted() {
+            if news.is_empty() && runs.is_empty() || !wanted() {
                 return;
             }
             for (id, title, body) in news {
-                let key = id.clone().unwrap_or_else(|| format!("flows {body}"));
-                let (hub, key) = (hub.clone(), SharedString::from(key));
-                let note = Notification::new()
-                    .title(title)
-                    .message(body)
-                    .id1::<Session>(key)
-                    .system()
-                    .on_click(move |_, _, cx| {
-                        hub.update(cx, |hub, cx| match &id {
-                            Some(id) => hub.open(Some(id.clone()), cx),
-                            None => hub.want(Want::Screen(Some(Screen::Flows)), cx),
-                        })
-                    });
-                window.push_notification(note, cx);
+                let (hub, key) = (hub.clone(), id.clone());
+                let open = move |cx: &mut App| {
+                    hub.update(cx, |hub, cx| hub.open(Some(id.clone()), cx));
+                };
+                tell(key, title, body, open, window, cx);
+            }
+            for (worker, failed) in runs {
+                tell_flow(hub.clone(), worker, failed, window, cx);
             }
         })
         .detach();

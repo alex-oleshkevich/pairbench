@@ -3,7 +3,7 @@
   import Icon from "./Icon.svelte";
   import { link } from "./link.svelte";
   import Menu from "./Menu.svelte";
-  import { view } from "./view.svelte";
+  import { openNew } from "./NewSession.svelte";
   import { nested } from "./nest";
   import { projectName, ready, shelf } from "./rules";
   import SessionMenu from "./SessionMenu.svelte";
@@ -32,11 +32,6 @@
     }
     return [...groups];
   });
-
-  function newSession() {
-    link.open(null);
-    view.composing = true;
-  }
 
   let list: HTMLElement;
   const shown = () => [...list.querySelectorAll<HTMLElement>(".session")].filter((s) => s.checkVisibility());
@@ -78,7 +73,7 @@
 <nav bind:this={list} aria-label={t("Сессии")}>
   <div class="head">
     <h2 class="grow">{t("Сессии")}</h2>
-    <button class="ib" aria-label={t("Новая сессия")} title={t("Новая сессия (Alt+N)")} onclick={newSession}><Icon name="plus" /></button>
+    <button class="ib" aria-label={t("Новая сессия")} title={t("Новая сессия (Alt+N)")} onclick={openNew}><Icon name="plus" /></button>
   </div>
   {#if pinned.length}
     <h3>{t("Закреплённые")}</h3>

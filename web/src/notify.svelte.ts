@@ -1,5 +1,7 @@
+import { askWorker } from "./api";
+import { openRun } from "./Flows.svelte";
 import { link } from "./link.svelte";
-import { flowNews, ready } from "./rules";
+import { flowNews, newsRun, ready } from "./rules";
 import { view } from "./view.svelte";
 import type { Row } from "./wire";
 import { t } from "./words";
@@ -40,11 +42,15 @@ link.heard = (row, old) => {
   if (body) show(row.title || t("Новая сессия"), body, row.id, () => link.go(row.id));
 };
 
-link.heardWorker = (worker, old) => {
+link.heardWorker = async (worker, old) => {
   const what = flowNews(old, worker);
   if (!notify.on || !what || (!document.hidden && view.screen === "flows")) return;
   const title = what === "waiting" ? t("Воркфлоу ждёт ответа") : t("Воркфлоу не выполнен");
-  show(title, worker.name, `flows ${worker.name}`, () => {
+  const run = await askWorker(worker.name, "flows", null).then(({ runs }) => newsRun(runs, what) ?? null, () => undefined);
+  // Somebody has dealt with it on another device.
+  if (run === null) return;
+  show(title, run?.flow.name || run?.file || worker.name, `flows ${worker.name}`, () => {
+    openRun(worker.name, run?.id);
     view.settings = null;
     view.screen = "flows";
   });

@@ -1,5 +1,18 @@
+<script lang="ts" module>
+  let box: HTMLTextAreaElement | undefined;
+
+  // On a phone the keyboard would cover the list of sessions below.
+  const focus = () => matchMedia("(pointer: coarse)").matches || box?.focus();
+
+  export function openNew() {
+    link.open(null);
+    view.composing = true;
+    void tick().then(focus);
+  }
+</script>
+
 <script lang="ts">
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, tick, untrack } from "svelte";
   import { askPulls, askWorker } from "./api";
   import { MODES } from "./Composer.svelte";
   import AddProject from "./AddProject.svelte";
@@ -10,6 +23,7 @@
   import { askModels, EFFORTS, modelName, offered } from "./models.svelte";
   import SettingsOffer from "./SettingsOffer.svelte";
   import { folderName } from "./text.svelte";
+  import { view } from "./view.svelte";
   import type { Mode } from "./wire";
   import { t } from "./words";
 
@@ -148,9 +162,10 @@
     start();
   }
 
-  function focus(box: HTMLTextAreaElement) {
-    // On a phone the keyboard would cover the list of sessions below.
-    if (!matchMedia("(pointer: coarse)").matches) box.focus();
+  function entered(element: HTMLTextAreaElement) {
+    box = element;
+    focus();
+    return () => (box = undefined);
   }
 </script>
 
@@ -158,7 +173,7 @@
   <div class="new" data-commands={t("Новая сессия")}>
     <h1>{t("Новая сессия")}</h1>
     <div class="box">
-      <textarea aria-label={t("Задача")} placeholder={t("Что сделать?")} rows="4" bind:value={text} oninput={keep} onkeydown={pressed} {@attach focus}></textarea>
+      <textarea aria-label={t("Задача")} placeholder={t("Что сделать?")} rows="4" bind:value={text} oninput={keep} onkeydown={pressed} {@attach entered}></textarea>
       <div class="tools">
         <Menu label={t("Проект: {0}", dir || t("не выбран")) + (extra.length ? t(", ещё папок: {0}", extra.length) : "")} title={[dir, ...extra].join("\n") || t("Проект")} class="acc">
           {#snippet button()}<Icon name="folder" size={13} /><span class="el">{dir ? folderName(dir) : t("Проект")}</span>{#if extra.length}<span>+{extra.length}</span>{/if}<Icon name="chevd" size={12} />{/snippet}
