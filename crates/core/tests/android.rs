@@ -394,6 +394,7 @@ async fn what_goes_wrong_is_told(dir: &Path) {
     assert!(overview.obstacle.is_some());
     hub.open("s", small());
     assert!(failure(&hub).await.contains("an emulator cannot start"));
+    assert!(hub.sessions().is_empty());
     std::fs::remove_file(place("no-kvm")).unwrap();
 
     std::fs::write(place("broken"), "").unwrap();
