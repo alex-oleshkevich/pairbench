@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { another, canReplace, change, heldIn, how, replace, type Held } from "./held.svelte";
+  import { another, canReplace, change, heldIn, how, type Held } from "./held.svelte";
   import Icon from "./Icon.svelte";
   import { mentioned, renamed } from "./keys";
   import Menu from "./Menu.svelte";
@@ -31,7 +31,7 @@
     {#each keys as key (key.name)}
       <span class={["key sm", { wa: key.taken }]}>
         <Menu label={t("Секрет {0}: {1}", key.name, reader(key))} class="acc" up>
-          {#snippet button()}<Icon name="lock" size={12} /><span class="el name">{key.name}</span><span class="el mu">{key.saved ? t("уже сохранён") : reader(key)}</span><Icon name="chevd" size={12} />{/snippet}
+          {#snippet button()}<Icon name="lock" size={12} /><span class="el name">{key.name}</span><span class="el mu">{key.saved ? t("уже сохранён") : key.replace ? t("{0}, заменит старый", reader(key)) : reader(key)}</span><Icon name="chevd" size={12} />{/snippet}
           {#snippet children(close)}
             <p class="mu sm head">{t("Заканчивается на {0}", `…${key.value.slice(-4)}`)}</p>
             {#if !key.saved && !key.taken}
@@ -56,8 +56,8 @@
   </div>
   {#each keys.filter((key) => key.taken) as key (key.name)}
     <p class="row note sm wa" role="status">
-      <span class="grow">{canReplace(key, project) ? t("Секрет {0} уже есть, значение другое.", key.name) : t("Секрет {0} уже есть у другого проекта.", key.name)}</span>
-      {#if canReplace(key, project)}<button onclick={() => settle(replace(owner, key))}>{t("Заменить")}</button>{/if}
+      <span class="grow">{canReplace(key, project) ? t("Секрет {0} уже есть, значение другое.", key.name) : t("Секрет {0} уже есть у других проектов.", key.name)}</span>
+      {#if canReplace(key, project)}<button onclick={() => change(owner, key.name, { replace: true, taken: undefined })}>{t("Заменить")}</button>{/if}
       <button onclick={() => rename(key)}>{t("Сохранить под другим именем")}</button>
     </p>
   {/each}

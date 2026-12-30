@@ -14,12 +14,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.pairbench.*
 import dev.pairbench.R
-import kotlinx.serialization.json.JsonElement
 
-/** A pasted key that waits for its message. [taken] is the secret that has its name now. */
-data class PastedKey(val key: Key, val secret: Secret, val saved: Boolean = false, val taken: Secret? = null)
+/** A pasted key that waits for its message. [taken] is the secret that has its name now, [replace] that it goes when the message does. */
+data class PastedKey(val key: Key, val secret: Secret, val saved: Boolean = false, val taken: Secret? = null, val replace: Boolean = false)
 
 private fun how(key: Key, give: Boolean) = Secret(if (give) emptyList() else listOf(key.site), if (give) "" else key.header, give)
+
+/** False if the name has another value. [replace] is for a secret of only this project. */
+suspend fun Api.add(name: String, value: String, secret: Secret, replace: Boolean): Boolean {
+    val saved = mapOf("value" to value, "sites" to secret.sites, "header" to secret.header, "give" to secret.give, "projects" to secret.projects)
+    return host("add_secret", listOf(name, saved, replace))
+}
 
 /** By session, or under an empty name for a new one. Only in memory: a key must not get into the storage of the app. */
 class PastedKeys(private val state: State) {
@@ -27,7 +32,10 @@ class PastedKeys(private val state: State) {
 
     fun shown(owner: String, text: String) = all[owner].orEmpty().filter { namesSecret(text, it.key.name) }
 
-    fun clear(owner: String) = all.remove(owner)
+    /** Leaves only the keys that a text names. */
+    fun release(owner: String, text: String) {
+        all[owner] = shown(owner, text)
+    }
 
     fun forget(owner: String, name: String) {
         all[owner] = all[owner].orEmpty().filter { it.key.name != name }
@@ -40,10 +48,10 @@ class PastedKeys(private val state: State) {
     fun choose(owner: String, name: String, give: Boolean) = change(owner, name) { it.copy(secret = how(it.key, give)) }
 
     /** The text after a change, with names in place of the keys that were pasted. Null if there were none. */
-    fun swap(owner: String, keys: Keys, old: String, new: TextFieldValue): TextFieldValue? {
-        val part = insertedIn(old, new.text) ?: return null
+    fun swap(owner: String, keys: Keys, old: TextFieldValue, new: TextFieldValue): TextFieldValue? {
+        val part = insertedIn(old.text, old.selection.min until old.selection.max, new.text) ?: return null
         // One that is gone from the box stays, as the keyboard may undo, unless the vault has it.
-        val held = all[owner].orEmpty().filter { !it.saved || namesSecret(old, it.key.name) }
+        val held = all[owner].orEmpty().filter { !it.saved || namesSecret(old.text, it.key.name) }
         val (text, found) = keys.take(new.text.substring(part), held.associate { it.key.name to it.key.value })
         if (text == new.text.substring(part)) return null
         all[owner] = held + found.map { PastedKey(it, how(it, it.site.isEmpty())) }
@@ -53,42 +61,33 @@ class PastedKeys(private val state: State) {
 
     private fun usable(secret: Secret, project: String) = secret.projects.isEmpty() || project in secret.projects
 
-    fun canReplace(held: PastedKey, project: String) = held.taken?.let { usable(it, project) } == true
+    /** What other projects use is changed in the settings. */
+    fun canReplace(held: PastedKey, project: String) = held.taken?.projects == listOf(project)
 
     /** Finds out whose names are taken. */
     suspend fun look(owner: String, text: String, project: String) {
-        val waiting = shown(owner, text).filter { !it.saved }
+        val waiting = shown(owner, text).filter { !it.saved && !it.replace }
         if (waiting.isEmpty()) return
         val secrets = state.api.host<Vault>("vault").secrets
         for ((key) in waiting) {
             val old = secrets[key.name]
             val same = old != null && usable(old, project) && attempt { state.api.host<Boolean>("same_secret", listOf(key.name, key.value)) }.getOrDefault(false)
-            change(owner, key.name) { if (same) it.copy(secret = old, saved = true, taken = null) else it.copy(taken = old) }
+            change(owner, key.name) { if (same) it.copy(saved = true, taken = null) else it.copy(taken = old) }
         }
-    }
-
-    private suspend fun save(name: String, value: String, secret: Secret) {
-        val saved = mapOf("value" to value, "sites" to secret.sites, "header" to secret.header, "give" to secret.give, "projects" to secret.projects)
-        state.api.host<JsonElement>("set_secret", listOf(name, saved))
     }
 
     /** Puts the keys of a message into the vault. False if a name is taken and the person has to choose. */
     suspend fun store(owner: String, text: String, project: String): Boolean {
-        look(owner, text, project)
-        val waiting = shown(owner, text).filter { !it.saved }
-        if (waiting.any { it.taken != null }) return false
-        for ((key, secret) in waiting) {
-            save(key.name, key.value, secret.copy(projects = listOf(project)))
-            change(owner, key.name) { it.copy(saved = true) }
+        for ((key, secret, _, _, replace) in shown(owner, text)) {
+            if (state.api.add(key.name, key.value, secret.copy(projects = listOf(project)), replace)) {
+                change(owner, key.name) { it.copy(saved = true, taken = null, replace = false) }
+                continue
+            }
+            change(owner, key.name) { it.copy(saved = false, taken = null, replace = false) }
+            look(owner, text, project)
+            return false
         }
         return true
-    }
-
-    /** Only the value is new: whoever uses the secret goes on as before. */
-    suspend fun replace(owner: String, held: PastedKey) {
-        val old = held.taken ?: return
-        save(held.key.name, held.key.value, old)
-        change(owner, held.key.name) { it.copy(secret = old, saved = true, taken = null) }
     }
 
     suspend fun rename(owner: String, name: String): String {
@@ -119,6 +118,7 @@ fun KeyChips(state: State, owner: String, text: String, project: String, write: 
         for (held in shown) key(held.key.name) {
             val (key, secret) = held
             var open by remember { mutableStateOf(false) }
+            val reader = if (secret.give) stringResource(R.string.key_given) else stringResource(R.string.key_only_for, secret.sites.joinToString(", "))
             Row(Modifier.border(1.dp, if (held.taken != null) colors.wa else colors.ln, RoundedCornerShape(10.dp)), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f, fill = false)) {
                     TextButton({ open = true }) {
@@ -127,8 +127,8 @@ fun KeyChips(state: State, owner: String, text: String, project: String, write: 
                             Muted(
                                 when {
                                     held.saved -> stringResource(R.string.key_saved)
-                                    secret.give -> stringResource(R.string.key_given)
-                                    else -> stringResource(R.string.key_only_for, secret.sites.joinToString(", "))
+                                    held.replace -> stringResource(R.string.key_replaces, reader)
+                                    else -> reader
                                 },
                                 lines = 1,
                             )
@@ -153,7 +153,7 @@ fun KeyChips(state: State, owner: String, text: String, project: String, write: 
         val can = all.canReplace(held, project)
         Text(stringResource(if (can) R.string.key_other_value else R.string.key_other_project, name), color = colors.wa, style = MaterialTheme.typography.bodySmall)
         FlowRow {
-            if (can) TextButton({ settle { all.replace(owner, held) } }) { Text(stringResource(R.string.key_replace)) }
+            if (can) TextButton({ all.change(owner, name) { it.copy(replace = true, taken = null) } }) { Text(stringResource(R.string.key_replace)) }
             TextButton({ settle { val next = all.rename(owner, name); write(renamed(now, name, mention(next))) } }) { Text(stringResource(R.string.key_rename)) }
         }
     }

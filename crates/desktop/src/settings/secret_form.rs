@@ -307,11 +307,19 @@ impl SecretForm {
             give,
             projects: self.projects.clone(),
         };
-        let what = json!({ "set_secret": [name, secret] });
+        let what = match self.fixed {
+            true => json!({ "set_secret": [name, secret] }),
+            false => json!({ "add_secret": [name, secret, false] }),
+        };
         let work = self.hub.read(cx).api.host::<Value, _>(what);
         cx.spawn_in(window, async move |this, cx| {
             let said = work.await;
             let _ = this.update_in(cx, |this, window, cx| match said {
+                Ok(Value::Bool(false)) => {
+                    this.busy = false;
+                    this.error = t("Такое имя уже есть.").into();
+                    cx.notify();
+                }
                 Ok(_) => {
                     if let Some(id) = this.dialog {
                         window.close_dialog_by_id(id, cx);

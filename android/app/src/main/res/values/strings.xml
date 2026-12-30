@@ -515,7 +515,8 @@
     <string name="key_raw">Вставить как текст</string>
     <string name="key_raw_about">Ключ останется в разговоре</string>
     <string name="key_other_value">Секрет %1$s уже есть, значение другое.</string>
-    <string name="key_other_project">Секрет %1$s уже есть у другого проекта.</string>
+    <string name="key_other_project">Секрет %1$s уже есть у других проектов.</string>
+    <string name="key_replaces">%1$s, заменит старый</string>
     <string name="key_replace">Заменить</string>
     <string name="key_rename">Сохранить под другим именем</string>
     <string name="key_page">Где взять: %1$s</string>

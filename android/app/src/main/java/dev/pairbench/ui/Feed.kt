@@ -626,14 +626,9 @@ private fun NewSecret(state: State, session: String, request: String, secret: Se
         error = ""
         state.run {
             attempt {
-                // Saving replaces the whole secret, so one that another project has must not be lost.
-                val old = state.api.host<Vault>("vault").secrets[secret.name]
-                if (old != null && old.projects.isNotEmpty() && project !in old.projects) error(taken)
-                val saved = mapOf(
-                    "value" to (found?.value ?: value), "sites" to listOfNotNull(secret.site.ifEmpty { null }), "header" to about?.header.orEmpty(),
-                    "give" to secret.site.isEmpty(), "projects" to (old?.projects ?: listOf(project)),
-                )
-                state.api.host<JsonElement>("set_secret", listOf(secret.name, saved))
+                val site = listOfNotNull(secret.site.ifEmpty { null })
+                val saved = Secret(site, about?.header.orEmpty(), site.isEmpty(), listOf(project))
+                if (!state.api.add(secret.name, found?.value ?: value, saved, replace = true)) error(taken)
                 value = ""
                 state.link.to(session, Do.answer(request, Answer.allow()))
             }.onFailure {

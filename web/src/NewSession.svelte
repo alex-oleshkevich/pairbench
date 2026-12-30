@@ -16,7 +16,7 @@
   import { askPulls, askWorker } from "./api";
   import { MODES } from "./Composer.svelte";
   import AddProject from "./AddProject.svelte";
-  import { held, look, store, swap } from "./held.svelte";
+  import { look, release, store, swap } from "./held.svelte";
   import Icon from "./Icon.svelte";
   import KeyChips from "./KeyChips.svelte";
   import ImportTalks from "./ImportTalks.svelte";
@@ -151,7 +151,7 @@
         { dir, extra, agent: agent.id, mode, model: modelId, team: { kind: "single" }, tuning: { effort, fast: false }, place },
         { text: task },
       );
-      held.delete(DRAFT);
+      release(DRAFT);
       if (!gone) link.open(id);
     } catch (e) {
       error = (e as Error).message;

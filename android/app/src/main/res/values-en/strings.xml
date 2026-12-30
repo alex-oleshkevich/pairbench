@@ -502,7 +502,8 @@
     <string name="key_raw">Paste as text</string>
     <string name="key_raw_about">The key stays in the conversation</string>
     <string name="key_other_value">There is a secret %1$s with another value.</string>
-    <string name="key_other_project">Another project has a secret %1$s.</string>
+    <string name="key_other_project">Other projects already have the secret %1$s.</string>
+    <string name="key_replaces">%1$s, replaces the old one</string>
     <string name="key_replace">Replace</string>
     <string name="key_rename">Save under another name</string>
     <string name="key_page">Get one: %1$s</string>

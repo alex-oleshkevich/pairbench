@@ -59,7 +59,7 @@
   import { attachedTo, carried, keepAttached, type Attached } from "./attach";
   import type { Copy } from "./copy.svelte";
   import { canDictate, Dictation } from "./dictate.svelte";
-  import { change as changeKey, held, look, store, swap } from "./held.svelte";
+  import { change as changeKey, held, look, release, store, swap } from "./held.svelte";
   import Icon from "./Icon.svelte";
   import KeyChips from "./KeyChips.svelte";
   import { mentioned } from "./keys";
@@ -455,7 +455,7 @@
     if (rewriting) remember(null);
     link.to(of, { submit: { prompt: what, when: place ?? when, terminal: null } });
     typed = "";
-    held.delete(of);
+    release(of, was?.text);
     give(was ?? { text: "", files: [] });
   }
 

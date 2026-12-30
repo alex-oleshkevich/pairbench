@@ -906,7 +906,7 @@ impl Composer {
         self.set_rewriting(None, cx);
         self.files = files;
         self.hints.clear();
-        self.keys.update(cx, |keys, cx| keys.clear(cx));
+        self.keys.update(cx, |keys, cx| keys.release(&text, cx));
         self.write(text, window, cx);
         let (hub, session) = (self.hub.clone(), self.session.clone());
         let compacts = !rewritten && !self.whole && self.cold(cx).is_some();

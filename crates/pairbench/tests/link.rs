@@ -792,6 +792,46 @@ async fn a_client_learns_only_whether_a_secret_is_the_same() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_pasted_secret_takes_nothing_from_another_project() {
+    let world = world().await;
+    let client = reqwest::Client::new();
+    let ask = async |body: serde_json::Value| {
+        let request = client.post(format!("http://{}/api/host", world.address));
+        let answer = request.bearer_auth(TOKEN).json(&body).send().await.unwrap();
+        answer.json::<serde_json::Value>().await.unwrap()["Ok"].clone()
+    };
+    let add = |name: &str, value: &str, project: &str, replace: bool| {
+        let secret = serde_json::json!({ "value": value, "give": true, "projects": [project] });
+        serde_json::json!({ "add_secret": [name, secret, replace] })
+    };
+    for turn in 0..20 {
+        let name = format!("KEY_{turn}");
+        let (one, two) = (
+            add(&name, "one", "/a", false),
+            add(&name, "two", "/b", false),
+        );
+        let (one, two) = tokio::join!(ask(one), ask(two));
+        assert!(one == true && two == false || one == false && two == true);
+    }
+    for (value, project, replace, kept) in [
+        ("one", "/a", false, true),
+        ("one", "/a", false, true),
+        ("two", "/a", false, false),
+        ("one", "/b", false, false),
+        ("two", "/b", true, false),
+        ("two", "/a", true, true),
+        ("two", "/a", false, true),
+    ] {
+        let said = ask(add("KEY", value, project, replace)).await;
+        assert_eq!(said, kept, "{value} {project} {replace}");
+    }
+    let shared = serde_json::json!({ "value": "all", "sites": ["old.host"], "header": "", "give": false, "projects": [] });
+    ask(serde_json::json!({ "set_secret": ["SHARED", shared] })).await;
+    assert_eq!(ask(add("SHARED", "all", "/a", false)).await, true);
+    assert_eq!(ask(add("SHARED", "new", "/a", true)).await, false);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn strangers_stay_outside() {
     let world = world().await;
     let address = world.address;

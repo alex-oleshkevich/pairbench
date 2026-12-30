@@ -1,4 +1,4 @@
-use crate::hub::{Hub, when_done};
+use crate::hub::Hub;
 use crate::session_menu::two_lines;
 use crate::settings::secrets::Vault;
 use crate::theme::palette;
@@ -13,12 +13,10 @@ use gpui_kit::*;
 use pairbench::vault::{Secret, is_for};
 use regex::{Regex, RegexBuilder};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::json;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
-
-const SHORTEST: usize = 16;
 
 #[derive(Deserialize)]
 struct Shape {
@@ -83,15 +81,6 @@ pub struct Key {
     header: String,
 }
 
-fn random(body: &str, digits: bool) -> bool {
-    let capitals = body.as_bytes().windows(2);
-    body.contains(|c: char| c.is_ascii_lowercase())
-        && capitals
-            .into_iter()
-            .any(|two| two.iter().all(u8::is_ascii_uppercase))
-        && (!digits || body.contains(|c: char| c.is_ascii_digit()))
-}
-
 /// The header for this site and the page where its keys are made.
 pub fn about(site: &str) -> (&'static str, &'static str) {
     let own = RULES.shapes.iter().map(|(_, shape)| shape);
@@ -147,9 +136,6 @@ fn free(name: &str, taken: impl Fn(&str) -> bool) -> String {
 
 /// Takes the keys out of a text and leaves their names there.
 fn take(text: &str, known: &[(String, String)]) -> (String, Vec<Key>) {
-    if text.len() < SHORTEST {
-        return (text.into(), vec![]);
-    }
     let rules = &*RULES;
     let mut found: Vec<(usize, Key)> = Vec::new();
     let mut add = |at: usize, key: Key| {
@@ -168,11 +154,9 @@ fn take(text: &str, known: &[(String, String)]) -> (String, Vec<Key>) {
             if text[..whole.start()].ends_with(word) || text[whole.end()..].starts_with(word) {
                 continue;
             }
-            let digits = shape.name != "HF_TOKEN";
-            if all
-                .get(1)
-                .is_some_and(|body| !random(body.as_str(), digits))
-            {
+            // Such as ghp_xxxx in a manual.
+            let same = |body: &str| body.chars().all(|c| body.starts_with(c));
+            if all.get(1).is_some_and(|body| same(body.as_str())) {
                 continue;
             }
             let line = text[..whole.start()]
@@ -237,7 +221,12 @@ fn take(text: &str, known: &[(String, String)]) -> (String, Vec<Key>) {
 struct Held {
     key: Key,
     secret: Secret,
+    /// The vault had it already when it was pasted, or has it since.
     saved: bool,
+    /// The project it was put into the vault for.
+    stored: Option<PathBuf>,
+    /// It takes the place of the secret of this name when the message goes.
+    replace: bool,
     /// The secret that has its name now.
     taken: Option<Secret>,
 }
@@ -249,6 +238,8 @@ impl Held {
             key,
             secret,
             saved: false,
+            stored: None,
+            replace: false,
             taken: None,
         }
     }
@@ -322,8 +313,9 @@ impl Keys {
             .collect()
     }
 
-    fn waits(&self, cx: &App) -> bool {
-        self.shown(cx).iter().any(|held| !held.saved)
+    pub fn is_waiting(&self, cx: &App) -> bool {
+        let mut shown = self.shown(cx).into_iter();
+        shown.any(|held| held.stored.is_none() || held.stored != self.project)
     }
 
     /// The text with names in place of the keys. Nothing if there is no key in it.
@@ -361,7 +353,8 @@ impl Keys {
 
     /// Finds out whose names are taken.
     fn look(&self, cx: &mut Context<Self>) -> Task<Result<(), String>> {
-        if !self.waits(cx) {
+        let unknown = |held: &Held| !held.saved && !held.replace;
+        if !self.shown(cx).iter().any(unknown) {
             return Task::ready(Ok(()));
         }
         let vault = self.hub.read(cx).api.host::<Vault, _>("vault");
@@ -369,7 +362,7 @@ impl Keys {
             let secrets = vault.await.map_err(|error| error.to_string())?.secrets;
             let waiting = this.read_with(cx, |this, cx| {
                 let shown = this.shown(cx).into_iter();
-                shown.filter(|held| !held.saved).collect::<Vec<_>>()
+                shown.filter(unknown).collect::<Vec<_>>()
             });
             for held in waiting.unwrap_or_default() {
                 let name = held.key.name;
@@ -390,9 +383,7 @@ impl Keys {
                 let _ = this.update(cx, |this, cx| {
                     let usable = old.as_ref().is_some_and(|old| this.usable(old));
                     this.change(&name, cx, |held| match old {
-                        Some(old) if same && usable => {
-                            (held.secret, held.saved, held.taken) = (old, true, None);
-                        }
+                        Some(_) if same && usable => (held.saved, held.taken) = (true, None),
                         old => held.taken = old,
                     });
                 });
@@ -406,59 +397,56 @@ impl Keys {
         is_for(&secret.projects, project)
     }
 
-    pub fn is_waiting(&self, cx: &App) -> bool {
-        self.waits(cx)
-    }
-
     /// Puts the keys of the message into the vault. False if that did not work or the person has
     /// to choose, which is shown.
     pub fn store(&mut self, cx: &mut Context<Self>) -> Task<bool> {
         self.error = None;
-        let look = self.look(cx);
+        let shown = self.shown(cx);
         let Some(project) = self.project.clone() else {
-            return Task::ready(!self.waits(cx));
+            return Task::ready(shown.is_empty());
         };
         cx.spawn(async move |this, cx| {
-            let mut done = look.await;
-            let waiting = this.read_with(cx, |this, cx| this.shown(cx));
-            let mut waiting = waiting.unwrap_or_default();
-            waiting.retain(|held| !held.saved);
-            if waiting.iter().any(|held| held.taken.is_some()) {
-                return false;
-            }
-            for held in waiting {
-                if done.is_err() {
-                    break;
-                }
+            for held in shown {
                 let secret = Secret {
                     value: held.key.value,
                     projects: vec![project.clone()],
                     ..held.secret
                 };
-                let what = json!({ "set_secret": [held.key.name, secret] });
-                let Ok(work) =
-                    this.read_with(cx, |this, cx| this.hub.read(cx).api.host::<Value, _>(what))
-                else {
+                let what = json!({ "add_secret": [held.key.name, secret, held.replace] });
+                let ask = |this: &Self, cx: &App| this.hub.read(cx).api.host::<bool, _>(what);
+                let Ok(work) = this.read_with(cx, ask) else {
                     return false;
                 };
-                done = work.await.map(drop).map_err(|error| error.to_string());
-                if done.is_ok() {
-                    let _ = this.update(cx, |this, cx| {
-                        this.change(&held.key.name, cx, |held| held.saved = true)
+                let kept = work.await;
+                let _ = this.update(cx, |this, cx| {
+                    this.change(&held.key.name, cx, |held| {
+                        held.saved = matches!(kept, Ok(true));
+                        held.stored = held.saved.then(|| project.clone());
+                        held.replace &= kept.is_err();
+                        held.taken = None;
                     });
-                }
+                });
+                let problem = match kept {
+                    Ok(true) => continue,
+                    Ok(false) => match this.update(cx, |this, cx| this.look(cx)) {
+                        Ok(look) => look.await.err(),
+                        Err(_) => None,
+                    },
+                    Err(error) => Some(error.to_string()),
+                };
+                let _ = this.update(cx, |this, cx| {
+                    this.error = problem;
+                    cx.notify();
+                });
+                return false;
             }
-            let fine = done.is_ok();
-            let _ = this.update(cx, |this, cx| {
-                this.error = done.err();
-                cx.notify();
-            });
-            fine
+            true
         })
     }
 
-    pub fn clear(&self, cx: &mut App) {
-        self.all(cx).clear();
+    /// Leaves only the keys that a text names.
+    pub fn release(&self, text: &str, cx: &mut App) {
+        self.all(cx).retain(|held| names(text, &held.key.name));
     }
 
     fn write(&self, text: String, window: &mut Window, cx: &mut App) {
@@ -474,26 +462,6 @@ impl Keys {
         let text = renamed(&self.input.read(cx).value(), name, by);
         self.forget(name, cx);
         self.write(text, window, cx);
-    }
-
-    /// Only the value is new: whoever uses the secret goes on as before.
-    fn replace(&mut self, held: &Held, cx: &mut Context<Self>) {
-        let Some(old) = held.taken.clone() else {
-            return;
-        };
-        let secret = Secret {
-            value: held.key.value.clone(),
-            ..old.clone()
-        };
-        let name = held.key.name.clone();
-        let what = json!({ "set_secret": [name, secret] });
-        let work = self.hub.read(cx).api.host::<Value, _>(what);
-        when_done(work, cx, move |this, done, cx| match done {
-            Ok(_) => this.change(&name, cx, |held| {
-                (held.secret, held.saved, held.taken) = (old, true, None);
-            }),
-            Err(error) => this.error = Some(error.to_string()),
-        });
     }
 
     fn rename(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -531,9 +499,10 @@ impl Keys {
             (_, false) => fill("только для {0}", &[&visible(&secret.sites.join(", "))]),
             _ => t("только для MCP-серверов").to_owned(),
         };
-        let about = match held.saved {
-            true => t("уже сохранён").to_owned(),
-            false => reader.clone(),
+        let about = match (held.saved, held.replace) {
+            (true, _) => t("уже сохранён").to_owned(),
+            (_, true) => fill("{0}, заменит старый", &[&reader]),
+            _ => reader.clone(),
         };
         let (this, own) = (cx.weak_entity(), held.clone());
         let menu = quiet(SharedString::from(format!("key-{name}")), cx)
@@ -610,13 +579,15 @@ impl Keys {
     }
 
     fn conflict(&self, held: &Held, cx: &mut Context<Self>) -> Div {
-        let can = held.taken.as_ref().is_some_and(|old| self.usable(old));
+        // What other projects use is changed in the settings.
+        let old = held.taken.as_ref().map(|old| old.projects.as_slice());
+        let can = old.is_some_and(|old| matches!(old, [own] if Some(own) == self.project.as_ref()));
         let name = held.key.name.clone();
         let words = match can {
             true => fill("Секрет {0} уже есть, значение другое.", &[&name]),
-            false => fill("Секрет {0} уже есть у другого проекта.", &[&name]),
+            false => fill("Секрет {0} уже есть у других проектов.", &[&name]),
         };
-        let own = held.clone();
+        let own = name.clone();
         let other = quiet(SharedString::from(format!("rename-key-{name}")), cx);
         h_flex()
             .w_full()
@@ -627,11 +598,13 @@ impl Keys {
             .child(div().flex_auto().min_w_0().child(words))
             .when(can, |row| {
                 let replace = quiet(SharedString::from(format!("replace-key-{name}")), cx);
-                row.child(
-                    replace
-                        .label(t("Заменить"))
-                        .on_click(cx.listener(move |this, _, _, cx| this.replace(&own, cx))),
-                )
+                row.child(replace.label(t("Заменить")).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.change(&own, cx, |held| {
+                            (held.replace, held.taken) = (true, None);
+                        });
+                    },
+                )))
             })
             .child(other.label(t("Сохранить под другим именем")).on_click(
                 cx.listener(move |this, _, window, cx| this.rename(name.clone(), window, cx)),
@@ -672,7 +645,7 @@ mod tests {
     }
 
     fn chars(count: usize) -> String {
-        "aB3dEF5gH7jK9mN1pQ2rS4tU6vW8xY0zA".repeat(3)[..count].into()
+        "aB3dE5gH7jK9mN1pQ2rS4tU6vW8xY0z".repeat(3)[..count].into()
     }
 
     #[::core::prelude::v1::test]

@@ -3,7 +3,7 @@ use crate::look::{Of, PART, Query};
 use crate::moving::Move;
 use crate::terminal::{Shown, Term};
 use crate::tunnel::{Pipe, pump};
-use crate::vault::{Secret, Skill, Tool};
+use crate::vault::{Secret, Skill, Tool, is_for};
 use crate::wire::{BEAT, Kind, SILENCE, ToClient, ToWorker};
 use axum::Json;
 use axum::body::{Body, Bytes};
@@ -105,6 +105,7 @@ pub enum Ask {
     SetSkill(String, Skill),
     SetSecret(String, Secret),
     SameSecret(String, String),
+    AddSecret(String, Secret, bool),
     Drop(Kept, String),
     Search(String),
     Forget(String),
@@ -114,6 +115,9 @@ pub enum Ask {
         to: String,
     },
 }
+
+// Whether a name is free and the writing of it are one step.
+static SECRETS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -670,6 +674,7 @@ pub(super) async fn host(
         Ask::Assign(name, project, on) => hub.assign(name, project, on).await,
         Ask::SetSkill(name, skill) => hub.keep(Kept::Skill, name, json!(skill)).await,
         Ask::SetSecret(name, mut secret) => {
+            let _alone = SECRETS.lock().await;
             // The value never comes back to a client, so one that changes the rest leaves it out.
             if secret.value.is_empty()
                 && let Some(old) = hub.state().vault.secrets.get(&name)
@@ -683,7 +688,25 @@ pub(super) async fn host(
             let known = state.vault.secrets.get(&name);
             Ok(json!(known.is_some_and(|known| known.value == value)))
         }
+        Ask::AddSecret(name, secret, replace) => {
+            let _alone = SECRETS.lock().await;
+            let old = hub.state().vault.secrets.get(&name).cloned();
+            match old.filter(|old| !replace || old.projects != secret.projects) {
+                Some(old) => {
+                    let reaches = match secret.projects.as_slice() {
+                        [] => old.projects.is_empty(),
+                        some => some.iter().all(|own| is_for(&old.projects, own)),
+                    };
+                    Ok(json!(reaches && old.value == secret.value))
+                }
+                None => {
+                    let kept = hub.keep(Kept::Secret, name, json!(secret)).await;
+                    kept.map(|_| json!(true))
+                }
+            }
+        }
         Ask::Drop(kind, name) => {
+            let _alone = SECRETS.lock().await;
             let gone = hub.db.drop_thing(kind.name(), name.clone()).await;
             {
                 let vault = &mut hub.state().vault;

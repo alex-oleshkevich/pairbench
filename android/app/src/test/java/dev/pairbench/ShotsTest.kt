@@ -166,7 +166,7 @@ class ShotsTest(private val name: String, private val qualifiers: String, privat
     @Test fun card() = shot("17-card") { it.talk("s0", HANDED) }
     @Test fun artifacts() = shot("18-artifacts", act = { compose.onNodeWithText("Артефакты 2").performClick() }) { it.talk("s0", HANDED); it.work = true }
     @Test fun keys() = shot("19-keys", act = {
-        val key = "ghp_" + "aB3dEF5gH7jK9mN1pQ2rS4tU6vW8xY0zA".repeat(2).take(36)
+        val key = "ghp_" + "aB3dE5gH7jK9mN1pQ2rS4tU6vW8xY0z".repeat(2).take(36)
         compose.onNodeWithContentDescription("Напишите агенту").performTextInput("Проверь ключ $key и заведи .env:\nSENTRY_TOKEN=0123456789abcdef")
     }) { it.talk("s0", TALK) }
     @Test fun secret() = shot("14-secret") { it.talk("s1", SECRET) }

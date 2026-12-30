@@ -55,12 +55,10 @@
     busy = true;
     error = "";
     try {
-      // Saving replaces the whole secret, so one that another project has must not be lost.
-      const old = (await askHost("vault", null)).secrets[name];
-      if (old?.projects.length && !old.projects.includes(project)) {
+      const saved = { value: takeKeys(value.trim()).keys[0]?.value ?? value, sites: site ? [site] : [], header: shape?.header ?? "", give: !site, projects: [project] };
+      if (!(await askHost("add_secret", [name, saved, true]))) {
         throw new Error(t("Секрет {0} уже есть у других проектов. Добавьте этот проект в настройках секретов или отклоните запрос.", name));
       }
-      await askHost("set_secret", [name, { value: takeKeys(value.trim()).keys[0]?.value ?? value, sites: site ? [site] : [], header: shape?.header ?? "", give: !site, projects: old ? old.projects : [project] }]);
       value = "";
       link.to(to, { answer: { request: id, answer: { allow: { command: null } }, remember: "once" } });
       if (to === session) write();

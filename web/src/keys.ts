@@ -9,9 +9,8 @@ const line = new RegExp(table.line, "gm");
 const [secret, address, common] = [table.secret, table.address, table.public].map((source) => new RegExp(source)) as [RegExp, RegExp, RegExp];
 const sample = new RegExp(table.sample, "i");
 const BEFORE = /(?:^|[^A-Za-z0-9_])([A-Z][A-Z0-9_]{1,63})["']?[ \t]*[:=][ \t]*["']?$/;
-const SHORTEST = 16;
-
-const random = (body: string) => /[a-z]/.test(body) && /[A-Z]{2}/.test(body);
+/** Such as ghp_xxxx in a manual. */
+const SAME = /^(.)\1*$/;
 
 export const shapeOf = (site: string) => shapes.find((shape) => shape.site === site && shape.page) ?? shapes.find((shape) => shape.site === site);
 
@@ -34,13 +33,12 @@ export function takeKeys(text: string, known: ReadonlyMap<string, string> = new 
   const add = (key: Key & { at: number }) => {
     if (!found.some((old) => key.at < old.at + old.value.length && old.at < key.at + key.value.length)) found.push(key);
   };
-  if (text.length < SHORTEST) return { text, keys: [] };
   for (const { all, name, site = "", header = "" } of shapes) {
     for (const match of text.matchAll(all)) {
       const [value, body] = match;
       if (/[\w-]/.test(text[match.index - 1] ?? "") || /[\w-]/.test(text[match.index + value.length] ?? "")) continue;
-      if (body && !(random(body) && (name === "HF_TOKEN" || /\d/.test(body)))) continue;
-      const own = BEFORE.exec(text.slice(Math.max(0, match.index - 100), match.index).split("\n").pop()!)?.[1];
+      if (body && SAME.test(body)) continue;
+      const own = BEFORE.exec(text.slice(text.lastIndexOf("\n", match.index) + 1, match.index))?.[1];
       if (own && common.test(own)) continue;
       add({ at: match.index, name: own ?? name, value, site, header });
     }

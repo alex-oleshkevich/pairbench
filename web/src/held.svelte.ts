@@ -3,8 +3,8 @@ import { askHost } from "./api";
 import { free, names, takeKeys, type Key } from "./keys";
 import type { Secret } from "./wire";
 
-/** A pasted key that waits for its message. `taken` is the secret that has its name now. */
-export interface Held extends Key { secret: Secret; saved?: boolean; taken?: Secret }
+/** A pasted key that waits for its message. `taken` is the secret that has its name now, `replace` that it goes when the message does. */
+export interface Held extends Key { secret: Secret; saved?: boolean; taken?: Secret; replace?: boolean }
 
 /** By session, or by the draft of a new one. Only in memory: a key must not get into the storage of the browser. */
 export const held = new SvelteMap<string, Held[]>();
@@ -30,7 +30,7 @@ export function change(owner: string, name: string, next: Partial<Held> | null) 
 
 /** Looks whose names are taken. */
 export async function look(owner: string, text: string, project: string): Promise<void> {
-  const waiting = heldIn(owner, text).filter((key) => !key.saved);
+  const waiting = heldIn(owner, text).filter((key) => !key.saved && !key.replace);
   if (!waiting.length) return;
   const { secrets } = await askHost("vault", null);
   for (const { name, value, taken } of waiting) {
@@ -38,28 +38,25 @@ export async function look(owner: string, text: string, project: string): Promis
     if (!old) {
       if (taken) change(owner, name, { taken: undefined });
     } else if (usable(old, project) && (await askHost("same_secret", [name, value]).catch(() => false))) {
-      change(owner, name, { saved: true, secret: old, taken: undefined });
+      change(owner, name, { saved: true, taken: undefined });
     } else change(owner, name, { taken: old });
   }
 }
 
 /** Puts the keys of a message into the vault. False if a name is taken and the person has to choose. */
 export async function store(owner: string, text: string, project: string): Promise<boolean> {
-  await look(owner, text, project);
-  const waiting = heldIn(owner, text).filter((key) => !key.saved);
-  if (waiting.some((key) => key.taken)) return false;
-  for (const { name, value, secret } of waiting) {
-    await askHost("set_secret", [name, { ...secret, value, projects: [project] }]);
-    change(owner, name, { saved: true, secret: { ...secret, projects: [project] } });
+  for (const { name, value, secret, replace } of heldIn(owner, text)) {
+    const kept = await askHost("add_secret", [name, { ...secret, value, projects: [project] }, !!replace]);
+    change(owner, name, { saved: kept, replace: false, taken: undefined });
+    if (kept) continue;
+    await look(owner, text, project);
+    return false;
   }
   return true;
 }
 
-/** Only the value is new: whoever uses the secret goes on as before. */
-export async function replace(owner: string, key: Held) {
-  await askHost("set_secret", [key.name, { ...key.taken!, value: key.value }]);
-  change(owner, key.name, { saved: true, secret: key.taken!, taken: undefined });
-}
+/** Leaves only the keys that a text names. */
+export const release = (owner: string, text = "") => held.set(owner, heldIn(owner, text));
 
 export async function another(owner: string, name: string): Promise<string> {
   const { secrets } = await askHost("vault", null);
@@ -69,4 +66,5 @@ export async function another(owner: string, name: string): Promise<string> {
   return next;
 }
 
-export const canReplace = (key: Held, project: string) => !!key.taken && usable(key.taken, project);
+/** What other projects use is changed in the settings. */
+export const canReplace = (key: Held, project: string) => key.taken?.projects.length === 1 && key.taken.projects[0] === project;

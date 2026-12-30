@@ -10,7 +10,7 @@ class KeysTest {
     @Serializable private data class Case(val text: String, val out: String? = null, val keys: List<String> = emptyList())
 
     private val keys = JSON.decodeFromString(Keys.serializer(), File("../../words/keys.json").readText())
-    private fun chars(count: Int) = "aB3dEF5gH7jK9mN1pQ2rS4tU6vW8xY0zA".repeat(3).take(count)
+    private fun chars(count: Int) = "aB3dE5gH7jK9mN1pQ2rS4tU6vW8xY0z".repeat(3).take(count)
     private val github = "ghp_${chars(36)}"
 
     @Test fun `keys leave their names in a pasted text`() {
@@ -28,10 +28,14 @@ class KeysTest {
     }
 
     @Test fun `only what one change put in is a paste`() {
-        assertEquals(null, insertedIn(github.dropLast(1), github))
-        assertEquals(null, insertedIn("$github more", github))
-        assertEquals(4 until 4 + github.length, insertedIn("Use  now", "Use $github now"))
-        assertEquals(4 until 8 + github.length, insertedIn("Use git", "Use $github git"))
+        fun put(before: String, selected: String, after: String, new: String) = insertedIn(before + selected + after, before.length until before.length + selected.length, new)
+        assertEquals(null, put(github.dropLast(1), "", "", github))
+        assertEquals(null, put(github, " more", "", github))
+        assertEquals(null, put("", github, "", github))
+        assertEquals(4 until 4 + github.length, put("Use ", "", " now", "Use $github now"))
+        assertEquals(4 until 8 + github.length, put("Use ", "", " git", "Use $github git"))
+        assertEquals(0 until 21, put("", "DB_PASSWORD=longpass2", "", "DB_PASSWORD=longpass3"))
+        assertEquals(6 until 16, insertedIn("Write teh", 9 until 9, "Write thewordsss"))
     }
 
     @Test fun `a name is told from a longer one`() {

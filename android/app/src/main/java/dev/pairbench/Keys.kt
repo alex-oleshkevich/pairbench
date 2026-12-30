@@ -7,7 +7,7 @@ import kotlinx.serialization.Serializable
 
 data class Key(val name: String, val value: String, val site: String = "", val header: String = "")
 
-private const val SHORTEST = 16
+private const val SHORTEST = 8
 private val NAMED = Regex("""@secret:([A-Za-z0-9_-]+)""")
 private val BEFORE = Regex("""(?:^|[^A-Za-z0-9_])([A-Z][A-Z0-9_]{1,63})["']?[ \t]*[:=][ \t]*["']?$""")
 
@@ -21,10 +21,14 @@ fun renamed(text: String, name: String, by: String) = NAMED.replace(text) { if (
 
 fun free(name: String, taken: (String) -> Boolean) = (sequenceOf(name) + generateSequence(2) { it + 1 }.map { "${name}_$it" }).first { !taken(it) }
 
-/** The part that one change put into a text, if it is long enough for a paste: typing is not looked at. */
-fun insertedIn(old: String, new: String): IntRange? {
-    val start = old.commonPrefixWith(new).length
-    val end = old.drop(start).commonSuffixWith(new.drop(start)).length
+/** The part that one change put into a text, if it is long enough for a paste: typing is not looked at. [selected] is what was selected before. */
+fun insertedIn(old: String, selected: IntRange, new: String): IntRange? {
+    if (old == new) return null
+    val (before, after) = old.substring(0, selected.first) to old.substring(selected.last + 1)
+    // What replaces a selection may begin or end as the selection did. A keyboard may also change other words.
+    val here = new.length >= before.length + after.length && new.startsWith(before) && new.endsWith(after)
+    val start = if (here) before.length else old.commonPrefixWith(new).length
+    val end = if (here) after.length else old.drop(start).commonSuffixWith(new.drop(start)).length
     if (new.length - end - start < SHORTEST) return null
     var (from, to) = start to new.length - end
     while (from > 0 && !new[from - 1].isWhitespace()) from--
@@ -47,12 +51,8 @@ class Keys(private val shapes: List<Shape>, private val line: String, private va
 
     fun about(site: String) = shapes.filter { site.isNotEmpty() && it.site == site }.maxByOrNull { it.page.isNotEmpty() }
 
-    private fun random(body: String, digits: Boolean) =
-        body.any { it in 'a'..'z' } && body.zipWithNext().any { (a, b) -> a in 'A'..'Z' && b in 'A'..'Z' } && (!digits || body.any { it in '0'..'9' })
-
     /** Takes the keys out of a text and leaves their names there. [known] has the values by the names in use. */
     fun take(text: String, known: Map<String, String> = emptyMap()): Pair<String, List<Key>> {
-        if (text.length < SHORTEST) return text to emptyList()
         val found = ArrayList<Pair<Int, Key>>()
         fun add(at: Int, key: Key) {
             if (found.none { (old, had) -> at < old + had.value.length && old < at + key.value.length }) found += at to key
@@ -62,7 +62,8 @@ class Keys(private val shapes: List<Shape>, private val line: String, private va
             val start = match.range.first
             if (word(start - 1) || word(match.range.last + 1)) continue
             val body = match.groupValues.getOrNull(1).orEmpty()
-            if (body.isNotEmpty() && !random(body, shape.name != "HF_TOKEN")) continue
+            // Such as ghp_xxxx in a manual.
+            if (body.isNotEmpty() && body.all { it == body[0] }) continue
             val own = BEFORE.find(text.substring(0, start).substringAfterLast('\n'))?.groupValues?.get(1)
             if (own != null && rules.public.containsMatchIn(own)) continue
             add(start, Key(own ?: shape.name, match.value, shape.site, shape.header))

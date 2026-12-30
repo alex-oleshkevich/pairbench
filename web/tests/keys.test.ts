@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { free, names, renamed, takeKeys } from "../src/keys.ts";
 import cases from "./keys.json" with { type: "json" };
 
-const chars = (length: number) => "aB3dEF5gH7jK9mN1pQ2rS4tU6vW8xY0zA".repeat(3).slice(0, length);
+const chars = (length: number) => "aB3dE5gH7jK9mN1pQ2rS4tU6vW8xY0z".repeat(3).slice(0, length);
 const KEYS: Record<string, string> = {
   openrouter: `sk-or-v1-${"0123456789abcdef".repeat(4)}`,
   github: `ghp_${chars(36)}`,
@@ -25,6 +25,12 @@ test("a key that is there already keeps its name", () => {
   const known = new Map([["GITHUB_TOKEN", KEYS.github2!], ["OWN", KEYS.github!]]);
   assert.deepEqual(takeKeys(KEYS.github!, known), { text: "@secret:OWN", keys: [] });
   assert.equal(takeKeys(`ghp_8${chars(35)}`, known).text, "@secret:GITHUB_TOKEN_2");
+});
+
+test("text that is almost a key is read in time", () => {
+  const started = performance.now();
+  takeKeys("-----BEGIN PRIVATE KEY-----\n".repeat(20_000) + " ".repeat(500_000) + "\n" + "A_KEY = ".repeat(50_000));
+  assert.ok(performance.now() - started < 2000);
 });
 
 test("a name is told from a longer one", () => {

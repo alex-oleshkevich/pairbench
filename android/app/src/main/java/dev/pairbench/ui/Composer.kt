@@ -136,7 +136,7 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
     }
 
     fun typed(value: TextFieldValue) {
-        val next = state.keys.swap(row.id, context.keys(), field.text, value) ?: return change(value)
+        val next = state.keys.swap(row.id, context.keys(), field, value) ?: return change(value)
         val asked = head?.requests.orEmpty().filter { secretAsk(it.kind)?.fresh == true }.singleOrNull()
         val only = state.keys.shown(row.id, next.text).singleOrNull()?.key?.takeIf { next.text.trim() == mention(it.name) }
         if (asked != null && only != null && (only.site.isEmpty() || only.site == secretAsk(asked.kind)?.site)) {
@@ -344,7 +344,7 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
                 link.to(row.id, Do.submit(prompt, now, place))
                 val before = old?.before ?: again?.before
                 rewrite(null)
-                state.keys.clear(row.id)
+                state.keys.release(row.id, before.orEmpty())
                 if (state.store.get(draft) == written) state.store.put(draft, before?.ifEmpty { null })
                 files.clear()
                 if (before != null) {
