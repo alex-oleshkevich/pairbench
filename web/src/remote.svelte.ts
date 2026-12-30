@@ -106,9 +106,10 @@ export class Screen<About extends BrowserAbout | DeviceAbout> {
       if ("ended" in said) this.problem = said.ended && serverText(said.ended);
       if (!("view" in said)) return;
       const view = said.view;
-      if ("frame" in view || "problem" in view) this.opening = this.#held !== null;
+      if ("problem" in view) this.opening = this.#held !== null;
       if ("about" in view) {
         this.about = view.about as About;
+        if ("tabs" in this.about && this.about.tabs.length) this.opening = false;
         if (this.#held) this.send(this.#held);
         this.#held = null;
       } else if ("frame" in view) this.#paint(own, view.frame);

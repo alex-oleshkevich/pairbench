@@ -92,6 +92,7 @@ fun Remote(state: State, row: Row, device: Boolean, modifier: Modifier = Modifie
                     when (what) {
                         "about" -> {
                             about = value as JsonObject
+                            if (value["tabs"].list().isNotEmpty()) opening = false
                             held?.let(::act)
                             held = null
                         }
@@ -102,7 +103,6 @@ fun Remote(state: State, row: Row, device: Boolean, modifier: Modifier = Modifie
                             }
                             frame = bitmap?.asImageBitmap()
                             problem = ""
-                            opening = held != null
                             act("taken")
                         }
                         "problem" -> {

@@ -189,7 +189,6 @@ impl Screen {
         self.heard();
         if let Some(image) = image {
             self.frame = frame;
-            self.opening = self.held.is_some();
             if let Some(old) = self.image.replace(image) {
                 cx.drop_image(old, None);
             }
@@ -210,8 +209,10 @@ impl Screen {
                 self.opening = self.held.is_some();
             }
             Shown::View(view) => {
-                if matches!(view, View::About(_)) {
+                if let View::About(about) = &view {
                     self.heard = true;
+                    let empty = about["tabs"].as_array().is_none_or(Vec::is_empty);
+                    self.opening &= empty;
                     if let Some(act) = self.held.take() {
                         self.send(act);
                     }

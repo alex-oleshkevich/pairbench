@@ -275,6 +275,7 @@ fn fit(hub: &Arc<Hub>, tab: &str, room: Room, say: &Say) {
 async fn browser_act(hub: &Arc<Hub>, session: &str, tab: &str, act: Act, say: &Say) -> Result<()> {
     match act {
         Act::Open(url) => drop(hub.open(session, &url).await?),
+        Act::Go(url) if hub.tab(tab).is_none() => drop(hub.open(session, &url).await?),
         Act::Go(url) => hub.navigate(tab, &url).await?,
         Act::Step(step) => hub.history(tab, step).await?,
         Act::Reload => hub.reload(tab).await?,
