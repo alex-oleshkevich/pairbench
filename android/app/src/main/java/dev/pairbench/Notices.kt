@@ -91,11 +91,13 @@ class Notices(private val context: Context, private val link: Link, private val 
     fun requests(session: String, requests: List<Request>) {
         val row = link.rows[session] ?: return
         val request = requests.firstOrNull() ?: return
-        if (asked.put(session, request.id) == request.id) return
+        if (!allowed() || asked.put(session, request.id) == request.id) return
+        asked.keys.retainAll(link.rows.keys)
         keep()
-        if (seen(session) || !allowed()) return
+        if (seen(session)) return
         if (request.kind.kind == "questions") {
-            if (manager.activeNotifications.none { it.tag == session }) manager.notify(session, 0, builder(row, context.getString(R.string.state_waiting)).build())
+            // Takes the place of a notice whose buttons answer an earlier request.
+            manager.notify(session, 0, builder(row, context.getString(R.string.state_waiting)).build())
             return
         }
         val secret = secretAsk(request.kind)
