@@ -103,7 +103,7 @@
   const next = $derived(meta?.switch?.agent ?? row.agent);
   const offer = $derived(meta?.switch ? offered(row.worker, next) : undefined);
   const models = $derived(!copy.head ? [] : meta?.switch ? (offer?.list ?? []) : modelsOf(copy.head, row.worker, row.agent));
-  const model = $derived(models.find((m) => m.id === (meta?.switch ? meta.switch.model : (copy.head?.current_model ?? meta?.model))));
+  const model = $derived(models.find((m) => m.id === ((meta?.switch ? meta.switch.model : (copy.head?.current_model ?? meta?.model)) ?? "default")));
   const effort = $derived((meta?.switch ? meta.switch.effort : meta?.tuning.effort) ?? null);
   const options = $derived(meta?.switch ? [] : (copy.head?.agent_options ?? []));
   const switching = $derived(meta?.switch && worker?.online ? `${row.worker}\n${meta.switch.agent}` : "");

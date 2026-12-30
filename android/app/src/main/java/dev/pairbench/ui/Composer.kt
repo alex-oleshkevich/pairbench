@@ -533,7 +533,7 @@ private fun Agent(state: State, row: Row, head: Head, modifier: Modifier) {
     // What the conversation knows about models is of the agent that works now, not of the one that comes next.
     val models = if (switch != null) offered else head.models.ifEmpty { offered }
     val wanted = if (switch != null) switch.model else head.currentModel ?: meta.model
-    val model = models.find { it.id == wanted }
+    val model = models.find { it.id == (wanted ?: "default") }
     if (switch != null || head.models.isEmpty() && wanted != null) LaunchedEffect(row.worker, next) { state.models(row.worker, next) }
     fun tune(model: String?, tuning: Tuning) = link.to(row.id, Do.models(model, tuning))
     // Until the switch, the tuning is still of the agent that works now.

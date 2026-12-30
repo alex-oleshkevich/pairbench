@@ -1433,7 +1433,8 @@ impl Composer {
             Some(switch) => switch.model.as_ref(),
             None => current,
         };
-        let model = models.iter().find(|m| Some(&m.id) == current);
+        let id = current.map_or("default", String::as_str);
+        let model = models.iter().find(|m| m.id == id);
         let kept = switch.is_none().then(|| head.meta.model.clone()).flatten();
         let label = model.map_or_else(
             || kept.unwrap_or_else(|| agent_name(&agents, &next)),
