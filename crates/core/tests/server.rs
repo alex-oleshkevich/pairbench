@@ -395,9 +395,12 @@ fn a_conversation_and_what_is_left_of_it(mut desk: Desk) {
     });
     desk.client.tell(Ask::Looking(HashSet::from([id.clone()])));
     desk.to(&id, Do::Unread(false));
-    desk.submit(&id, "Again", When::Next);
+    desk.submit(&id, "Again, KEY=@secret:KEY", When::Next);
+    let asked = desk.mock.asked.recv_timeout(PATIENCE).unwrap();
+    assert!(asked.contains("Never write the mention itself"));
     desk.mock.say.send("Hello again").unwrap();
     desk.until("the second end", |d| d.ended(&id) == 2);
+    assert_eq!(desk.said(&id)[2], "> Again, KEY=@secret:KEY");
     assert!(!desk.sessions[&id].meta.unread);
     desk.to(&id, Do::Rename("Greetings".into()));
     desk.until("the name", |d| d.sessions[&id].title() == "Greetings");
