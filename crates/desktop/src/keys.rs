@@ -1,4 +1,3 @@
-use crate::composer::note;
 use crate::hub::{Hub, when_done};
 use crate::session_menu::two_lines;
 use crate::settings::secrets::Vault;
@@ -617,14 +616,15 @@ impl Keys {
             true => fill("Секрет {0} уже есть, значение другое.", &[&name]),
             false => fill("Секрет {0} уже есть у другого проекта.", &[&name]),
         };
-        let (row, other) = note(
-            words,
-            SharedString::from(format!("rename-key-{name}")),
-            t("Сохранить под другим именем"),
-            cx,
-        );
         let own = held.clone();
-        row.text_color(palette(cx).warning)
+        let other = quiet(SharedString::from(format!("rename-key-{name}")), cx);
+        h_flex()
+            .w_full()
+            .flex_wrap()
+            .gap(px(8.))
+            .text_size(ui::SMALL)
+            .text_color(palette(cx).warning)
+            .child(div().flex_auto().min_w_0().child(words))
             .when(can, |row| {
                 let replace = quiet(SharedString::from(format!("replace-key-{name}")), cx);
                 row.child(
@@ -633,7 +633,7 @@ impl Keys {
                         .on_click(cx.listener(move |this, _, _, cx| this.replace(&own, cx))),
                 )
             })
-            .child(other.on_click(
+            .child(other.label(t("Сохранить под другим именем")).on_click(
                 cx.listener(move |this, _, window, cx| this.rename(name.clone(), window, cx)),
             ))
     }

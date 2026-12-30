@@ -375,21 +375,6 @@ fn times() -> Vec<(&'static str, u64)> {
     all.filter(|(_, at)| *at > now).collect()
 }
 
-pub fn note(
-    text: String,
-    id: impl Into<ElementId>,
-    action: &'static str,
-    cx: &App,
-) -> (Div, gpui_kit::component::button::Button) {
-    let row = h_flex()
-        .w_full()
-        .gap(px(8.))
-        .text_size(ui::SMALL)
-        .text_color(palette(cx).accent)
-        .child(div().flex_1().min_w_0().truncate().child(text));
-    (row, quiet(id, cx).label(action))
-}
-
 pub fn compact() -> Do {
     Do::Submit {
         prompt: "/compact".into(),
@@ -1313,6 +1298,21 @@ impl Composer {
         rows
     }
 
+    fn note(
+        text: String,
+        id: &'static str,
+        action: &'static str,
+        cx: &App,
+    ) -> (Div, gpui_kit::component::button::Button) {
+        let row = h_flex()
+            .w_full()
+            .gap(px(8.))
+            .text_size(ui::SMALL)
+            .text_color(palette(cx).accent)
+            .child(div().flex_1().min_w_0().truncate().child(text));
+        (row, quiet(id, cx).label(action))
+    }
+
     fn chips(&self, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
         let chips = self.files.iter().map(|file| {
@@ -1896,7 +1896,7 @@ impl Render for Composer {
 
         let queue = self.queue(&queue, paused, cx);
         let goal = goal.map(|goal| {
-            let (row, button) = note(
+            let (row, button) = Self::note(
                 fill("Цель: {0}", &[&visible(&goal)]),
                 "drop-goal",
                 t("Снять"),
@@ -1906,7 +1906,7 @@ impl Render for Composer {
         });
         let switch = switch.map(|name| {
             let words = fill("Следующее сообщение получит {0}", &[&name]);
-            let (row, button) = note(words, "keep-agent", t("Отменить"), cx);
+            let (row, button) = Self::note(words, "keep-agent", t("Отменить"), cx);
             row.child(button.on_click(cx.listener(move |this, _, _, cx| {
                 let (session, to) = (this.session.clone(), own_agent.clone());
                 let what = Own::Switch {
@@ -1922,7 +1922,7 @@ impl Render for Composer {
         });
         let queued_line = self.queued(cx).map(|_| {
             let words = t("Вы меняете сообщение из очереди.").into();
-            let (row, button) = note(words, "keep-queued", t("Отменить"), cx);
+            let (row, button) = Self::note(words, "keep-queued", t("Отменить"), cx);
             let back = cx.listener(|this, _, window, cx| this.leave_queued(window, cx));
             row.child(button.on_click(back))
         });
@@ -1931,7 +1931,7 @@ impl Render for Composer {
                 "Отправится {0}: {1}",
                 &[&ui::when(at, false), &visible(&text)],
             );
-            let (row, button) = note(words, "drop-later", t("Отменить"), cx);
+            let (row, button) = Self::note(words, "drop-later", t("Отменить"), cx);
             row.child(
                 button.on_click(cx.listener(|this, _, _, cx| unplan(&this.hub, &this.session, cx))),
             )
