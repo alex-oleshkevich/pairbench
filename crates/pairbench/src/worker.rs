@@ -97,6 +97,7 @@ struct State {
     connected: bool,
     found: Option<UnboundedSender<FromWorker>>,
     spaces: Vec<Space>,
+    android: Vec<PathBuf>,
 }
 
 pub struct Desk {
@@ -633,9 +634,32 @@ impl Desk {
         let android = android.cloned().collect();
         let mut state = self.state();
         state.info.projects = projects;
-        state.info.android = android;
+        state.android = android;
         state.spaces = spaces;
+        state.info.android = self.with_devices(&state);
         self.say(FromWorker::Worker(state.info.clone()));
+    }
+
+    fn with_devices(&self, state: &State) -> Vec<PathBuf> {
+        let mut all = state.android.clone();
+        for id in self.screens.android.sessions() {
+            let head = state.copies.get(&id).and_then(|copy| copy.head.as_ref());
+            if let Some(dir) = head.map(|head| head.meta.project())
+                && !all.iter().any(|known| known == dir)
+            {
+                all.push(dir.to_owned());
+            }
+        }
+        all
+    }
+
+    fn devices_changed(&self) {
+        let mut state = self.state();
+        let android = self.with_devices(&state);
+        if state.info.android != android {
+            state.info.android = android;
+            self.say(FromWorker::Worker(state.info.clone()));
+        }
     }
 }
 
@@ -695,6 +719,7 @@ pub async fn run(config: Config, stop: impl Future<Output = ()>) -> Result<()> {
             own_modes: supported_modes(agent.backend).is_empty(),
             cools: agent.backend == Backend::Claude,
         });
+    let mut devices = android.watch();
     let tidy = Tidy::new(&config.data, store.worktrees_dir());
     let info = WorkerInfo {
         name: config.name.clone(),
@@ -720,6 +745,7 @@ pub async fn run(config: Config, stop: impl Future<Output = ()>) -> Result<()> {
             connected: false,
             found: None,
             spaces: Vec::new(),
+            android: Vec::new(),
         }),
         happened: broadcast::channel(BEHIND).0,
         epoch: uuid::Uuid::new_v4().to_string(),
@@ -860,6 +886,7 @@ pub async fn run(config: Config, stop: impl Future<Output = ()>) -> Result<()> {
                     desk.hear(news)
                 }
             },
+            Ok(()) = devices.changed() => desk.devices_changed(),
             _ = clock.tick() => {
                 desk.flows_due();
                 desk.send_later();

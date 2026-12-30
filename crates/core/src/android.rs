@@ -304,6 +304,14 @@ impl Hub {
         self.touch();
     }
 
+    /// The sessions that have a device now.
+    pub fn sessions(&self) -> Vec<String> {
+        let state = self.state();
+        let shown = state.chosen.iter();
+        let shown = shown.filter(|(_, avd)| state.live.contains_key(*avd));
+        shown.map(|(session, _)| session.clone()).collect()
+    }
+
     /// `None` until somebody has looked.
     pub fn overview(&self) -> Option<Overview> {
         let state = self.state();
