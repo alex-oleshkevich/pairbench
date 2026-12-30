@@ -33,7 +33,7 @@ class KeysTest {
         assertEquals(null, put(github, " more", "", github))
         assertEquals(null, put("", github, "", github))
         assertEquals(4 until 4 + github.length, put("Use ", "", " now", "Use $github now"))
-        assertEquals(4 until 8 + github.length, put("Use ", "", " git", "Use $github git"))
+        assertEquals(4 until 8 + github.length, put("Use ", "", "git", "Use $github git"))
         assertEquals(0 until 21, put("", "DB_PASSWORD=longpass2", "", "DB_PASSWORD=longpass3"))
         assertEquals(6 until 16, insertedIn("Write teh", 9 until 9, "Write thewordsss"))
     }
