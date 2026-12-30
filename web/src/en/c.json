@@ -1,5 +1,5 @@
 {
-  "Секрет {0} уже есть у других проектов. Добавьте этот проект в настройках секретов или отклоните запрос.": "Other projects already have the secret {0}. Add this project in the secret settings or deny the request.",
+  "Секрет {0} уже есть. Измените его в настройках секретов или отклоните запрос.": "There is a secret {0} already. Change it in the secret settings or deny the request.",
   "Агент ждёт ответа": "The agent is waiting for an answer",
   "Хост подставит его в запросы к": "The host will add it to requests to",
   ". Агент значение не увидит.": ". The agent will not see the value.",
@@ -503,5 +503,22 @@
   "отклонён": "declined",
   "серьёзно": "high",
   "мелочь": "low",
-  "Исправь замечания ревью:": "Fix the review findings:"
+  "Исправь замечания ревью:": "Fix the review findings:",
+  "Значение в хранилище секретов": "The value is kept with the secrets",
+  "агент увидит, если разрешите": "the agent sees it if you allow",
+  "только для {0}": "only for {0}",
+  "только для MCP-серверов": "only for MCP servers",
+  "Секрет {0}: {1}": "Secret {0}: {1}",
+  "уже сохранён": "already saved",
+  "Заканчивается на {0}": "Ends with {0}",
+  "Агент значение не увидит. Только для {0}": "The agent does not see the value. Only for {0}",
+  "Вставить как текст": "Paste as text",
+  "Ключ останется в разговоре": "The key stays in the conversation",
+  "Секрет {0} уже есть, значение другое.": "There is a secret {0} with another value.",
+  "Секрет {0} уже есть у других проектов.": "Other projects already have the secret {0}.",
+  "{0}, заменит старый": "{0}, replaces the old one",
+  "Заменить": "Replace",
+  "Сохранить под другим именем": "Save under another name",
+  "Где взять: {0}": "Get one: {0}",
+  "Похоже на ключ для {0}, а уйдёт он на {1}.": "This looks like a key for {0}, but it will go to {1}."
 }

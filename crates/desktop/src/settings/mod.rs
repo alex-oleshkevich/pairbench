@@ -4,7 +4,7 @@ mod devices;
 pub mod general;
 mod projects;
 pub mod secret_form;
-mod secrets;
+pub mod secrets;
 mod servers;
 mod sources;
 mod tool_form;

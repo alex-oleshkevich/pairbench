@@ -11,6 +11,7 @@ mod flows;
 mod hub;
 mod import;
 mod issues;
+mod keys;
 mod move_session;
 mod new_session;
 mod notify;

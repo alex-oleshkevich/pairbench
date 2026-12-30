@@ -335,6 +335,10 @@ export interface HostQuery {
   set_skill: [[string, Skill], null];
   /** Without a value the old one stays. */
   set_secret: [[string, Secret & { value: string }], null];
+  /** Whether the secret of this name has this value. */
+  same_secret: [[string, string], boolean];
+  /** All or none. Answers with the names that have another value. The last is whether to replace a secret of only this project. */
+  add_secrets: [[string, Secret & { value: string }, boolean][], string[]];
   drop: [["tool" | "skill" | "secret", string], null];
   search: [string, { session: string; hits: { item: string; text: string }[] }[]];
   /** What the agent of a session handed over, the newest first. The host has them, without the worker too. */

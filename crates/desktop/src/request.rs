@@ -1,5 +1,6 @@
 use crate::composer::{self, Planned};
 use crate::hub::{Hub, Told};
+use crate::keys;
 use crate::settings::secret_form;
 use crate::theme::palette;
 use crate::ui::{self, markdown, muted, plain, solid, visible};
@@ -45,7 +46,7 @@ pub struct Requests {
 }
 
 /// The name and the site of a secret an agent asks for, and whether it is a new one.
-fn secret(kind: &RequestKind) -> Option<(bool, String, String)> {
+pub fn secret(kind: &RequestKind) -> Option<(bool, String, String)> {
     let RequestKind::Other { subject, detail } = kind else {
         return None;
     };
@@ -343,15 +344,33 @@ impl Requests {
                 ),
             };
             let (hub, form) = (self.hub.clone(), name.clone());
+            let row_of = hub.read(cx).rows.get(&self.session);
+            let given =
+                secret_form::given(String::new(), &site, row_of.map(|row| row.project.clone()));
+            let page = keys::about(&site).1;
+            let page = (!page.is_empty()).then(|| {
+                let words = fill("Где взять: {0}", &[&page.trim_start_matches("https://")]);
+                ui::quiet(id("page", own), cx)
+                    .label(words)
+                    .self_start()
+                    .on_click(move |_, _, cx| cx.open_url(page))
+            });
             let request = own.to_owned();
             return card
                 .child(words)
+                .children(page)
                 .children(error.map(|error| ui::problem(error, cx)))
                 .child(
                     row()
                         .child(solid(id("add", own), t("Добавить секрет")).on_click(
                             move |_, window, cx| {
-                                secret_form::open(Some(form.clone()), hub.clone(), window, cx);
+                                secret_form::open(
+                                    Some(form.clone()),
+                                    given.clone(),
+                                    hub.clone(),
+                                    window,
+                                    cx,
+                                );
                             },
                         ))
                         .child(

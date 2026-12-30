@@ -59,9 +59,13 @@
   import { attachedTo, carried, keepAttached, type Attached } from "./attach";
   import type { Copy } from "./copy.svelte";
   import { canDictate, Dictation } from "./dictate.svelte";
+  import { change as changeKey, held, look, release, store, swap } from "./held.svelte";
   import Icon from "./Icon.svelte";
+  import KeyChips from "./KeyChips.svelte";
+  import { mentioned, names as namesKey } from "./keys";
   import { link } from "./link.svelte";
   import { mentions } from "./mention";
+  import { asksSecret } from "./rules";
   import Menu from "./Menu.svelte";
   import { askModels, EFFORTS, FAST, modelName, modelsOf, offered } from "./models.svelte";
   import { bytes } from "./text.svelte";
@@ -213,14 +217,20 @@
   }
 
   async function defer(second: number) {
-    if (!deferrable || !(second * 1000 > Date.now())) return;
+    if (!deferrable || sending || !(second * 1000 > Date.now())) return;
     const sent = text;
     const of = row;
-    const { context } = await prompt();
-    const done = await later(of, [second, context ? `${sent.trim()}\n\n${context}` : sent.trim()]);
-    if (done && text === sent) {
-      text = "";
-      keep();
+    sending = true;
+    try {
+      if (!(await stored())) return;
+      const { context } = await prompt();
+      const done = await later(of, [second, context ? `${sent.trim()}\n\n${context}` : sent.trim()]);
+      if (done && text === sent) {
+        text = "";
+        keep();
+      }
+    } finally {
+      sending = false;
     }
   }
 
@@ -344,9 +354,38 @@
     }
   }
 
+  let raw = false;
+
+  async function stored() {
+    try {
+      return await store(row.id, text, row.project);
+    } catch (e) {
+      link.problem = (e as Error).message;
+      return false;
+    }
+  }
+
   function pasted(event: ClipboardEvent) {
     const given = [...(event.clipboardData?.files ?? [])];
-    if (!given.length) return;
+    if (!given.length) {
+      const whole = event.clipboardData?.getData("text/plain") ?? "";
+      const asIs = raw;
+      raw = false;
+      const next = asIs ? whole : swap(row.id, whole, text);
+      if (next === whole) return;
+      event.preventDefault();
+      const only = held.get(row.id)?.find((key) => mentioned(key.name) === next.trim() && !namesKey(text, key.name));
+      const asked = (copy.head?.requests ?? []).filter((r) => asksSecret(r)?.fresh);
+      if (only && asked.length === 1 && (!only.site || only.site === asksSecret(asked[0]!)!.site)) {
+        changeKey(row.id, only.name, null);
+        view.key = { session: row.id, request: asked[0]!.id, value: only.value };
+        return;
+      }
+      // Unlike a new value, this can be undone.
+      document.execCommand("insertText", false, next);
+      look(row.id, text, row.project).catch(() => {});
+      return;
+    }
     event.preventDefault();
     add(given);
   }
@@ -390,6 +429,7 @@
     if ((!text.trim() && !files.length) || loading || sending) return;
     const of = row.id;
     sending = true;
+    if (!(await stored())) return void (sending = false);
     const what = await prompt();
     const rewind = rewriting && copy.entries.some((e) => e.item.id === rewriting!.item) ? rewriting : null;
     if (rewind) {
@@ -420,10 +460,12 @@
     if (rewriting) remember(null);
     link.to(of, { submit: { prompt: what, when: place ?? when, terminal: null } });
     typed = "";
+    release(of, was?.text);
     give(was ?? { text: "", files: [] });
   }
 
   function pressed(event: KeyboardEvent) {
+    raw = (event.ctrlKey || event.metaKey) && event.shiftKey && event.code === "KeyV";
     if (hints.length) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         chosen = (chosen + (event.key === "ArrowDown" ? 1 : hints.length - 1)) % hints.length;
@@ -534,6 +576,7 @@
       {/each}
     </div>
   {/if}
+  <div class="still" inert={sending}><KeyChips owner={row.id} {text} project={row.project} write={(next) => { text = next; keep(); box.focus(); }} /></div>
   {#if dictation.on}
     <p class="said" aria-live="polite">{text} <span class="mu">{dictation.text}</span></p>
     <div class="row">
@@ -567,6 +610,7 @@
     oninput={changed}
     onclick={changed}
     onkeydown={pressed}
+    onkeyup={() => (raw = false)}
     onpaste={pasted}
     onblur={() => (typed = "")}
   ></textarea>
@@ -674,6 +718,7 @@
 </div>
 
 <style>
+  .still { display: contents; }
   .composer { container-type: inline-size; position: relative; width: calc(100% - 20px); max-width: 860px; margin: 0 auto 10px; padding: 8px 6px 6px 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; border: 1px solid var(--ln); border-radius: 7px; background: var(--sf); }
   .composer:focus-within { border-color: var(--ac); }
   textarea { width: 100%; padding: 0; border: 0; outline: 0; background: none; resize: none; field-sizing: content; max-height: 40vh; }

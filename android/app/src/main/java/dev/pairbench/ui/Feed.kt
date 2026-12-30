@@ -41,7 +41,6 @@ import androidx.compose.ui.unit.sp
 import dev.pairbench.*
 import dev.pairbench.Span
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -231,7 +230,8 @@ private fun SideStart() {
 private fun Bubble(text: String, modifier: Modifier = Modifier, under: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth(), Arrangement.End) {
         Column(Modifier.widthIn(max = 520.dp).padding(start = 40.dp).clip(RoundedCornerShape(12.dp)).background(colors.bg).then(modifier).padding(horizontal = 14.dp, vertical = 10.dp)) {
-            if (text.isNotEmpty()) Text(text, style = MaterialTheme.typography.bodyLarge)
+            val mark = SpanStyle(colors.ac, fontFamily = Mono)
+            if (text.isNotEmpty()) Text(AnnotatedString(text, secretsIn(text).map { AnnotatedString.Range(mark, it.first, it.last + 1) }), style = MaterialTheme.typography.bodyLarge)
             under()
         }
     }
@@ -597,11 +597,27 @@ private fun NewSecret(state: State, session: String, request: String, secret: Se
     var busy by remember(request) { mutableStateOf(false) }
     var error by remember(request) { mutableStateOf("") }
     val taken = stringResource(R.string.secret_taken, secret.name)
+    val keys = LocalContext.current.keys()
+    val about = keys.about(secret.site)
+    var shown by remember(request) { mutableStateOf(false) }
+    val found = remember(value) { keys.take(value.trim()).second.firstOrNull() }
+    LaunchedEffect(state.given) {
+        val (to, given) = state.given ?: return@LaunchedEffect
+        if (to != request) return@LaunchedEffect
+        value = given
+        state.given = null
+    }
     Text(
         if (secret.site.isEmpty()) stringResource(R.string.secret_new_given) else stringResource(R.string.secret_new_site, secret.site),
         style = MaterialTheme.typography.bodyMedium,
     )
-    Field(value, { value = it }, stringResource(R.string.value), mono = true, secret = true, keyboard = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
+    Field(value, { value = it }, stringResource(R.string.value), mono = true, secret = !shown, keyboard = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
+    if (found != null && found.site.isNotEmpty() && secret.site.isNotEmpty() && found.site != secret.site) Text(stringResource(R.string.key_elsewhere, found.site, secret.site), color = colors.wa, style = MaterialTheme.typography.bodySmall)
+    Row {
+        TextButton({ shown = !shown }) { Text(stringResource(if (shown) R.string.hide_value else R.string.show_value)) }
+        val uri = androidx.compose.ui.platform.LocalUriHandler.current
+        about?.page?.ifEmpty { null }?.let { page -> TextButton({ runCatching { uri.openUri(page) } }) { Text(stringResource(R.string.key_page, page.removePrefix("https://"))) } }
+    }
     if (error.isNotEmpty()) Problem(error)
     Primary(stringResource(R.string.save), Modifier.fillMaxWidth(), !busy && value.isNotEmpty()) {
         val project = state.link.rows[session]?.project ?: return@Primary
@@ -609,14 +625,9 @@ private fun NewSecret(state: State, session: String, request: String, secret: Se
         error = ""
         state.run {
             attempt {
-                // Saving replaces the whole secret, so one that another project has must not be lost.
-                val old = state.api.host<Vault>("vault").secrets[secret.name]
-                if (old != null && old.projects.isNotEmpty() && project !in old.projects) error(taken)
-                val saved = mapOf(
-                    "value" to value, "sites" to listOfNotNull(secret.site.ifEmpty { null }), "header" to "",
-                    "give" to secret.site.isEmpty(), "projects" to (old?.projects ?: listOf(project)),
-                )
-                state.api.host<JsonElement>("set_secret", listOf(secret.name, saved))
+                val site = listOfNotNull(secret.site.ifEmpty { null })
+                val saved = Secret(site, about?.header.orEmpty(), site.isEmpty(), listOf(project))
+                if (state.api.addSecrets(listOf(newSecret(secret.name, found?.value ?: value, saved))).isNotEmpty()) error(taken)
                 value = ""
                 state.link.to(session, Do.answer(request, Answer.allow()))
             }.onFailure {

@@ -2,9 +2,12 @@
   import { untrack } from "svelte";
   import { askHost } from "./api";
   import Icon from "./Icon.svelte";
+  import { shapeOf, takeKeys } from "./keys";
   import { link } from "./link.svelte";
   import Markdown from "./Markdown.svelte";
+  import { view } from "./view.svelte";
   import { plain, said, t } from "./words";
+  import { asksSecret } from "./rules";
   import type { Answer, Request } from "./wire";
 
   interface Props { request: Request; session: string }
@@ -31,10 +34,16 @@
   let card: HTMLElement | undefined;
   let error = $state("");
 
-  const secret = $derived.by(() => {
-    if (kind.kind !== "other" || (kind.subject !== "secret-new" && kind.subject !== "secret-give")) return null;
-    const { name, site } = JSON.parse(kind.detail) as { name: string; site?: string };
-    return { fresh: kind.subject === "secret-new", name, site: (site ?? "").trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "") };
+  const secret = $derived(asksSecret(request));
+  const shape = $derived(secret?.site ? shapeOf(secret.site) : undefined);
+  const other = $derived(secret?.site ? takeKeys(value.trim()).keys.find((key) => key.site && key.site !== secret.site)?.site : undefined);
+  let shown = $state(false);
+  let field = $state<HTMLInputElement>();
+  $effect(() => {
+    if (!secret?.fresh || view.key?.session !== session || view.key.request !== request.id) return;
+    value = view.key.value;
+    view.key = null;
+    field?.focus();
   });
 
   async function save(event: SubmitEvent) {
@@ -46,12 +55,10 @@
     busy = true;
     error = "";
     try {
-      // Saving replaces the whole secret, so one that another project has must not be lost.
-      const old = (await askHost("vault", null)).secrets[name];
-      if (old?.projects.length && !old.projects.includes(project)) {
-        throw new Error(t("Секрет {0} уже есть у других проектов. Добавьте этот проект в настройках секретов или отклоните запрос.", name));
+      const saved = { value: takeKeys(value.trim()).keys[0]?.value ?? value, sites: site ? [site] : [], header: shape?.header ?? "", give: !site, projects: [project] };
+      if ((await askHost("add_secrets", [[name, saved, false]])).length) {
+        throw new Error(t("Секрет {0} уже есть. Измените его в настройках секретов или отклоните запрос.", name));
       }
-      await askHost("set_secret", [name, { value, sites: site ? [site] : [], header: "", give: !site, projects: old ? old.projects : [project] }]);
       value = "";
       link.to(to, { answer: { request: id, answer: { allow: { command: null } }, remember: "once" } });
       if (to === session) write();
@@ -130,7 +137,9 @@
       {/if}
     </p>
     <form onsubmit={save}>
-      <label>{t("Значение")}<input class="field" type="password" bind:value required autocomplete="new-password" /></label>
+      <label>{t("Значение")}<span class="row value"><input class="field grow" type={shown ? "text" : "password"} bind:this={field} bind:value required autocomplete="new-password" spellcheck="false" /><button type="button" class="acc" aria-pressed={shown} onclick={() => (shown = !shown)}>{shown ? t("Скрыть") : t("Показать")}</button></span></label>
+      {#if other && secret.site}<p class="wa sm" role="status">{t("Похоже на ключ для {0}, а уйдёт он на {1}.", other, secret.site)}</p>{/if}
+      {#if shape?.page}<a class="sm" href={shape.page} target="_blank" rel="noreferrer">{t("Где взять: {0}", shape.page.replace("https://", ""))}</a>{/if}
       {#if error}<p class="er" role="alert">{error}</p>{/if}
       <div class="row">
         <button class="btn" disabled={busy}>{t("Сохранить")}</button>
@@ -183,6 +192,8 @@
 <style>
   pre { max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
   .row { flex-wrap: wrap; }
+  .value { flex-wrap: nowrap; }
+  form a { color: var(--ac); }
   .plan { max-height: 40vh; overflow: auto; overflow-wrap: anywhere; }
   form { display: grid; gap: 8px; }
   label { display: grid; gap: 4px; font-size: 12px; font-weight: 500; }

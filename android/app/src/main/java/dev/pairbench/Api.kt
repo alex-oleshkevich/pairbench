@@ -28,7 +28,10 @@ open class Api(client: OkHttpClient, private val link: Link, private val say: (I
             error(say(R.string.no_link_to_host))
         }
         if (code == 403) error(say(if (key.isEmpty()) R.string.wrong_address else R.string.refused))
-        val said = runCatching { JSON.parseToJsonElement(text).jsonObject }.getOrElse { error("${say(R.string.bad_message)} $code") }
+        val said = runCatching { JSON.parseToJsonElement(text).jsonObject }.getOrElse {
+            // The errors of a host are JSON with the same code.
+            error(if (code == 422) say(R.string.old_host) else "${say(R.string.bad_message)} $code")
+        }
         said["Err"]?.let { error(word(it.jsonPrimitive.content)) }
         said["Ok"] ?: JsonNull
     }

@@ -110,6 +110,12 @@ impl Api {
                 match serde_json::from_str::<Result<Value, String>>(&text) {
                     Ok(Ok(value)) => Ok(serde_json::from_value(value)?),
                     Ok(Err(error)) => bail!("{}", crate::ui::said(&error)),
+                    Err(_) if status == 422 => {
+                        bail!(
+                            "{}",
+                            t("Хост старше этой программы и не понял её. Обновите хост.")
+                        )
+                    }
                     Err(_) => bail!("{}", fill("Хост ответил {0}", &[&status])),
                 }
             };

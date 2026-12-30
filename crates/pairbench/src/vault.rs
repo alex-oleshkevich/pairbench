@@ -22,7 +22,7 @@ const ANSWER: Duration = Duration::from_secs(60 * 60);
 const IDLE: u64 = 30 * 60;
 const SAID: usize = 2_000;
 // The rest is about the connection to the worker and not for the site.
-const PASSED: [&str; 9] = [
+const PASSED: [&str; 11] = [
     "accept",
     "content-type",
     "mcp-session-id",
@@ -30,6 +30,9 @@ const PASSED: [&str; 9] = [
     "last-event-id",
     "user-agent",
     "x-github-api-version",
+    // Anthropic answers nothing without it.
+    "anthropic-version",
+    "anthropic-beta",
     "if-none-match",
     "range",
 ];

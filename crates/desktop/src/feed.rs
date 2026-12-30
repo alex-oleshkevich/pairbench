@@ -1,6 +1,7 @@
 use crate::composer::carried_names;
 use crate::files::download;
 use crate::hub::{Hub, Told, Want, when_done};
+use crate::keys;
 use crate::request;
 use crate::theme::palette;
 use crate::ui::{self, icon, many, markdown, muted, quiet, visible};
@@ -1064,7 +1065,10 @@ impl Feed {
                     .rounded(px(7.))
                     .bg(p.bg)
                     .when(!shown.is_empty(), |this| {
-                        this.child(SharedString::from(shown))
+                        let look = HighlightStyle::color(p.accent);
+                        let secrets = keys::mentions(&shown).into_iter();
+                        let secrets = secrets.map(|range| (range, look)).collect::<Vec<_>>();
+                        this.child(StyledText::new(shown).with_highlights(secrets))
                     })
                     .children(fold)
                     .children(files.into_iter().map(|name| {

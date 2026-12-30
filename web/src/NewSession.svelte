@@ -16,7 +16,9 @@
   import { askPulls, askWorker } from "./api";
   import { MODES } from "./Composer.svelte";
   import AddProject from "./AddProject.svelte";
+  import { look, release, store, swap } from "./held.svelte";
   import Icon from "./Icon.svelte";
+  import KeyChips from "./KeyChips.svelte";
   import ImportTalks from "./ImportTalks.svelte";
   import { link, NEW_DRAFT as DRAFT } from "./link.svelte";
   import Menu from "./Menu.svelte";
@@ -142,12 +144,12 @@
     localStorage.setItem("pairbench.dir", dir);
     localStorage.setItem("pairbench.worker", worker.name);
     try {
+      // The keys go to the project that was chosen when they were sent, and so does the session.
       const place = worktree && !noGit ? "new_worktree" : "local";
-      const id = await link.create(
-        worker.name,
-        { dir, extra, agent: agent.id, mode, model: modelId, team: { kind: "single" }, tuning: { effort, fast: false }, place },
-        { text: task },
-      );
+      const [to, order] = [worker.name, { dir, extra, agent: agent.id, mode, model: modelId, team: { kind: "single" as const }, tuning: { effort, fast: false }, place } as const];
+      if (!(await store(DRAFT, task, dir))) return void (busy = false);
+      const id = await link.create(to, order, { text: task });
+      release(DRAFT);
       if (!gone) link.open(id);
     } catch (e) {
       error = (e as Error).message;
@@ -156,7 +158,21 @@
     busy = false;
   }
 
+  let raw = false;
+
+  function pasted(event: ClipboardEvent) {
+    const whole = event.clipboardData?.getData("text/plain") ?? "";
+    const next = raw ? whole : swap(DRAFT, whole, text);
+    raw = false;
+    if (next === whole) return;
+    event.preventDefault();
+    // Unlike a new value, this can be undone.
+    document.execCommand("insertText", false, next);
+    look(DRAFT, text, dir).catch(() => {});
+  }
+
   function pressed(event: KeyboardEvent) {
+    raw = (event.ctrlKey || event.metaKey) && event.shiftKey && event.code === "KeyV";
     if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
     event.preventDefault();
     start();
@@ -173,7 +189,8 @@
   <div class="new" data-commands={t("Новая сессия")}>
     <h1>{t("Новая сессия")}</h1>
     <div class="box">
-      <textarea aria-label={t("Задача")} placeholder={t("Что сделать?")} rows="4" bind:value={text} oninput={keep} onkeydown={pressed} {@attach entered}></textarea>
+      <textarea aria-label={t("Задача")} placeholder={t("Что сделать?")} rows="4" bind:value={text} oninput={keep} onkeydown={pressed} onkeyup={() => (raw = false)} onpaste={pasted} {@attach entered}></textarea>
+      <div class="held"><KeyChips owner={DRAFT} {text} project={dir} write={(next) => { text = next; keep(); box?.focus(); }} /></div>
       <div class="tools">
         <Menu label={t("Проект: {0}", dir || t("не выбран")) + (extra.length ? t(", ещё папок: {0}", extra.length) : "")} title={[dir, ...extra].join("\n") || t("Проект")} class="acc">
           {#snippet button()}<Icon name="folder" size={13} /><span class="el">{dir ? folderName(dir) : t("Проект")}</span>{#if extra.length}<span>+{extra.length}</span>{/if}<Icon name="chevd" size={12} />{/snippet}
@@ -287,6 +304,7 @@
   .box { border: 1px solid var(--ln); border-radius: 7px; background: var(--sf); }
   .box:focus-within { border-color: var(--ac); }
   textarea { display: block; width: 100%; min-height: 84px; padding: 9px 10px; border: 0; outline: 0; background: none; resize: vertical; }
+  .held { padding: 0 8px; display: grid; gap: 6px; }
   .tools { padding: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
   .tools :global(.acc) { min-width: 0; max-width: 180px; }
   .end { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; margin-left: auto; }

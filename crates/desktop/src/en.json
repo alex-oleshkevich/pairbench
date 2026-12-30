@@ -60,6 +60,7 @@
   "Хост не дал ключ": "The host gave no key",
   "Хост не отвечает": "The host is not responding",
   "Хост ответил {0}": "The host answered {0}",
+  "Хост старше этой программы и не понял её. Обновите хост.": "The host is older than this app and did not understand it. Update the host.",
   "Хост подставит его в запросы к {0}. Агент значение не увидит.": "The host will add it to requests to {0}. The agent will not see the value.",
   "Эти изменения не удалось разобрать.": "These changes could not be parsed.",
   "Это устройство": "This device",

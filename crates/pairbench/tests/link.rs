@@ -771,6 +771,81 @@ async fn artifacts_stay_at_the_host_as_long_as_their_session() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_client_learns_only_whether_a_secret_is_the_same() {
+    let world = world().await;
+    let client = reqwest::Client::new();
+    let ask = async |body: serde_json::Value| {
+        let request = client.post(format!("http://{}/api/host", world.address));
+        let answer = request.bearer_auth(TOKEN).json(&body).send().await.unwrap();
+        answer.json::<serde_json::Value>().await.unwrap()["Ok"].clone()
+    };
+    let secret = serde_json::json!({ "value": "s3cret", "give": true });
+    ask(serde_json::json!({ "set_secret": ["KEY", secret] })).await;
+    for (name, value, same) in [
+        ("KEY", "s3cret", true),
+        ("KEY", "s3cre", false),
+        ("OTHER", "s3cret", false),
+    ] {
+        let body = serde_json::json!({ "same_secret": [name, value] });
+        assert_eq!(ask(body).await, same, "{name} {value}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pasted_secret_takes_nothing_from_another_project() {
+    let world = world().await;
+    let client = reqwest::Client::new();
+    let ask = async |body: serde_json::Value| {
+        let request = client.post(format!("http://{}/api/host", world.address));
+        let answer = request.bearer_auth(TOKEN).json(&body).send().await.unwrap();
+        answer.json::<serde_json::Value>().await.unwrap()["Ok"].clone()
+    };
+    let add = |name: &str, value: &str, project: &str, replace: bool| {
+        let secret = serde_json::json!({ "value": value, "give": true, "projects": [project] });
+        serde_json::json!({ "add_secrets": [[name, secret, replace]] })
+    };
+    for turn in 0..20 {
+        let name = format!("KEY_{turn}");
+        let (one, two) = (
+            add(&name, "one", "/a", false),
+            add(&name, "two", "/b", false),
+        );
+        let (one, two) = tokio::join!(ask(one), ask(two));
+        let (one, two) = (one == serde_json::json!([]), two == serde_json::json!([]));
+        assert!(one != two);
+    }
+    for (value, project, replace, kept) in [
+        ("one", "/a", false, true),
+        ("one", "/a", false, true),
+        ("two", "/a", false, false),
+        ("one", "/b", false, false),
+        ("two", "/b", true, false),
+        ("two", "/a", true, true),
+        ("two", "/a", false, true),
+    ] {
+        let said = ask(add("KEY", value, project, replace)).await;
+        assert_eq!(
+            said == serde_json::json!([]),
+            kept,
+            "{value} {project} {replace}"
+        );
+    }
+    let shared = serde_json::json!({ "value": "all", "sites": ["old.host"], "header": "", "give": false, "projects": [] });
+    ask(serde_json::json!({ "set_secret": ["SHARED", shared] })).await;
+    let same = ask(add("SHARED", "all", "/a", false)).await;
+    assert_eq!(same, serde_json::json!([]));
+    let other = ask(add("SHARED", "new", "/a", true)).await;
+    assert_eq!(other, serde_json::json!(["SHARED"]));
+
+    let mut both = add("FREE", "one", "/a", false);
+    let second = add("KEY", "three", "/a", false)["add_secrets"][0].clone();
+    both["add_secrets"].as_array_mut().unwrap().push(second);
+    assert_eq!(ask(both).await, serde_json::json!(["KEY"]));
+    let free = serde_json::json!({ "same_secret": ["FREE", "one"] });
+    assert_eq!(ask(free).await, false, "a key was kept without its message");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn strangers_stay_outside() {
     let world = world().await;
     let address = world.address;

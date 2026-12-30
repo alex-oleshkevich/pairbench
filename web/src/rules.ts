@@ -1,4 +1,4 @@
-import type { FlowRun, Item, Row, Worker } from "./wire";
+import type { FlowRun, Item, Row, Worker, Request } from "./wire";
 
 export function folderName(path: string): string {
   return path.replace(/(?!^)\/+$/, "").split("/").pop() || path;
@@ -22,7 +22,7 @@ export function localOnly(url: string): { port: string } | null {
 export const answered = (field: string, sent: string, found: string) => (field === sent ? found : field);
 
 export function asksOnly(name: string, about: unknown): boolean {
-  if (["folders", "models", "terminals", "trees", "project", "talks", "flows", "keys", "vault", "search", "artifacts", "changes", "commits", "files", "size", "read", "dirty", "pull", "pull_log", "pull_diff", "pull_of"].includes(name)) return true;
+  if (["folders", "models", "terminals", "trees", "project", "talks", "flows", "keys", "vault", "same_secret", "search", "artifacts", "changes", "commits", "files", "size", "read", "dirty", "pull", "pull_log", "pull_diff", "pull_of"].includes(name)) return true;
   if (name === "rules") return about === null;
   if (name === "later") return (about as { what: unknown }).what === null;
   if (name === "watch") return (about as { on: unknown }).on === null;
@@ -103,6 +103,13 @@ export function sideStart(entries: { item: Item }[], created: number): number | 
 
 export const named = (text: string, titles: ReadonlyMap<string, { title: string }>) =>
   text.replace(/@session:([\w-]+)/g, (all, id) => (titles.get(id)?.title ? `@${titles.get(id)!.title}` : all));
+
+/** The secret that a request is about. */
+export function asksSecret({ kind }: Request) {
+  if (kind.kind !== "other" || (kind.subject !== "secret-new" && kind.subject !== "secret-give")) return null;
+  const { name, site } = JSON.parse(kind.detail) as { name: string; site?: string };
+  return { fresh: kind.subject === "secret-new", name, site: (site ?? "").trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "") };
+}
 
 export function arrows(event: KeyboardEvent) {
   const tabs = [...(event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="tab"]')];

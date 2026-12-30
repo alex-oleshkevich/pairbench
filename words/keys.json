@@ -1,0 +1,30 @@
+{
+  "shapes": [
+    { "name": "OPENROUTER_API_KEY", "pattern": "sk-or-v1-[0-9a-f]{64}", "site": "openrouter.ai", "page": "https://openrouter.ai/keys" },
+    { "name": "ANTHROPIC_API_KEY", "pattern": "sk-ant-(?:api03|admin01)-([A-Za-z0-9_-]{93})AA", "site": "api.anthropic.com", "header": "x-api-key: {}", "page": "https://console.anthropic.com/settings/keys" },
+    { "name": "CLAUDE_CODE_OAUTH_TOKEN", "pattern": "sk-ant-oat01-([A-Za-z0-9_-]{80,120})" },
+    { "name": "OPENAI_API_KEY", "pattern": "sk-(?:proj|svcacct|admin)-([A-Za-z0-9_-]{58,74}T3BlbkFJ[A-Za-z0-9_-]{58,74})", "site": "api.openai.com", "page": "https://platform.openai.com/api-keys" },
+    { "name": "OPENAI_API_KEY", "pattern": "sk-([A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20})", "site": "api.openai.com" },
+    { "name": "GITHUB_TOKEN", "pattern": "gh[pousr]_([A-Za-z0-9]{36})", "site": "api.github.com", "page": "https://github.com/settings/tokens" },
+    { "name": "GITHUB_TOKEN", "pattern": "github_pat_([A-Za-z0-9]{22}_[A-Za-z0-9]{59})", "site": "api.github.com" },
+    { "name": "GITLAB_TOKEN", "pattern": "glpat-([A-Za-z0-9_-]{20})", "site": "gitlab.com", "header": "PRIVATE-TOKEN: {}", "page": "https://gitlab.com/-/user_settings/personal_access_tokens" },
+    { "name": "GOOGLE_API_KEY", "pattern": "AIza([0-9A-Za-z_-]{35})", "site": "generativelanguage.googleapis.com", "header": "x-goog-api-key: {}", "page": "https://aistudio.google.com/apikey" },
+    { "name": "GROQ_API_KEY", "pattern": "gsk_([A-Za-z0-9]{52})", "site": "api.groq.com", "page": "https://console.groq.com/keys" },
+    { "name": "XAI_API_KEY", "pattern": "xai-([A-Za-z0-9]{80})", "site": "api.x.ai", "page": "https://console.x.ai" },
+    { "name": "HF_TOKEN", "pattern": "hf_([A-Za-z]{34})", "site": "huggingface.co", "page": "https://huggingface.co/settings/tokens" },
+    { "name": "PERPLEXITY_API_KEY", "pattern": "pplx-([A-Za-z0-9]{48})", "site": "api.perplexity.ai", "page": "https://www.perplexity.ai/settings/api" },
+    { "name": "REPLICATE_API_TOKEN", "pattern": "r8_([A-Za-z0-9]{37})", "site": "api.replicate.com", "page": "https://replicate.com/account/api-tokens" },
+    { "name": "STRIPE_SECRET_KEY", "pattern": "[sr]k_(?:live|test)_([A-Za-z0-9]{24,247})", "site": "api.stripe.com", "page": "https://dashboard.stripe.com/apikeys" },
+    { "name": "NPM_TOKEN", "pattern": "npm_([A-Za-z0-9]{36})", "site": "registry.npmjs.org" },
+    { "name": "LINEAR_API_KEY", "pattern": "lin_api_([A-Za-z0-9]{40})", "site": "api.linear.app", "header": "Authorization: {}", "page": "https://linear.app/settings/account/security" },
+    { "name": "SENDGRID_API_KEY", "pattern": "SG\\.([A-Za-z0-9_-]{22}\\.[A-Za-z0-9_-]{43})", "site": "api.sendgrid.com", "page": "https://app.sendgrid.com/settings/api_keys" },
+    { "name": "SLACK_TOKEN", "pattern": "xox[bp]-[0-9]{6,}-[0-9]{6,}(?:-[0-9]{6,})?-[A-Za-z0-9]{24,64}", "site": "slack.com", "page": "https://api.slack.com/apps" },
+    { "name": "TELEGRAM_BOT_TOKEN", "pattern": "[0-9]{8,10}:([A-Za-z0-9_-]{35})" },
+    { "name": "PRIVATE_KEY", "pattern": "-----BEGIN [A-Z ]*PRIVATE KEY-----[A-Za-z0-9+/=:,\\s]+(?:-[A-Za-z0-9+/=:,\\s]+)*-----END [A-Z ]*PRIVATE KEY-----" }
+  ],
+  "line": "^[ \\t]*(?:export[ \\t]+)?([A-Z][A-Z0-9_]{1,63})[ \\t]*=[ \\t]*(?:\"([^\"\\r\\n]{8,512})\"|'([^'\\r\\n]{8,512})'|([^\\s\"']{8,512}))[ \\t]*(?:[ \\t]#.*)?$",
+  "secret": "(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD)$",
+  "address": "^[a-z][a-z0-9+.-]*://[^\\s:/@]*:[^\\s/@]+@",
+  "sample": "^[@/$<\\{%]|^(?:sk-)?(?:ssh|ecdsa)-|^https?://|example|your|change|xxx|\\.\\.\\.|\\*\\*\\*",
+  "public": "^(?:(?:NEXT_|NUXT_|EXPO_)?PUBLIC_|(?:VITE|REACT_APP|VUE_APP|GATSBY|STORYBOOK)_)|(?:^|_)PUB(?:LIC|LISHABLE)?_?KEY$"
+}

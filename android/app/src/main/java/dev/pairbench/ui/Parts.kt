@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -210,6 +211,34 @@ fun Field(
     keyboard: KeyboardOptions = KeyboardOptions.Default,
     onDone: (() -> Unit)? = null,
 ) {
+    var own by remember { mutableStateOf(TextFieldValue(value)) }
+    // Two changes may come before this is drawn again.
+    var last by remember(value) { mutableStateOf(value) }
+    val shown = own.copy(text = value)
+    // A selection that no longer fits must not come back with the next text.
+    SideEffect { if (shown.selection != own.selection || shown.composition != own.composition) own = shown }
+    Field(shown, {
+        own = it
+        if (it.text != last) {
+            last = it.text
+            onChange(it.text)
+        }
+    }, placeholder, modifier, mono, lines, most, secret, keyboard, onDone)
+}
+
+@Composable
+fun Field(
+    value: TextFieldValue,
+    onChange: (TextFieldValue) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    mono: Boolean = false,
+    lines: Int = 1,
+    most: Int = 8,
+    secret: Boolean = false,
+    keyboard: KeyboardOptions = KeyboardOptions.Default,
+    onDone: (() -> Unit)? = null,
+) {
     val style = MaterialTheme.typography.bodyLarge.copy(color = colors.ink).let { if (mono) it.copy(fontFamily = Mono) else it }
     BasicTextField(
         value, onChange,
@@ -225,7 +254,7 @@ fun Field(
         keyboardActions = KeyboardActions { onDone?.invoke() },
         decorationBox = { inner ->
             Box(Modifier.clip(Round).background(colors.sf).border(1.dp, colors.ln, Round).padding(horizontal = 12.dp, vertical = 12.dp)) {
-                if (value.isEmpty()) Text(placeholder, color = colors.mu, style = style, maxLines = lines, overflow = TextOverflow.Ellipsis)
+                if (value.text.isEmpty()) Text(placeholder, color = colors.mu, style = style, maxLines = lines, overflow = TextOverflow.Ellipsis)
                 inner()
             }
         },
