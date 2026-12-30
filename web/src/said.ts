@@ -1,22 +1,29 @@
-/** `{0}`, `{1}` in the English text stand for any text, which may be a text of the server too. */
+/** `{0}` in a text stands for any words, and `{0!}` in the translation for one more text of the server. */
 export function translator(list: [string, string][]): (text: string) => string {
   const exact = new Map(list.filter(([en]) => !/\{\d\}/.test(en)));
   const patterns = list.filter(([en]) => !exact.has(en)).map(([en, ours]) => {
     const parts = en.split(/\{(\d)\}/);
     const source = parts.map((part, at) => (at % 2 ? "([\\s\\S]*?)" : part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))).join("");
-    return { pattern: new RegExp(`^${source}$`), places: parts.filter((_, at) => at % 2), ours, lines: en.includes("\n") };
+    const own = parts.filter((_, at) => at % 2 === 0).join("").length;
+    return { pattern: new RegExp(`^${source}$`), places: parts.filter((_, at) => at % 2), ours, own, lines: en.includes("\n") };
   });
-  const say = (text: string): string => {
+  // The one that says the most itself is tried first.
+  patterns.sort((a, b) => b.own - a.own);
+  const say = (text: string, deeper: number): string => {
     const known = exact.get(text);
     if (known !== undefined) return known;
     const long = text.includes("\n");
     for (const { pattern, places, ours, lines } of patterns) {
       const found = !long || lines ? pattern.exec(text) : null;
-      if (found) return ours.replace(/\{(\d)\}/g, (all, place) => say(found[places.indexOf(place) + 1] ?? all));
+      if (!found) continue;
+      return ours.replace(/\{(\d)(!?)\}/g, (all, place, server) => {
+        const own = found[places.indexOf(place) + 1] ?? all;
+        return server && deeper ? say(own, deeper - 1) : own;
+      });
     }
-    return long ? text.split("\n").map(say).join("\n") : text;
+    return long ? text.split("\n").map((line) => say(line, deeper)).join("\n") : text;
   };
-  return say;
+  return (text) => say(text, 3);
 }
 
 /** Marks that reorder or hide characters are shown as their numbers, so that a command reads as it runs. */

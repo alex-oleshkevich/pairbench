@@ -19,6 +19,6 @@ Rules that hold on this wire:
 - Everything about one session goes through `Outbox` with that session as its subject. Large messages are cut into pieces there, and only messages about something else may pass them.
 - A saved file read by an older or newer version must still load.
 
-Texts that the server writes are English in Rust. Their Russian is in `words/said.ru.json`: one pair per line, sorted by the English text, `{0}` for what varies. The web's own texts are Russian in the code with English in `web/src/en/*.json`; the desktop's English is in `crates/desktop/src/en.json`; Android has `values` and `values-en`.
+Texts that the server writes are English in Rust. Their Russian is in `words/said.ru.json`: one pair per line, sorted by the English text, `{0}` for what varies, and `{0!}` in the Russian if that is one more text of the server. The web's own texts are Russian in the code with English in `web/src/en/*.json`; the desktop's English is in `crates/desktop/src/en.json`; Android has `values` and `values-en`.
 
 Done when: a test covers the new message, `just check` passes, and a client of each kind was seen using it.

@@ -348,7 +348,7 @@ class SidebarTest {
 }
 
 class SaidTest {
-    private val said = Said(listOf("Stopped" to "Остановлено", "Side chat: {0}" to "Боковой чат: {0}", "{0} of {1} (x)" to "{1} и {0}", "Not done. {0}" to "Не сделано. {0}", "{0} is busy" to "{0} занят", "“{0}” failed:\n{1}" to "«{0}» упал:\n{1}"))
+    private val said = Said(listOf("Stopped" to "Остановлено", "Side chat: {0}" to "Боковой чат: {0}", "{0} of {1} (x)" to "{1} и {0}", "Not done. {0}" to "Не сделано. {0!}", "no start of {0}" to "{0} не запущен", "no start of {0} in {1}: {2}" to "{0} не запущен в {1}: {2!}", "{0} is busy" to "{0} занят", "“{0}” failed:\n{1}" to "«{0}» упал:\n{1}"))
 
     @Test fun `exact entries, then the ones with places, else the text as it is`() {
         assertEquals("Остановлено", said.tr("Stopped"))
@@ -357,8 +357,11 @@ class SaidTest {
         assertEquals("Not stopped", said.tr("Not stopped"))
         assertEquals("A side chat: x", said.tr("A side chat: x"))
         assertEquals("Не сделано. Box занят", said.tr("Not done. Box is busy"))
+        assertEquals("Боковой чат: Stopped", said.tr("Side chat: Stopped"))
+        assertEquals("Не сделано. sh не запущен в /a: Остановлено", said.tr("Not done. no start of sh in /a: Stopped"))
+        assertTrue(said.tr("Not done. ".repeat(999) + "Stopped").startsWith("Не сделано. ".repeat(4) + "Not done. "))
         assertEquals("Остановлено\nBox занят", said.tr("Stopped\nBox is busy"))
-        assertEquals("«ls» упал:\nОстановлено\nx", said.tr("“ls” failed:\nStopped\nx"))
+        assertEquals("«ls» упал:\nStopped\nx", said.tr("“ls” failed:\nStopped\nx"))
     }
 
     @Test fun `mentions and money`() {

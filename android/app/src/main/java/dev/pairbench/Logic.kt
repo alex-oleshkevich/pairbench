@@ -30,19 +30,29 @@ fun money(dollars: Double, language: Locale): String {
     return (if (dollars < 0.01) "< " + format.format(0.01) else format.format(dollars)) + " $"
 }
 
-private val HOLE = Regex("""\{(\d+)\}""")
+private val HOLE = Regex("""\{(\d+)(!?)\}""")
 
+/** `{0}` in a text stands for any words, and `{0!}` in the translation for one more text of the server. */
 class Said(pairs: List<Pair<String, String>>) {
     private val exact = pairs.toMap()
     private val patterns = pairs.filter { HOLE.containsMatchIn(it.first) }.map { (english, russian) ->
         val pattern = Regex(english.split(HOLE).joinToString("(.*?)") { Regex.escape(it) }, RegexOption.DOT_MATCHES_ALL)
-        Triple(pattern, HOLE.findAll(english).map { it.value }.toList(), russian)
+        Triple(pattern, HOLE.findAll(english).map { it.groupValues[1] }.toList(), russian) to english.replace(HOLE, "").length
     }
+        // The one that says the most itself is tried first.
+        .sortedByDescending { it.second }.map { it.first }
 
-    fun tr(text: String): String = exact[text] ?: patterns.firstNotNullOfOrNull { (pattern, holes, russian) ->
+    fun tr(text: String): String = tr(text, 3)
+
+    private fun tr(text: String, deeper: Int): String = exact[text] ?: patterns.firstNotNullOfOrNull { (pattern, holes, russian) ->
         val found = if ('\n' in text && '\n' !in pattern.pattern) null else pattern.matchEntire(text)
-        found?.let { HOLE.replace(russian) { hole -> tr(found.groupValues[holes.indexOf(hole.value) + 1]) } }
-    } ?: if ('\n' in text) text.split('\n').joinToString("\n", transform = ::tr) else text
+        found?.let {
+            HOLE.replace(russian) { hole ->
+                val own = found.groupValues[holes.indexOf(hole.groupValues[1]) + 1]
+                if (hole.groupValues[2].isEmpty() || deeper == 0) own else tr(own, deeper - 1)
+            }
+        }
+    } ?: if ('\n' in text) text.split('\n').joinToString("\n") { tr(it, deeper) } else text
 }
 
 private var dictionary: Said? = null

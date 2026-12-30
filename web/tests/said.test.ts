@@ -7,7 +7,9 @@ const said = translator([
   ["Side chat: {0}", "Боковой чат: {0}"],
   ["{0} (copy)", "{0} (копия)"],
   ["No {0} in {1} (yet).", "В {1} пока нет {0}."],
-  ["Not done. {0}", "Не сделано. {0}"],
+  ["Not done. {0}", "Не сделано. {0!}"],
+  ["no start of {0}", "{0} не запущен"],
+  ["no start of {0} in {1}: {2}", "{0} не запущен в {1}: {2!}"],
   ["{0} is busy", "{0} занят"],
   ["“{0}” failed:\n{1}", "«{0}» упал:\n{1}"],
 ]);
@@ -21,7 +23,10 @@ test("server texts are said in Russian, others stay", () => {
   assert.equal(said("No main in ab (yet)!"), "No main in ab (yet)!");
   assert.equal(said("Not done. Box is busy"), "Не сделано. Box занят");
   assert.equal(said("Stopped\nBox is busy"), "Остановлено\nBox занят");
-  assert.equal(said("“ls” failed:\nStopped\nx"), "«ls» упал:\nОстановлено\nx");
+  assert.equal(said("“ls” failed:\nStopped\nx"), "«ls» упал:\nStopped\nx");
+  assert.equal(said("Side chat: Stopped"), "Боковой чат: Stopped");
+  assert.equal(said("Not done. no start of sh in /a: Stopped"), "Не сделано. sh не запущен в /a: Остановлено");
+  assert.equal(said("Not done. ".repeat(9999) + "Stopped").slice(0, 60), "Не сделано. ".repeat(4) + "Not done. No");
 });
 
 test("marks that reorder a command are shown", () => {

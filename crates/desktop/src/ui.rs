@@ -507,13 +507,16 @@ pub fn description(id: String, body: &str, window: &mut Window, cx: &mut App) ->
         .children(toggle)
 }
 
-/// A text with places: what stands around them, and their numbers.
-fn shape(text: &str) -> (Vec<String>, Vec<usize>) {
+/// A text with places: what stands around them, their numbers, and whether `!` marks one more text of the server.
+type Shape = (Vec<String>, Vec<(usize, bool)>);
+
+fn shape(text: &str) -> Shape {
     let (mut pieces, mut places, mut rest) = (vec![String::new()], Vec::new(), text);
     while let Some(at) = rest.find('{') {
         let after = &rest[at + 1..];
         let place = after.split_once('}');
-        match place.and_then(|(n, left)| Some((n.parse::<usize>().ok()?, left))) {
+        let number = |n: &str| n.trim_end_matches('!').parse::<usize>().ok();
+        match place.and_then(|(n, left)| Some(((number(n)?, n.ends_with('!')), left))) {
             Some((n, left)) => {
                 pieces[places.len()].push_str(&rest[..at]);
                 places.push(n);
@@ -531,12 +534,12 @@ fn shape(text: &str) -> (Vec<String>, Vec<usize>) {
 }
 
 struct Shaped {
-    english: (Vec<String>, Vec<usize>),
-    russian: (Vec<String>, Vec<usize>),
+    english: Shape,
+    russian: Shape,
 }
 
 impl Shaped {
-    fn say(&self, text: &str, all: &Dictionary) -> Option<String> {
+    fn say(&self, text: &str, all: &Dictionary, deeper: u8) -> Option<String> {
         let (pieces, places) = &self.english;
         if text.contains('\n') && !pieces.iter().any(|piece| piece.contains('\n')) {
             return None;
@@ -554,10 +557,13 @@ impl Shaped {
         found.push(rest);
         let (around, order) = &self.russian;
         let mut out = around[0].clone();
-        for (n, piece) in order.iter().zip(&around[1..]) {
-            let at = places.iter().position(|own| own == n);
-            let own = at.and_then(|at| found.get(at));
-            out.push_str(&own.map_or_else(String::new, |own| all.say(own)));
+        for ((n, server), piece) in order.iter().zip(&around[1..]) {
+            let at = places.iter().position(|(own, _)| own == n);
+            let own = at.and_then(|at| found.get(at).copied()).unwrap_or_default();
+            match *server && deeper > 0 {
+                true => out.push_str(&all.say(own, deeper - 1)),
+                false => out.push_str(own),
+            }
             out.push_str(piece);
         }
         Some(out)
@@ -584,16 +590,23 @@ impl Dictionary {
             }
         }
         // The one that says the most itself is tried first.
-        shaped.sort_by_key(|one| std::cmp::Reverse(one.english.0.concat().len()));
+        shaped.sort_by_key(|one| std::cmp::Reverse(one.english.0.concat().chars().count()));
         Self { exact, shaped }
     }
 
-    fn say(&self, text: &str) -> String {
+    fn say(&self, text: &str, deeper: u8) -> String {
         let exact = self.exact.get(text).cloned();
-        let found = exact.or_else(|| self.shaped.iter().find_map(|one| one.say(text, self)));
+        let found = exact.or_else(|| {
+            self.shaped
+                .iter()
+                .find_map(|one| one.say(text, self, deeper))
+        });
         found.unwrap_or_else(|| match text.contains('\n') {
             true => {
-                let lines: Vec<_> = text.split('\n').map(|line| self.say(line)).collect();
+                let lines: Vec<_> = text
+                    .split('\n')
+                    .map(|line| self.say(line, deeper))
+                    .collect();
                 lines.join("\n")
             }
             false => text.to_owned(),
@@ -610,7 +623,7 @@ static SAID: LazyLock<Dictionary> = LazyLock::new(|| {
 pub fn said(text: &str) -> String {
     match is_english() {
         true => text.to_owned(),
-        false => SAID.say(text),
+        false => SAID.say(text, 3),
     }
 }
 
@@ -638,28 +651,28 @@ mod tests {
             ("Stopped", "Остановлено"),
             ("{0} (copy)", "{0} (копия)"),
             ("{0} took {1}.", "{1} взял {0}."),
-            ("Not done. {0}", "Не сделано. {0}"),
+            ("Not done. {0}", "Не сделано. {0!}"),
+            ("no start of {0}", "{0} не запущен"),
+            ("no start of {0} in {1}: {2}", "{0} не запущен в {1}: {2!}"),
             ("{0} is busy", "{0} занят"),
             ("“{0}” failed:\n{1}", "«{0}» упал:\n{1}"),
         ];
         let words = words.map(|(a, b)| (a.to_owned(), b.to_owned()));
         let dictionary = Dictionary::new(words.into());
-        assert_eq!(dictionary.say("Stopped"), "Остановлено");
-        assert_eq!(dictionary.say("Вход (copy)"), "Вход (копия)");
-        assert_eq!(dictionary.say("Box took 2 {x}."), "2 {x} взял Box.");
-        assert_eq!(dictionary.say("Stopped now"), "Stopped now");
+        let say = |text: &str| dictionary.say(text, 3);
         assert_eq!(
-            dictionary.say("Not done. Box is busy"),
-            "Не сделано. Box занят"
+            say("Not done. no start of sh in /a: Stopped"),
+            "Не сделано. sh не запущен в /a: Остановлено"
         );
-        assert_eq!(
-            dictionary.say("Stopped\nBox is busy"),
-            "Остановлено\nBox занят"
-        );
-        assert_eq!(
-            dictionary.say("“ls” failed:\nStopped\nx"),
-            "«ls» упал:\nОстановлено\nx"
-        );
+        let deep = say(&("Not done. ".repeat(9999) + "Stopped"));
+        assert!(deep.starts_with(&("Не сделано. ".repeat(4) + "Not done. ")));
+        assert_eq!(say("Stopped"), "Остановлено");
+        assert_eq!(say("Вход (copy)"), "Вход (копия)");
+        assert_eq!(say("Box took 2 {x}."), "2 {x} взял Box.");
+        assert_eq!(say("Stopped now"), "Stopped now");
+        assert_eq!(say("Not done. Box is busy"), "Не сделано. Box занят");
+        assert_eq!(say("Stopped\nBox is busy"), "Остановлено\nBox занят");
+        assert_eq!(say("“ls” failed:\nStopped\nx"), "«ls» упал:\nStopped\nx");
     }
 
     #[::core::prelude::v1::test]
