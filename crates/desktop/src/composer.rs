@@ -1898,8 +1898,8 @@ impl Render for Composer {
             });
 
         let choices = h_flex()
-            .flex_1()
-            .min_w_0()
+            .flex_auto()
+            .max_w_full()
             .flex_wrap()
             .gap(px(2.))
             .child(
@@ -1908,11 +1908,10 @@ impl Render for Composer {
             )
             .children(mode.and_then(|mode| self.mode_button(mode, cx)))
             .children(self.model_button(cx));
-        let tools = h_flex()
-            .w_full()
-            .items_end()
+        let sending = h_flex()
+            .flex_none()
+            .ml_auto()
             .gap(px(2.))
-            .child(choices)
             .when(stops, |this| {
                 this.child(
                     icon("stop", IconName::Square, t("Остановить агента"), cx)
@@ -1936,6 +1935,13 @@ impl Render for Composer {
                 .on_click(cx.listener(|this, _, window, cx| this.send(false, window, cx))),
             )
             .child(self.later_button(cx));
+        let tools = h_flex()
+            .w_full()
+            .flex_wrap()
+            .items_end()
+            .gap(px(2.))
+            .child(choices)
+            .child(sending);
 
         let card = v_flex()
             .relative()

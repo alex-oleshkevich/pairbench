@@ -13,6 +13,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import kotlinx.serialization.encodeToString
 
 const val SESSION = "dev.pairbench.session"
 private const val REQUEST = "request"
@@ -20,24 +21,26 @@ private const val ANSWER = "answer"
 private const val WORKER = "worker"
 const val FLOW = "flow"
 
-/** What a notice says, if the step from [was] to [row] is worth one. */
-fun news(was: Row?, row: Row): Int? = when {
+/** What a notice says, if the step from [was] to [row] is worth one. [told]: an earlier process has shown its request. */
+fun news(was: Row?, row: Row, told: Boolean = false): Int? = when {
     row.beside != null || row.archived && row.state != "waiting" -> null
     row.ready && (was?.state == "running" || was != null && was.commands > 0) -> R.string.state_ready
     was?.state == row.state -> null
-    row.state == "waiting" -> R.string.state_waiting
+    row.state == "waiting" -> if (was == null && told) null else R.string.state_waiting
     row.state == "failed" && was != null -> R.string.state_failed
     else -> null
 }
 
-class Notices(private val context: Context, private val link: Link) {
+class Notices(private val context: Context, private val link: Link, private val store: Store) {
     private val manager = context.getSystemService(NotificationManager::class.java)
-    private val asked = HashMap<String, String>()
+    private val asked = HashMap(store.get("told")?.let { runCatching { JSON.decodeFromString<Map<String, String>>(it) }.getOrNull() }.orEmpty())
 
     init {
         manager.createNotificationChannel(NotificationChannel("sessions", context.getString(R.string.channel_sessions), NotificationManager.IMPORTANCE_HIGH))
         manager.createNotificationChannel(NotificationChannel("watch", context.getString(R.string.channel_watch), NotificationManager.IMPORTANCE_MIN))
     }
+
+    private fun keep() = store.put("told", JSON.encodeToString(asked.toMap()))
 
     private fun allowed() = Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
@@ -57,10 +60,11 @@ class Notices(private val context: Context, private val link: Link) {
         )
 
     fun row(was: Row?, row: Row) {
-        if (was?.state == "waiting" && row.state != "waiting") asked.remove(row.id)
-        val said = news(was, row)
+        val settled = row.state != "waiting" && asked.remove(row.id) != null
+        if (settled) keep()
+        val said = news(was, row, row.id in asked)
         if (said == null) {
-            if (was != null && was.state != row.state) manager.cancel(row.id, 0)
+            if (settled || was != null && was.state != row.state) manager.cancel(row.id, 0)
             return
         }
         if (seen(row.id) || !allowed()) return
@@ -87,7 +91,15 @@ class Notices(private val context: Context, private val link: Link) {
     fun requests(session: String, requests: List<Request>) {
         val row = link.rows[session] ?: return
         val request = requests.firstOrNull() ?: return
-        if (request.kind.kind == "questions" || seen(session) || !allowed() || asked.put(session, request.id) == request.id) return
+        if (!allowed() || asked.put(session, request.id) == request.id) return
+        asked.keys.retainAll(link.rows.keys)
+        keep()
+        if (seen(session)) return
+        if (request.kind.kind == "questions") {
+            // Takes the place of a notice whose buttons answer an earlier request.
+            manager.notify(session, 0, builder(row, context.getString(R.string.state_waiting)).build())
+            return
+        }
         val secret = secretAsk(request.kind)
         val choices = if (secret?.fresh == true) {
             // The value is typed in the app; allowing without it would tell the agent it is there.
