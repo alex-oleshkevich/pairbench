@@ -7,6 +7,7 @@
   import Icon from "./Icon.svelte";
   import type { IconName } from "./icons";
   import { link } from "./link.svelte";
+  import { openNew } from "./NewSession.svelte";
   import { notify } from "./notify.svelte";
   import Search from "./Search.svelte";
   import { applyTheme, type Theme } from "./Settings.theme";
@@ -92,7 +93,7 @@
   const commands = $derived.by((): Entry[] => {
     const keys = (name: string) => (matchMedia("(pointer: coarse)").matches ? "" : name);
     const all: [IconName, string, string, () => void][] = [
-      ["plus", t("Новая сессия"), keys("Alt N"), () => (link.open(null), (view.composing = true))],
+      ["plus", t("Новая сессия"), keys("Alt N"), openNew],
       ["chat", t("Список сессий"), keys("Ctrl B"), () => view.toggle("sidebar")],
       ["panel", t("Рабочая зона"), keys("Ctrl J"), () => view.toggle("work")],
       ["gear", t("Настройки"), "", () => (view.settings = "")],

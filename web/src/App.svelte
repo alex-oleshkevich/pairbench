@@ -12,7 +12,7 @@
   import { link } from "./link.svelte";
   import Menu from "./Menu.svelte";
   import { modelsOf } from "./models.svelte";
-  import NewSession from "./NewSession.svelte";
+  import NewSession, { openNew } from "./NewSession.svelte";
   import Palette from "./Palette.svelte";
   import { panelOf } from "./PullData.svelte";
   import AddProject from "./AddProject.svelte";
@@ -119,10 +119,7 @@
     if (held && event.code === "KeyK") view.palette = !view.palette;
     else if (held && event.code === "KeyB") view.toggle("sidebar");
     else if (held && event.code === "KeyJ") view.toggle("work");
-    else if (event.altKey && event.code === "KeyN") {
-      link.open(null);
-      view.composing = true;
-    }
+    else if (event.altKey && event.code === "KeyN") openNew();
     else return;
     event.preventDefault();
   }
