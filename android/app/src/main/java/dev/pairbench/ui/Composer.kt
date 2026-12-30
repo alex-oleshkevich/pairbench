@@ -135,6 +135,19 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
         }
     }
 
+    fun typed(value: TextFieldValue) {
+        val next = state.keys.swap(row.id, context.keys(), field.text, value) ?: return change(value)
+        val asked = head?.requests.orEmpty().filter { secretAsk(it.kind)?.fresh == true }.singleOrNull()
+        val only = state.keys.shown(row.id, next.text).singleOrNull()?.key?.takeIf { next.text.trim() == mention(it.name) }
+        if (asked != null && only != null && (only.site.isEmpty() || only.site == secretAsk(asked.kind)?.site)) {
+            state.keys.forget(row.id, only.name)
+            state.given = asked.id to only.value
+            return
+        }
+        change(next)
+        state.run { attempt { state.keys.look(row.id, next.text, row.project) } }
+    }
+
     val focus = remember { FocusRequester() }
 
     fun take(text: String, images: List<String>, others: List<String>): String {
@@ -285,6 +298,7 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
         if (second * 1000 <= System.currentTimeMillis()) link.problem = past
         if (sent.isBlank() || files.isNotEmpty() || rewriting != null || second * 1000 <= System.currentTimeMillis()) return
         state.run {
+            if (!attempt { state.keys.store(row.id, sent, row.project) }.onFailure { link.problem = it.message }.getOrDefault(false)) return@run
             val said = context(sent, emptyList())
             if (state.later(row, second to if (said.isEmpty()) sent.trim() else "${sent.trim()}\n\n$said") && state.store.get(draft) == sent) {
                 state.store.put(draft, null)
@@ -306,6 +320,7 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
         val kept = files.filter { it.path.isNotEmpty() }
         state.run {
             try {
+                if (!attempt { state.keys.store(row.id, written, row.project) }.onFailure { link.problem = it.message }.getOrDefault(false)) return@run
                 val goal = Regex("""^/goal\s+([\s\S]+)""").find(text)?.groupValues?.get(1)
                 val old = editing
                 val again = rewriting
@@ -329,6 +344,7 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
                 link.to(row.id, Do.submit(prompt, now, place))
                 val before = old?.before ?: again?.before
                 rewrite(null)
+                state.keys.clear(row.id)
                 if (state.store.get(draft) == written) state.store.put(draft, before?.ifEmpty { null })
                 files.clear()
                 if (before != null) {
@@ -413,6 +429,7 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
                 }
                 file.error?.let { Problem(it, Modifier.padding(start = 8.dp)) }
             }
+            Column(Modifier.padding(horizontal = 8.dp)) { KeyChips(state, row.id, field.text, row.project) { set(it) } }
             if (cold != null && ready) Row(
                 Modifier.fillMaxWidth().toggleable(!whole, role = Role.Checkbox) { whole = !it }.heightIn(min = 48.dp).padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -426,7 +443,7 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
             val style = MaterialTheme.typography.bodyLarge.copy(color = colors.ink)
             val placeholder = stringResource(R.string.write_agent)
             BasicTextField(
-                field, ::change,
+                field, ::typed,
                 Modifier.fillMaxWidth().heightIn(max = 160.dp).padding(horizontal = 8.dp, vertical = 8.dp).focusRequester(focus).semantics { contentDescription = placeholder },
                 readOnly = sending,
                 textStyle = style,

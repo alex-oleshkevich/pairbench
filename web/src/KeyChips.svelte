@@ -11,7 +11,7 @@
   const keys = $derived(heldIn(owner, text));
   let error = $state("");
 
-  const reader = ({ secret }: Held) => (secret.give ? t("агент увидит, если разрешите") : secret.sites.length ? t("только для {0}", secret.sites.join(", ")) : t("только для серверов MCP"));
+  const reader = ({ secret }: Held) => (secret.give ? t("агент увидит, если разрешите") : secret.sites.length ? t("только для {0}", secret.sites.join(", ")) : t("только для MCP-серверов"));
 
   function put(key: Held, by: string) {
     write(renamed(text, key.name, by));

@@ -5,6 +5,7 @@
   { "text": "{github} {github2} {github}", "out": "@secret:GITHUB_TOKEN @secret:GITHUB_TOKEN_2 @secret:GITHUB_TOKEN", "keys": ["GITHUB_TOKEN api.github.com", "GITHUB_TOKEN_2 api.github.com"] },
   { "text": "curl -H 'Authorization: Bearer {github}'", "out": "curl -H 'Authorization: Bearer @secret:GITHUB_TOKEN'", "keys": ["GITHUB_TOKEN api.github.com"] },
   { "text": "DB_PASSWORD=longpass1\nDATABASE_URL=postgres://me:pw@db.host/x\nexport OWN_API_KEY='0123456789abcdef'", "out": "DB_PASSWORD=@secret:DB_PASSWORD\nDATABASE_URL=@secret:DATABASE_URL\nexport OWN_API_KEY='@secret:OWN_API_KEY'", "keys": ["DB_PASSWORD ", "DATABASE_URL ", "OWN_API_KEY "] },
+  { "text": "A_PASSWORD=longpass1#tail\nB_PASSWORD=\"with space#1 'x'\" # note\nC_PASSWORD='longpass1#\"x' \nD_PASSWORD=longpass1 #note", "out": "A_PASSWORD=@secret:A_PASSWORD\nB_PASSWORD=\"@secret:B_PASSWORD\" # note\nC_PASSWORD='@secret:C_PASSWORD' \nD_PASSWORD=@secret:D_PASSWORD #note", "keys": ["A_PASSWORD ", "B_PASSWORD ", "C_PASSWORD ", "D_PASSWORD "] },
   { "text": "-----BEGIN PRIVATE KEY-----\nabc+/=\n-----END PRIVATE KEY-----", "out": "@secret:PRIVATE_KEY", "keys": ["PRIVATE_KEY "] },
   { "text": "NEXT_PUBLIC_KEY={google}\nVITE_API_KEY=abcdef0123456789" },
   { "text": "API_KEY=your-key-here-1\nAPI_KEY=${OTHER_KEY_1}\nTOKEN_FILE=/run/secrets/token1\nMAX_TOKEN=200000000\nAPI_KEY=@secret:API_KEY_2" },

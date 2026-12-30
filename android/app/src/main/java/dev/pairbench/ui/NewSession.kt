@@ -11,8 +11,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.pairbench.*
@@ -25,6 +27,7 @@ import kotlinx.serialization.json.boolean
 @Composable
 fun NewSession(state: State, back: (() -> Unit)? = null, modifier: Modifier = Modifier) {
     val link = state.link
+    val context = LocalContext.current
     val last = remember { state.store.get("dir").orEmpty() }
     var chosenWorker by rememberSaveable { mutableStateOf("") }
     var chosenAgent by rememberSaveable { mutableStateOf(state.store.get("agent").orEmpty()) }
@@ -86,8 +89,13 @@ fun NewSession(state: State, back: (() -> Unit)? = null, modifier: Modifier = Mo
         state.store.put("dir", dir)
         state.store.put("worker", worker.name)
         state.run {
+            if (!attempt { state.keys.store("", task, dir) }.onFailure { error = it.message.orEmpty() }.getOrDefault(false)) {
+                busy = false
+                return@run
+            }
             attempt { link.create(worker.name, Out.newSession(dir, agent.id, mode, worktree && git != false, extra, modelId, effort), Out.prompt(task)) }
                 .onSuccess {
+                    state.keys.clear("")
                     if (state.store.get("new") == task) state.store.put("new", null)
                     if (state.creating || link.current == null) state.open(it)
                 }
@@ -172,7 +180,16 @@ fun NewSession(state: State, back: (() -> Unit)? = null, modifier: Modifier = Mo
             }
         }
         Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().align(Alignment.CenterHorizontally).padding(12.dp), Arrangement.spacedBy(8.dp)) {
-            Field(text, { text = it; state.store.put("new", it.ifEmpty { null }) }, stringResource(R.string.task), lines = 4, keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+            fun write(next: String) {
+                text = next
+                state.store.put("new", next.ifEmpty { null })
+            }
+            KeyChips(state, "", text, dir, ::write)
+            Field(text, { typed ->
+                val next = state.keys.swap("", context.keys(), text, TextFieldValue(typed))
+                write(next?.text ?: typed)
+                if (next != null) state.run { attempt { state.keys.look("", next.text, dir) } }
+            }, stringResource(R.string.task), lines = 4, keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
             if (dir.isEmpty()) Primary(stringResource(R.string.add_project_title), Modifier.fillMaxWidth(), worker.online) { adding = true }
             else Primary(stringResource(if (busy || sent) R.string.creating else R.string.start), Modifier.fillMaxWidth(), !busy && !sent && text.isNotBlank() && agent != null, ::start)
         }

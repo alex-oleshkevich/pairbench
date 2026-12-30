@@ -187,7 +187,7 @@ impl Secrets {
         let Some(vault) = self.listing.vault.clone() else {
             return;
         };
-        let form = secret_form::show(name, vault, self.listing.hub.clone(), window, cx);
+        let form = secret_form::show(name, Secret::default(), vault, self.listing.hub.clone(), window, cx);
         cx.observe_release(&form, |this, _, cx| Listing::load(this, cx))
             .detach();
     }

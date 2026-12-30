@@ -7,6 +7,7 @@
   import Markdown from "./Markdown.svelte";
   import { view } from "./view.svelte";
   import { plain, said, t } from "./words";
+  import { asksSecret } from "./rules";
   import type { Answer, Request } from "./wire";
 
   interface Props { request: Request; session: string }
@@ -33,17 +34,13 @@
   let card: HTMLElement | undefined;
   let error = $state("");
 
-  const secret = $derived.by(() => {
-    if (kind.kind !== "other" || (kind.subject !== "secret-new" && kind.subject !== "secret-give")) return null;
-    const { name, site } = JSON.parse(kind.detail) as { name: string; site?: string };
-    return { fresh: kind.subject === "secret-new", name, site: (site ?? "").trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "") };
-  });
-
+  const secret = $derived(asksSecret(request));
   const shape = $derived(secret?.site ? shapeOf(secret.site) : undefined);
+  const other = $derived(secret?.site ? takeKeys(value.trim()).keys.find((key) => key.site && key.site !== secret.site)?.site : undefined);
   let shown = $state(false);
   let field = $state<HTMLInputElement>();
   $effect(() => {
-    if (!secret?.fresh || view.key?.session !== session) return;
+    if (!secret?.fresh || view.key?.session !== session || view.key.request !== request.id) return;
     value = view.key.value;
     view.key = null;
     field?.focus();
@@ -143,6 +140,7 @@
     </p>
     <form onsubmit={save}>
       <label>{t("Значение")}<span class="row value"><input class="field grow" type={shown ? "text" : "password"} bind:this={field} bind:value required autocomplete="new-password" spellcheck="false" /><button type="button" class="acc" aria-pressed={shown} onclick={() => (shown = !shown)}>{shown ? t("Скрыть") : t("Показать")}</button></span></label>
+      {#if other && secret.site}<p class="wa sm" role="status">{t("Похоже на ключ для {0}, а уйдёт он на {1}.", other, secret.site)}</p>{/if}
       {#if shape?.page}<a class="sm" href={shape.page} target="_blank" rel="noreferrer">{t("Где взять: {0}", shape.page.replace("https://", ""))}</a>{/if}
       {#if error}<p class="er" role="alert">{error}</p>{/if}
       <div class="row">

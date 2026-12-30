@@ -1,6 +1,9 @@
 use crate::doing::Doing;
 use crate::hub::{Hub, Told, Want};
+use crate::keys::Keys;
+use crate::request;
 use crate::session_menu::two_lines;
+use crate::settings::secret_form;
 use crate::theme::palette;
 use crate::ui::{self, bytes, icon, muted, plain, quiet, solid, visible};
 use crate::words::{fill, t};
@@ -372,6 +375,21 @@ fn times() -> Vec<(&'static str, u64)> {
     all.filter(|(_, at)| *at > now).collect()
 }
 
+pub fn note(
+    text: String,
+    id: impl Into<ElementId>,
+    action: &'static str,
+    cx: &App,
+) -> (Div, gpui_kit::component::button::Button) {
+    let row = h_flex()
+        .w_full()
+        .gap(px(8.))
+        .text_size(ui::SMALL)
+        .text_color(palette(cx).accent)
+        .child(div().flex_1().min_w_0().truncate().child(text));
+    (row, quiet(id, cx).label(action))
+}
+
 pub fn compact() -> Do {
     Do::Submit {
         prompt: "/compact".into(),
@@ -386,6 +404,7 @@ pub struct Composer {
     input: Entity<TextareaState>,
     own_time: Entity<InputState>,
     doing: Entity<Doing>,
+    keys: Entity<Keys>,
     files: Vec<Attached>,
     hints: Vec<Hint>,
     chosen: usize,
@@ -435,6 +454,7 @@ impl Composer {
         });
         let own_time = cx.new(|cx| InputState::new(window, cx).placeholder(t("ДД.ММ ЧЧ:ММ")));
         let doing = cx.new(|cx| Doing::new(session.clone(), hub.clone(), cx));
+        let keys = cx.new(|cx| Keys::new(session.clone(), hub.clone(), input.clone(), cx));
         let focus = input.focus_handle(cx);
         let subscriptions =
             vec![
@@ -496,6 +516,7 @@ impl Composer {
             input,
             own_time,
             doing,
+            keys,
             files: draft.files,
             hints: vec![],
             chosen: 0,
@@ -842,6 +863,11 @@ impl Composer {
         if !self.can_send(cx) || self.rewinding {
             return;
         }
+        if self.keys.read(cx).is_waiting(cx) {
+            return self.stored(window, cx, move |this, window, cx| {
+                this.send(now, window, cx)
+            });
+        }
         let prompt = self.prompt(cx);
         let Some(rewriting) = self.rewriting(cx) else {
             return self.deliver(prompt, now, false, window, cx);
@@ -895,6 +921,7 @@ impl Composer {
         self.set_rewriting(None, cx);
         self.files = files;
         self.hints.clear();
+        self.keys.update(cx, |keys, cx| keys.clear(cx));
         self.write(text, window, cx);
         let (hub, session) = (self.hub.clone(), self.session.clone());
         let compacts = !rewritten && !self.whole && self.cold(cx).is_some();
@@ -939,8 +966,13 @@ impl Composer {
     }
 
     fn defer(&mut self, at: u64, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.deferrable(cx) || at <= debil_core::store::now() {
+        if !self.deferrable(cx) || at <= debil_core::store::now() || self.rewinding {
             return;
+        }
+        if self.keys.read(cx).is_waiting(cx) {
+            return self.stored(window, cx, move |this, window, cx| {
+                this.defer(at, window, cx)
+            });
         }
         let sent = self.input.read(cx).value();
         let prompt = self.prompt(cx);
@@ -1096,7 +1128,7 @@ impl Composer {
     }
 
     /// True if the clipboard held pictures or files, which then are attached.
-    fn paste(&mut self, item: &ClipboardItem, cx: &mut Context<Self>) -> bool {
+    fn paste(&mut self, item: &ClipboardItem, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let mut any = false;
         for entry in item.entries() {
             match entry {
@@ -1122,7 +1154,71 @@ impl Composer {
                 _ => {}
             }
         }
-        any
+        any || self.paste_keys(item, window, cx)
+    }
+
+    /// True if the text held keys: their names are put in its place.
+    fn paste_keys(
+        &mut self,
+        item: &ClipboardItem,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let text = item.text().unwrap_or_default();
+        let Some(text) = self.keys.update(cx, |keys, cx| keys.swap(&text, cx)) else {
+            return false;
+        };
+        let hub = self.hub.read(cx);
+        let project = hub.rows.get(&self.session).map(|row| row.project.clone());
+        let open = hub.head(&self.session).map(|head| head.requests.clone());
+        let asked = open.iter().flatten().filter_map(|request| {
+            let (fresh, name, site) = request::secret(&request.kind)?;
+            fresh.then_some((name, site))
+        });
+        let asked: Vec<_> = asked.collect();
+        let only = self.keys.update(cx, |keys, cx| {
+            keys.project.clone_from(&project);
+            keys.only(&text, cx)
+        });
+        if let ([(name, site)], Some(key)) = (asked.as_slice(), only)
+            && (key.site.is_empty() || key.site == *site)
+        {
+            self.keys.update(cx, |keys, cx| keys.forget(&key.name, cx));
+            let given = secret_form::given(key.value, site, project);
+            secret_form::open(Some(name.clone()), given, self.hub.clone(), window, cx);
+        } else {
+            self.keys
+                .update(cx, |keys, cx| keys.paste(text, window, cx));
+        }
+        true
+    }
+
+    /// Runs `then` once the keys of the message are secrets.
+    fn stored(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let project = self.hub.read(cx).rows.get(&self.session);
+        let project = project.map(|row| row.project.clone());
+        self.rewinding = true;
+        let stored = self.keys.update(cx, |keys, cx| {
+            keys.project = project;
+            keys.store(cx)
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let stored = stored.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.rewinding = false;
+                if stored {
+                    then(this, window, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
     }
 
     fn queue(&self, queue: &[Prompt], paused: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -1215,21 +1311,6 @@ impl Composer {
             rows.push(line.into_any_element());
         }
         rows
-    }
-
-    fn note(
-        text: String,
-        id: &'static str,
-        action: &'static str,
-        cx: &App,
-    ) -> (Div, gpui_kit::component::button::Button) {
-        let row = h_flex()
-            .w_full()
-            .gap(px(8.))
-            .text_size(ui::SMALL)
-            .text_color(palette(cx).accent)
-            .child(div().flex_1().min_w_0().truncate().child(text));
-        (row, quiet(id, cx).label(action))
     }
 
     fn chips(&self, cx: &mut Context<Self>) -> Div {
@@ -1815,7 +1896,7 @@ impl Render for Composer {
 
         let queue = self.queue(&queue, paused, cx);
         let goal = goal.map(|goal| {
-            let (row, button) = Self::note(
+            let (row, button) = note(
                 fill("Цель: {0}", &[&visible(&goal)]),
                 "drop-goal",
                 t("Снять"),
@@ -1825,7 +1906,7 @@ impl Render for Composer {
         });
         let switch = switch.map(|name| {
             let words = fill("Следующее сообщение получит {0}", &[&name]);
-            let (row, button) = Self::note(words, "keep-agent", t("Отменить"), cx);
+            let (row, button) = note(words, "keep-agent", t("Отменить"), cx);
             row.child(button.on_click(cx.listener(move |this, _, _, cx| {
                 let (session, to) = (this.session.clone(), own_agent.clone());
                 let what = Own::Switch {
@@ -1841,7 +1922,7 @@ impl Render for Composer {
         });
         let queued_line = self.queued(cx).map(|_| {
             let words = t("Вы меняете сообщение из очереди.").into();
-            let (row, button) = Self::note(words, "keep-queued", t("Отменить"), cx);
+            let (row, button) = note(words, "keep-queued", t("Отменить"), cx);
             let back = cx.listener(|this, _, window, cx| this.leave_queued(window, cx));
             row.child(button.on_click(back))
         });
@@ -1850,7 +1931,7 @@ impl Render for Composer {
                 "Отправится {0}: {1}",
                 &[&ui::when(at, false), &visible(&text)],
             );
-            let (row, button) = Self::note(words, "drop-later", t("Отменить"), cx);
+            let (row, button) = note(words, "drop-later", t("Отменить"), cx);
             row.child(
                 button.on_click(cx.listener(|this, _, _, cx| unplan(&this.hub, &this.session, cx))),
             )
@@ -1959,15 +2040,16 @@ impl Render for Composer {
             .children(rewrite_line)
             .children(problem.map(|text| ui::problem(text, cx).text_size(ui::SMALL)))
             .children(chips)
+            .child(self.keys.clone())
             .children(cold)
             .child(
                 Textarea::new(&self.input)
                     .appearance(false)
                     .readonly(self.rewinding)
                     .aria_label(t("Сообщение агенту"))
-                    .on_paste(move |item, _, cx| {
+                    .on_paste(move |item, window, cx| {
                         entity
-                            .update(cx, |this, cx| this.paste(item, cx))
+                            .update(cx, |this, cx| this.paste(item, window, cx))
                             .unwrap_or(false)
                     }),
             )

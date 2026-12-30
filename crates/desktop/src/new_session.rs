@@ -1,5 +1,6 @@
 use crate::composer::{effort_name, model_name, modes};
 use crate::hub::{Hub, Told, when_done};
+use crate::keys::Keys;
 use crate::session_menu::two_lines;
 use crate::settings::connect::Connect;
 use crate::theme::palette;
@@ -74,6 +75,7 @@ struct Folder {
 pub struct NewSession {
     hub: Entity<Hub>,
     input: Entity<TextareaState>,
+    keys: Entity<Keys>,
     worker: Option<String>,
     agent: Option<String>,
     picked: Option<PathBuf>,
@@ -131,9 +133,11 @@ impl NewSession {
             ),
         ];
         input.update(cx, |input, cx| input.focus(window, cx));
+        let keys = cx.new(|cx| Keys::new(String::new(), hub.clone(), input.clone(), cx));
         let mut this = Self {
             hub,
             input,
+            keys,
             worker: None,
             agent: Some(draft.agent).filter(|agent| !agent.is_empty()),
             picked: Some(draft.dir).filter(|dir| !dir.as_os_str().is_empty()),
@@ -295,6 +299,19 @@ impl NewSession {
         }
         self.busy = true;
         self.error = None;
+        if self.keys.read(cx).is_waiting(cx) {
+            let stored = self.keys.update(cx, |keys, cx| {
+                keys.project = Some(dir);
+                keys.store(cx)
+            });
+            when_done(stored, cx, |this, stored, cx| {
+                this.busy = false;
+                if stored {
+                    this.start(cx);
+                }
+            });
+            return cx.notify();
+        }
         let mut draft = Draft::read();
         draft.dir.clone_from(&dir);
         draft.worker.clone_from(&worker.name);
@@ -338,6 +355,9 @@ impl NewSession {
                     draft.text.clear();
                     draft.write();
                 }
+                let _ = this.update(cx, |this, cx| {
+                    this.keys.update(cx, |keys, cx| keys.clear(cx))
+                });
             }
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
@@ -733,6 +753,7 @@ impl Render for NewSession {
             && dir.is_some()
             && self.agent(&worker).is_some();
         let tools = self.tools(&worker, ready, cx);
+        let (keys, project) = (self.keys.clone(), dir.clone());
         let old = dir.filter(|_| worker.online).map(|dir| {
             let name = worker.name.clone();
             h_flex().child(
@@ -757,8 +778,20 @@ impl Render for NewSession {
                         .child(
                             Textarea::new(&self.input)
                                 .bordered(false)
-                                .aria_label(t("Задача")),
+                                .aria_label(t("Задача"))
+                                .on_paste(move |item, window, cx| {
+                                    let text = item.text().unwrap_or_default();
+                                    keys.update(cx, |keys, cx| {
+                                        let Some(text) = keys.swap(&text, cx) else {
+                                            return false;
+                                        };
+                                        keys.project.clone_from(&project);
+                                        keys.paste(text, window, cx);
+                                        true
+                                    })
+                                }),
                         )
+                        .child(div().px(px(8.)).child(self.keys.clone()))
                         .child(tools),
                 )
                 .children(old)

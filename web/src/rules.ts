@@ -1,4 +1,4 @@
-import type { FlowRun, Item, Row, Worker } from "./wire";
+import type { FlowRun, Item, Row, Worker, Request } from "./wire";
 
 export function folderName(path: string): string {
   return path.replace(/(?!^)\/+$/, "").split("/").pop() || path;
@@ -103,6 +103,13 @@ export function sideStart(entries: { item: Item }[], created: number): number | 
 
 export const named = (text: string, titles: ReadonlyMap<string, { title: string }>) =>
   text.replace(/@session:([\w-]+)/g, (all, id) => (titles.get(id)?.title ? `@${titles.get(id)!.title}` : all));
+
+/** The secret that a request is about. */
+export function asksSecret({ kind }: Request) {
+  if (kind.kind !== "other" || (kind.subject !== "secret-new" && kind.subject !== "secret-give")) return null;
+  const { name, site } = JSON.parse(kind.detail) as { name: string; site?: string };
+  return { fresh: kind.subject === "secret-new", name, site: (site ?? "").trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "") };
+}
 
 export function arrows(event: KeyboardEvent) {
   const tabs = [...(event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="tab"]')];

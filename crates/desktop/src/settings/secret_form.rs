@@ -1,6 +1,7 @@
 use super::field;
 use super::secrets::Vault;
 use crate::hub::Hub;
+use crate::keys;
 use crate::ui::{self, folder_name, muted, project_name};
 use crate::words::{fill, t};
 use gpui_kit::component::checkbox::Checkbox;
@@ -99,14 +100,34 @@ pub fn project_boxes<V: 'static>(
         })
 }
 
+/// What the form of a new secret begins with.
+pub fn given(value: String, site: &str, project: Option<PathBuf>) -> Secret {
+    Secret {
+        value,
+        sites: vec![site.to_owned()]
+            .into_iter()
+            .filter(|site| !site.is_empty())
+            .collect(),
+        header: keys::about(site).0.into(),
+        give: site.is_empty(),
+        projects: project.into_iter().collect(),
+    }
+}
+
 /// `name` is of a secret to change, or of one to add under this name.
-pub fn open(name: Option<String>, hub: Entity<Hub>, window: &mut Window, cx: &mut App) {
+pub fn open(
+    name: Option<String>,
+    given: Secret,
+    hub: Entity<Hub>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let work = hub.read(cx).api.host::<Vault, _>("vault");
     window
         .spawn(cx, async move |cx| {
             let said = work.await;
             let _ = cx.update(|window, cx| match said {
-                Ok(vault) => drop(show(name, Rc::new(vault), hub, window, cx)),
+                Ok(vault) => drop(show(name, given, Rc::new(vault), hub, window, cx)),
                 Err(error) => hub.update(cx, |hub, cx| hub.problem(error.to_string(), cx)),
             });
         })
@@ -115,6 +136,7 @@ pub fn open(name: Option<String>, hub: Entity<Hub>, window: &mut Window, cx: &mu
 
 pub(super) fn show(
     name: Option<String>,
+    given: Secret,
     vault: Rc<Vault>,
     hub: Entity<Hub>,
     window: &mut Window,
@@ -123,7 +145,7 @@ pub(super) fn show(
     let fixed = name
         .as_ref()
         .is_some_and(|name| vault.secrets.contains_key(name));
-    let form = cx.new(|cx| SecretForm::new(name, vault, hub, window, cx));
+    let form = cx.new(|cx| SecretForm::new(name, given, vault, hub, window, cx));
     let title = if fixed {
         t("Изменить секрет")
     } else {
@@ -161,6 +183,7 @@ pub(super) struct SecretForm {
 impl SecretForm {
     fn new(
         name: Option<String>,
+        given: Secret,
         vault: Rc<Vault>,
         hub: Entity<Hub>,
         window: &mut Window,
@@ -168,7 +191,8 @@ impl SecretForm {
     ) -> Self {
         let old = name.as_ref().and_then(|name| vault.secrets.get(name));
         let fixed = old.is_some();
-        let old = old.cloned().unwrap_or_default();
+        let value = given.value.clone();
+        let old = old.cloned().unwrap_or(given);
         let called = name.unwrap_or_default();
         let empty = if fixed {
             t("Пусто — оставить старое")
@@ -180,7 +204,12 @@ impl SecretForm {
                 .placeholder("SENTRY_TOKEN")
                 .default_value(called)
         });
-        let value = cx.new(|cx| InputState::new(window, cx).placeholder(empty).masked(true));
+        let value = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(empty)
+                .masked(true)
+                .default_value(value)
+        });
         let sites = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("sentry.io, api.github.com")

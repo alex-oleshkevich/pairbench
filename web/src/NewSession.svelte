@@ -174,7 +174,7 @@
   }
 
   function pressed(event: KeyboardEvent) {
-    raw = event.shiftKey && event.code === "KeyV";
+    raw = (event.ctrlKey || event.metaKey) && event.shiftKey && event.code === "KeyV";
     if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
     event.preventDefault();
     start();
@@ -191,7 +191,7 @@
   <div class="new" data-commands={t("Новая сессия")}>
     <h1>{t("Новая сессия")}</h1>
     <div class="box">
-      <textarea aria-label={t("Задача")} placeholder={t("Что сделать?")} rows="4" bind:value={text} oninput={keep} onkeydown={pressed} onpaste={pasted} {@attach entered}></textarea>
+      <textarea aria-label={t("Задача")} placeholder={t("Что сделать?")} rows="4" bind:value={text} oninput={keep} onkeydown={pressed} onkeyup={() => (raw = false)} onpaste={pasted} {@attach entered}></textarea>
       <div class="held"><KeyChips owner={DRAFT} {text} project={dir} write={(next) => { text = next; keep(); box?.focus(); }} /></div>
       <div class="tools">
         <Menu label={t("Проект: {0}", dir || t("не выбран")) + (extra.length ? t(", ещё папок: {0}", extra.length) : "")} title={[dir, ...extra].join("\n") || t("Проект")} class="acc">

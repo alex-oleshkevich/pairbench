@@ -507,7 +507,7 @@
   "Значение в хранилище секретов": "The value is kept with the secrets",
   "агент увидит, если разрешите": "the agent sees it if you allow",
   "только для {0}": "only for {0}",
-  "только для серверов MCP": "only for MCP servers",
+  "только для MCP-серверов": "only for MCP servers",
   "Секрет {0}: {1}": "Secret {0}: {1}",
   "уже сохранён": "already saved",
   "Заканчивается на {0}": "Ends with {0}",
@@ -518,5 +518,6 @@
   "Секрет {0} уже есть у другого проекта.": "Another project has a secret {0}.",
   "Заменить": "Replace",
   "Сохранить под другим именем": "Save under another name",
-  "Где взять: {0}": "Get one: {0}"
+  "Где взять: {0}": "Get one: {0}",
+  "Похоже на ключ для {0}, а уйдёт он на {1}.": "This looks like a key for {0}, but it will go to {1}."
 }

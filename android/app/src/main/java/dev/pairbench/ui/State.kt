@@ -91,6 +91,9 @@ class State(val link: Link, val api: Api, val store: Store, val client: OkHttpCl
 
     private val asked = HashMap<String, Int>()
     private val boxes = HashMap<String, Box>()
+    val keys = PastedKeys(this)
+    /** A pasted key for the card that asks for one: its request and the value. */
+    var given by mutableStateOf<Pair<String, String>?>(null)
 
     fun box(session: String) = boxes.getOrPut(session, ::Box)
 

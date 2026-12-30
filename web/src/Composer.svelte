@@ -59,12 +59,13 @@
   import { attachedTo, carried, keepAttached, type Attached } from "./attach";
   import type { Copy } from "./copy.svelte";
   import { canDictate, Dictation } from "./dictate.svelte";
-  import { held, look, store, swap } from "./held.svelte";
+  import { change as changeKey, held, look, store, swap } from "./held.svelte";
   import Icon from "./Icon.svelte";
   import KeyChips from "./KeyChips.svelte";
   import { mentioned } from "./keys";
   import { link } from "./link.svelte";
   import { mentions } from "./mention";
+  import { asksSecret } from "./rules";
   import Menu from "./Menu.svelte";
   import { askModels, EFFORTS, FAST, modelName, modelsOf, offered } from "./models.svelte";
   import { bytes } from "./text.svelte";
@@ -369,8 +370,10 @@
       if (next === whole) return;
       event.preventDefault();
       const only = held.get(row.id)?.find((key) => mentioned(key.name) === next.trim());
-      if (only && copy.head?.requests.some((r) => r.kind.kind === "other" && r.kind.subject === "secret-new")) {
-        view.key = { session: row.id, value: only.value };
+      const asked = (copy.head?.requests ?? []).filter((r) => asksSecret(r)?.fresh);
+      if (only && asked.length === 1 && (!only.site || only.site === asksSecret(asked[0]!)!.site)) {
+        changeKey(row.id, only.name, null);
+        view.key = { session: row.id, request: asked[0]!.id, value: only.value };
         return;
       }
       // Unlike a new value, this can be undone.
@@ -457,7 +460,7 @@
   }
 
   function pressed(event: KeyboardEvent) {
-    raw = event.shiftKey && event.code === "KeyV";
+    raw = (event.ctrlKey || event.metaKey) && event.shiftKey && event.code === "KeyV";
     if (hints.length) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         chosen = (chosen + (event.key === "ArrowDown" ? 1 : hints.length - 1)) % hints.length;
@@ -602,6 +605,7 @@
     oninput={changed}
     onclick={changed}
     onkeydown={pressed}
+    onkeyup={() => (raw = false)}
     onpaste={pasted}
     onblur={() => (typed = "")}
   ></textarea>
