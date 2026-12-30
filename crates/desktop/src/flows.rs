@@ -70,6 +70,21 @@ struct Last(Option<Selected>);
 
 impl Global for Last {}
 
+pub async fn news(api: Api, worker: String, failed: bool) -> Option<Run> {
+    let listed = api.worker::<Listed>(&worker, Query::Flows).await.ok()?;
+    let wanted = |run: &Run| match run.state {
+        State::Failed => failed,
+        State::Waiting | State::Interrupted => !failed,
+        _ => false,
+    };
+    let at = |run: &Run| run.done.last().map_or(0, |done| done.to).max(run.since);
+    listed.runs.into_iter().filter(wanted).max_by_key(at)
+}
+
+pub fn choose(worker: String, id: String, cx: &mut App) {
+    cx.default_global::<Last>().0 = Some(Selected::Run { worker, id });
+}
+
 fn state_words(state: State) -> &'static str {
     match state {
         State::Running => t("Идёт"),
@@ -394,6 +409,9 @@ impl Flows {
             Ok(listed) => {
                 self.errors.remove(&worker);
                 self.told.insert(worker, listed);
+                if cx.active_window().is_some() {
+                    self.see(cx);
+                }
             }
             Err(error) => {
                 self.errors.insert(worker, error.to_string());

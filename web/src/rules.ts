@@ -1,4 +1,4 @@
-import type { Item, Row, Worker } from "./wire";
+import type { FlowRun, Item, Row, Worker } from "./wire";
 
 export function folderName(path: string): string {
   return path.replace(/(?!^)\/+$/, "").split("/").pop() || path;
@@ -87,6 +87,12 @@ export function flowNews(old: Worker | undefined, now: Worker): "waiting" | "fai
   if (!old) return null;
   if ((now.failed ?? 0) > (old.failed ?? 0)) return "failed";
   return (now.waiting ?? 0) > (old.waiting ?? 0) ? "waiting" : null;
+}
+
+export function newsRun(runs: FlowRun[], what: "waiting" | "failed"): FlowRun | undefined {
+  const states = what === "failed" ? ["failed"] : ["waiting", "interrupted"];
+  const at = (run: FlowRun) => Math.max(run.since, run.done.at(-1)?.to ?? 0);
+  return runs.filter((run) => states.includes(run.state)).sort((a, b) => at(b) - at(a))[0];
 }
 
 export function sideStart(entries: { item: Item }[], created: number): number | null {

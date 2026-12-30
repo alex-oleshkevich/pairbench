@@ -123,6 +123,7 @@ class MainActivity : ComponentActivity() {
         intent.getStringExtra(SESSION)?.let {
             if (it == FLOW) {
                 state.open(null)
+                state.chosen.remove("flows")
                 state.screen = "flows"
             } else state.open(it)
         }

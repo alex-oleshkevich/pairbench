@@ -7,7 +7,12 @@
     | { kind: "file"; worker: string; project: string; file: string }
     | { kind: "new"; worker: string; project: string };
 
-  let kept: Selected | null = null;
+  let kept = $state.raw<Selected | null>(null);
+
+  export function openRun(worker: string, id: string) {
+    kept = { kind: "run", worker, id };
+  }
+
   /** Edits that are not saved yet, so that looking elsewhere does not lose them. */
   const drafts = new SvelteMap<string, string>();
 
@@ -46,9 +51,7 @@ steps:
   const errors = new SvelteMap<string, string>();
   const seqs = new Map<string, number>();
   // What belongs to another project is not shown under the one chosen now.
-  let selected = $state.raw<Selected | null>(
-    untrack(() => (kept && kept.kind !== "run" && (kept.worker !== at.worker || kept.project !== at.dir) ? null : kept)),
-  );
+  const selected = $derived(kept && kept.kind !== "run" && (kept.worker !== at.worker || kept.project !== at.dir) ? null : kept);
   let busy = $state("");
   let failed = $state("");
   let name = $state("");
@@ -126,10 +129,14 @@ steps:
     for (const worker of online) if (!seqs.has(worker)) void read(worker);
   });
 
-  function show(next: Selected | null) {
-    selected = kept = next;
+  $effect.pre(() => {
+    void kept;
     failed = name = "";
     copied = false;
+  });
+
+  function show(next: Selected | null) {
+    kept = next;
   }
 
   async function act(what: string, worker: string, job: () => Promise<unknown>) {
