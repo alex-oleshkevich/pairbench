@@ -71,6 +71,7 @@
   "Подключаюсь": "Connecting",
   "На воркере нет Chromium. Установите Chromium, Chrome, Brave или Edge.": "The worker has no Chromium. Install Chromium, Chrome, Brave or Edge.",
   "Откройте сайт или попросите агента.": "Open a site or ask the agent.",
+  "Открываю страницу": "Opening the page",
   "Агент работает в браузере": "The agent is working in the browser",
   "Щёлкните по элементу. Escape отменяет.": "Click an element. Escape cancels.",
   "Что с ним сделать?": "What should be done with it?",

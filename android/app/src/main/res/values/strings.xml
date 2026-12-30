@@ -238,6 +238,7 @@
     <string name="turn_off">Выключить</string>
     <string name="no_devices">Эмуляторов нет.</string>
     <string name="no_pages">Введите адрес, чтобы открыть страницу.</string>
+    <string name="opening_page">Открываю страницу</string>
     <string name="no_browser">На воркере нет браузера.</string>
     <string name="remote_picture">Экран на воркере</string>
     <string name="forward">Вперёд</string>

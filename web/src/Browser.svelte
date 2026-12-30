@@ -168,13 +168,12 @@
     event.preventDefault();
     const to = (address ?? url ?? "").trim();
     if (!to) return;
-    screen.problem = null;
-    screen.send(tab ? { go: to } : { open: to });
+    screen.open(tab ? { go: to } : { open: to });
     addressBox?.blur();
   }
 
   function another() {
-    screen.send({ open: "about:blank" });
+    screen.open({ open: "about:blank" });
     addressBox?.focus();
   }
 
@@ -357,7 +356,7 @@
   {:else if !about.available}
     <p class="empty over">{t("На воркере нет Chromium. Установите Chromium, Chrome, Brave или Edge.")}</p>
   {:else if !tab}
-    <p class="empty over">{t("Откройте сайт или попросите агента.")}</p>
+    <p class="empty over">{screen.opening ? t("Открываю страницу") : t("Откройте сайт или попросите агента.")}</p>
   {/if}
 
   {#if tab?.busy}<p class="float caption" role="status">{t("Агент работает в браузере")}</p>{/if}

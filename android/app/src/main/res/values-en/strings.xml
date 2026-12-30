@@ -237,6 +237,7 @@
     <string name="turn_off">Shut down</string>
     <string name="no_devices">No emulators.</string>
     <string name="no_pages">Enter an address to open a page.</string>
+    <string name="opening_page">Opening the page</string>
     <string name="no_browser">The worker has no browser.</string>
     <string name="remote_picture">Screen on the worker</string>
     <string name="forward">Forward</string>

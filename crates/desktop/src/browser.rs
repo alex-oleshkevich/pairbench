@@ -49,6 +49,9 @@ pub struct Screen {
     /// The size of the last frame.
     pub frame: (u32, u32),
     pub lost: bool,
+    heard: bool,
+    opening: bool,
+    held: Option<Act>,
     pub problem: Option<SharedString>,
     pub focus: FocusHandle,
     marked: String,
@@ -96,6 +99,9 @@ impl Screen {
             image: None,
             frame: (0, 0),
             lost: false,
+            heard: false,
+            opening: false,
+            held: None,
             problem: None,
             focus: cx.focus_handle(),
             marked: String::new(),
@@ -106,6 +112,7 @@ impl Screen {
     pub fn show(&mut self, shown: bool, cx: &mut Context<Self>) {
         if !shown {
             (self.link, self.say, self.sizing, self.lost) = (None, None, None, false);
+            self.unheard();
         } else if self.link.is_none() {
             self.pause = FIRST_PAUSE;
             self.connect(cx);
@@ -147,6 +154,7 @@ impl Screen {
             }
             let Ok(pause) = this.update(cx, |this, cx| {
                 (this.say, this.lost) = (None, true);
+                this.unheard();
                 let pause = this.pause;
                 this.pause = (pause * 2).min(Duration::from_secs(10));
                 cx.notify();
@@ -163,10 +171,25 @@ impl Screen {
         (self.lost, self.pause) = (false, FIRST_PAUSE);
     }
 
+    fn unheard(&mut self) {
+        (self.heard, self.opening) = (false, self.held.is_some());
+    }
+
+    /// Waits for the worker if it cannot hear now.
+    fn open(&mut self, act: Act) {
+        (self.problem, self.opening) = (None, true);
+        if self.heard {
+            self.send(act);
+        } else {
+            self.held = Some(act);
+        }
+    }
+
     fn draw(&mut self, image: Option<Arc<RenderImage>>, frame: (u32, u32), cx: &mut Context<Self>) {
         self.heard();
         if let Some(image) = image {
             self.frame = frame;
+            self.opening = self.held.is_some();
             if let Some(old) = self.image.replace(image) {
                 cx.drop_image(old, None);
             }
@@ -184,8 +207,17 @@ impl Screen {
             }
             Shown::View(View::Problem(why)) => {
                 self.problem = Some(crate::ui::said(&why).into());
+                self.opening = self.held.is_some();
             }
-            Shown::View(view) => cx.emit(view),
+            Shown::View(view) => {
+                if matches!(view, View::About(_)) {
+                    self.heard = true;
+                    if let Some(act) = self.held.take() {
+                        self.send(act);
+                    }
+                }
+                cx.emit(view);
+            }
             Shown::Again(_) | Shown::More(_) => {}
         }
         cx.notify();
@@ -880,15 +912,15 @@ impl Browser {
         } else {
             Act::Open(to)
         };
-        self.screen.update(cx, |screen, _| {
-            screen.problem = None;
-            screen.send(act);
-        });
+        self.screen.update(cx, |screen, _| screen.open(act));
+        cx.notify();
         self.screen.read(cx).focus.clone().focus(window, cx);
     }
 
     fn another(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.send(Act::Open("about:blank".into()), cx);
+        self.screen
+            .update(cx, |screen, _| screen.open(Act::Open("about:blank".into())));
+        cx.notify();
         self.address.update(cx, |state, cx| state.focus(window, cx));
     }
 
@@ -1384,6 +1416,9 @@ impl Browser {
             Some(about) if !about.available => Some(t(
                 "На воркере нет Chromium. Установите Chromium, Chrome, Brave или Edge.",
             )),
+            Some(_) if page.is_none() && self.screen.read(cx).opening => {
+                Some(t("Открываю страницу"))
+            }
             Some(_) if page.is_none() => Some(t("Откройте сайт или попросите агента.")),
             Some(_) => None,
         };

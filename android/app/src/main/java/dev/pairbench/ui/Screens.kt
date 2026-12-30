@@ -72,6 +72,13 @@ fun Remote(state: State, row: Row, device: Boolean, modifier: Modifier = Modifie
     fun act(value: Any) {
         side?.send(obj("act" to value))
     }
+    var opening by remember(row.id) { mutableStateOf(false) }
+    var held by remember(row.id) { mutableStateOf<Any?>(null) }
+    fun open(value: Any) {
+        problem = ""
+        opening = true
+        if (about == null || side?.lost != false) held = value else act(value)
+    }
     fun room() = obj("width" to size!!.first, "height" to size!!.second, "scale" to density.coerceAtMost(2f), "mobile" to true)
 
     DisposableEffect(row.id, device, size != null) {
@@ -83,7 +90,11 @@ fun Remote(state: State, row: Row, device: Boolean, modifier: Modifier = Modifie
                 if (kind == "view") {
                     val (what, value) = (body as JsonObject).entries.first()
                     when (what) {
-                        "about" -> about = value as JsonObject
+                        "about" -> {
+                            about = value as JsonObject
+                            held?.let(::act)
+                            held = null
+                        }
                         "frame" -> state.scope.launch {
                             val bitmap = withContext(Dispatchers.Default) {
                                 val bytes = Base64.decode(value.jsonObject["data"].text(), Base64.DEFAULT)
@@ -91,9 +102,13 @@ fun Remote(state: State, row: Row, device: Boolean, modifier: Modifier = Modifie
                             }
                             frame = bitmap?.asImageBitmap()
                             problem = ""
+                            opening = held != null
                             act("taken")
                         }
-                        "problem" -> problem = value.text()
+                        "problem" -> {
+                            problem = value.text()
+                            opening = held != null
+                        }
                         "element" -> if (picking == "sent") {
                             picking = null
                             element = value as? JsonObject
@@ -118,6 +133,7 @@ fun Remote(state: State, row: Row, device: Boolean, modifier: Modifier = Modifie
         onDispose { own.close() }
     }
     LaunchedEffect(size) { if (size != null) act(obj("room" to room())) }
+    LaunchedEffect(side?.lost) { if (side?.lost == true) opening = held != null }
 
     val info = about
     val tabs = info?.get("tabs").list().map { it.jsonObject }
@@ -133,7 +149,7 @@ fun Remote(state: State, row: Row, device: Boolean, modifier: Modifier = Modifie
     LaunchedEffect(logged, tab?.get("id").text(), errors) { if (logged && tab != null) act("record") }
 
     Column(modifier.fillMaxSize()) {
-        if (!device) BrowserBar(tab, tabs, ::act) { close ->
+        if (!device) BrowserBar(tab, tabs, ::act, ::open) { close ->
             Choice(stringResource(R.string.point_element), on = picking != null, enabled = tab != null) {
                 picking = if (picking == null) "armed" else null
                 close()
@@ -184,7 +200,7 @@ fun Remote(state: State, row: Row, device: Boolean, modifier: Modifier = Modifie
                     }
                     if (info != null && info["devices"].list().isEmpty()) Muted(stringResource(R.string.no_devices))
                 }
-                !device && info != null && tabs.isEmpty() -> Centered(stringResource(if (info["available"].flag()) R.string.no_pages else R.string.no_browser))
+                !device && info != null && tabs.isEmpty() -> Centered(stringResource(if (!info["available"].flag()) R.string.no_browser else if (opening) R.string.opening_page else R.string.no_pages))
                 shown == null -> Centered(screen?.get("error").text().ifEmpty { stringResource(R.string.loading) })
                 else -> {
                     val pageWidth = if (device) shown.width else tab?.get("size").number(0).toInt()
@@ -286,14 +302,14 @@ fun Remote(state: State, row: Row, device: Boolean, modifier: Modifier = Modifie
 }
 
 @Composable
-private fun BrowserBar(tab: JsonObject?, tabs: List<JsonObject>, act: (Any) -> Unit, tools: @Composable (close: () -> Unit) -> Unit) {
+private fun BrowserBar(tab: JsonObject?, tabs: List<JsonObject>, act: (Any) -> Unit, open: (Any) -> Unit, tools: @Composable (close: () -> Unit) -> Unit) {
     val url = tab?.get("url").text()
     var address by remember(url) { mutableStateOf(url) }
     fun go() {
         val to = address.trim()
         if (to.isEmpty()) return
         val full = if ("://" in to) to else "http://$to"
-        act(obj((if (tab == null) "open" else "go") to full))
+        open(obj((if (tab == null) "open" else "go") to full))
     }
     if (tabs.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
         for (one in tabs) {
