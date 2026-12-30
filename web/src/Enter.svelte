@@ -30,6 +30,7 @@
     error = "";
     try {
       await pair(text, device());
+      link.code = "";
     } catch (e) {
       error = (e as Error).message;
       link.code = code = "";
