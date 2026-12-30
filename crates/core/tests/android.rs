@@ -514,7 +514,9 @@ async fn an_agent_and_a_person_share_a_device(dir: &Path) {
         "{}",
         calls()
     );
-    let crash = until("the crash", || hub.crashes("s").pop()).await;
+    // Its first line comes without the name of the app.
+    let named = || hub.crashes("s").pop().filter(|crash| !crash.app.is_empty());
+    let crash = until("the crash", named).await;
     assert_eq!((crash.app.as_str(), crash.mine), ("com.parcels", true));
     let whole = |line: &Arc<Line>| line.text.contains("ParcelForm.kt:48");
     until("the rest", || hub.log("s").iter().any(whole).then_some(())).await;
