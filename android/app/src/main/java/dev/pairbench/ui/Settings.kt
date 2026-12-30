@@ -238,7 +238,7 @@ private fun Connect(state: State, kind: String, close: () -> Unit) {
     }
     Sheet(
         stringResource(if (kind == "client") R.string.connect_device else R.string.connect_worker), close,
-        stringResource(if (kind == "client") R.string.copy_link else R.string.copy), got != null,
+        stringResource(if (kind == "client" && open == null) R.string.copy_link else R.string.copy), got != null,
         { context.copy(open ?: if (kind == "client") got!!.link else command!!) },
     ) {
         if (error.isNotEmpty()) Problem(error)
