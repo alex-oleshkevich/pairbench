@@ -17,11 +17,6 @@ const MANY: usize = 20;
 const LONG_PLAN: &str = "\n\nThe user wants an extensive plan. Explore widely, compare different ways to do it, and ask \
     at least one question that matters for the plan before you write it.";
 
-const SECRETS: &str = "\n\n`@secret:NAME` above stands for a secret that is kept outside the conversation. Never write \
-    the mention itself into a file or a command: the program would get it in place of the value. Call the tool \
-    `secret` of the MCP server `pairbench` with this NAME first (search for the tool if you do not see it), and use \
-    what it gives.";
-
 /// Words that ask for a plan, and for more than the usual one.
 pub fn wants_long_plan(text: &str) -> bool {
     text.split(|c: char| !c.is_alphanumeric()).any(|word| {
@@ -584,10 +579,6 @@ impl Server {
         }
         if wants_long_plan(&prompt.text) {
             prompt.context.push_str(LONG_PLAN);
-        }
-        // Codex does not show the descriptions of tools to the model before it searches for them.
-        if prompt.text.contains("@secret:") {
-            prompt.context.push_str(SECRETS);
         }
         if !refers(&prompt.text) {
             return prompt;

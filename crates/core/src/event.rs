@@ -4,6 +4,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::PathBuf;
 
+const SECRETS: &str = "\n\n`@secret:NAME` above stands for a secret that is kept outside the conversation. Never write \
+    the mention itself into a file or a command: the program would get it in place of the value. Call the tool \
+    `secret` of the MCP server `pairbench` with this NAME first (search for the tool if you do not see it), and use \
+    what it gives.";
+
 /// What a person sends: text and pictures.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(from = "SavedPrompt")]
@@ -76,8 +81,13 @@ impl Prompt {
 
     /// As the agent gets it.
     pub fn full(&self) -> Self {
+        let mut text = format!("{}{}", self.text, self.context);
+        // Codex does not show the descriptions of tools to the model before it searches for them.
+        if text.contains("@secret:") {
+            text.push_str(SECRETS);
+        }
         Self {
-            text: format!("{}{}", self.text, self.context),
+            text,
             images: self.images.clone(),
             ..Self::default()
         }
@@ -627,4 +637,25 @@ pub enum Command {
     },
     /// End the process group and return.
     Shutdown,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_secret_is_explained_once_and_only_to_the_agent() {
+        let prompt = |text: &str, context: &str| Prompt {
+            text: text.into(),
+            context: context.into(),
+            ..Prompt::default()
+        };
+        let named = prompt("KEY=@secret:KEY", "\n\nfile.txt");
+        let full = named.full().text;
+        assert_eq!(full, format!("KEY=@secret:KEY\n\nfile.txt{SECRETS}"));
+        assert!(SECRETS.contains("tool `secret` of the MCP server `pairbench`"));
+        assert_eq!(named.context, "\n\nfile.txt");
+        assert!(prompt("Go", "\n\nA=@secret:A B=@secret:B").full().text.ends_with(SECRETS));
+        assert_eq!(prompt("Go", "\n\nfile.txt").full().text, "Go\n\nfile.txt");
+    }
 }
