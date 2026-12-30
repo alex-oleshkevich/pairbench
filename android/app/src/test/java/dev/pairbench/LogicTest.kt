@@ -162,6 +162,8 @@ class WireTest {
         assertNull(news(null, Row("s", state = "ready")))
         assertEquals(R.string.state_ready, news(Row("s", state = "running"), Row("s", state = "ready")))
         assertEquals(R.string.state_waiting, news(null, Row("s", state = "waiting")))
+        assertNull(news(null, Row("s", state = "waiting"), told = true))
+        assertEquals(R.string.state_waiting, news(Row("s", state = "running"), Row("s", state = "waiting"), told = true))
         assertNull(news(Row("s", state = "failed"), Row("s", state = "failed")))
         val rows = listOf(Row("a", folder = "pinned"), Row("b", folder = "later:200"), Row("c", archived = true), Row("d", project = "/p"), Row("e", beside = "a"), Row("f", folder = "later:50", project = "/p"))
         val groups = groups(rows, 100)

@@ -1062,6 +1062,8 @@ pub struct Terminals {
     /// A command of an untrusted project that waits for the person: name and command.
     asked: Option<(String, String)>,
     trusting: bool,
+    /// Holds the focus until there is a terminal to give it to.
+    focus: FocusHandle,
     /// A command that came before the project was known.
     _release: Subscription,
 }
@@ -1095,10 +1097,15 @@ impl Terminals {
             refused: None,
             asked: None,
             trusting: false,
+            focus: cx.focus_handle(),
             _release,
         };
         this.load(cx);
         this
+    }
+
+    pub fn typing(&self) -> FocusHandle {
+        self.focus.clone()
     }
 
     fn api(&self, cx: &App) -> Api {
@@ -1138,12 +1145,12 @@ impl Terminals {
         }
         self.loaded = true;
         if self.tabs.is_empty() {
-            self.open(None, cx);
-        } else {
-            let known = self.tabs.iter().find(|tab| tab.id == active);
-            let first = known.or_else(|| self.tabs.first());
-            self.active = first.map(|tab| tab.id.clone()).unwrap_or_default();
+            let id = uuid::Uuid::new_v4().to_string();
+            self.add(id, self.shell_name(), None, cx);
         }
+        let known = self.tabs.iter().find(|tab| tab.id == active);
+        let first = known.or_else(|| self.tabs.first());
+        self.active = first.map(|tab| tab.id.clone()).unwrap_or_default();
     }
 
     fn shell_name(&self) -> String {
@@ -1427,9 +1434,12 @@ impl Terminals {
 }
 
 impl Render for Terminals {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let active = self.tabs.iter().find(|tab| tab.id == self.active);
         let active = active.map(|tab| tab.view.clone());
+        if let Some(view) = active.as_ref().filter(|_| self.focus.is_focused(window)) {
+            view.read(cx).focus.clone().focus(window, cx);
+        }
         let body = if let Some(failed) = self.failed.clone() {
             v_flex()
                 .size_full()
@@ -1452,6 +1462,7 @@ impl Render for Terminals {
             div().into_any_element()
         };
         v_flex()
+            .track_focus(&self.focus)
             .size_full()
             .child(self.buttons(cx))
             .child(self.names(cx))

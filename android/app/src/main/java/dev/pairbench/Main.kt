@@ -48,7 +48,7 @@ class Pairbench : Application() {
         link.word = ::said
         api.word = ::said
         state = State(link, api, store, client, scope)
-        notices = Notices(this, link)
+        notices = Notices(this, link, store)
         push = Push(this, api, store)
         link.onRow = notices::row
         link.onRequests = notices::requests

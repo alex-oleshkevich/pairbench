@@ -160,6 +160,7 @@
   .about { display: flex; flex-wrap: wrap; column-gap: 12px; }
   .go { color: var(--ac); }
   .choice { align-items: flex-start; }
+  .choice input { margin-top: 3px; }
   fieldset { border: 0; padding: 0; display: grid; gap: 4px; }
   legend { margin-bottom: 4px; }
   input[type="number"] { width: 64px; height: 24px; }
