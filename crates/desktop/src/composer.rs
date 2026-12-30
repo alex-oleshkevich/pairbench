@@ -400,6 +400,12 @@ pub struct Composer {
     _subscriptions: Vec<Subscription>,
 }
 
+impl Focusable for Composer {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.input.focus_handle(cx)
+    }
+}
+
 impl Composer {
     pub fn new(
         session: String,

@@ -128,7 +128,15 @@ impl Bench {
         });
         let focus = cx.focus_handle();
         focus.focus(window, cx);
-        let _lost = cx.on_focus_lost(window, |this, window, cx| this.focus.focus(window, cx));
+        let _lost = cx.on_focus_lost(window, |this, window, cx| {
+            let to = match &this.page {
+                Page::Session { talk, .. } => talk.composer.focus_handle(cx),
+                _ => this.focus.clone(),
+            };
+            to.focus(window, cx);
+            // The focus is moved after the frame is drawn.
+            window.defer(cx, |window, _| window.refresh());
+        });
         Self {
             sidebar: cx.new(|cx| Sidebar::new(hub.clone(), cx)),
             page: Page::New(cx.new(|cx| NewSession::new(hub.clone(), window, cx))),
