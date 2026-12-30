@@ -63,7 +63,7 @@ private fun Panel(state: State, row: Row, dir: String?, modifier: Modifier) {
     var version by remember(row.id) { mutableIntStateOf(0) }
     val pending = info?.pull?.let { p -> p.state in listOf("open", "draft") && p.checks.any { it.outcome == "Pending" } } == true
 
-    LaunchedEffect(row.id, version) {
+    LaunchedEffect(row.id, version, state.link.status) {
         attempt {
             val said = state.api.session<JsonElement>(row, "pull", dir = dir)
             raw = (said as? JsonObject)?.get("pull")
@@ -107,13 +107,13 @@ private fun Panel(state: State, row: Row, dir: String?, modifier: Modifier) {
 
 @Composable
 private fun NewPullForm(state: State, row: Row, dir: String?, info: PullInfo, busy: Boolean, act: (suspend () -> Unit) -> Unit) {
-    var title by held("title.${row.id}", row.title)
+    var title by held("title.${row.id}")
     var body by held("body.${row.id}")
     var branch by rememberSaveable(row.id) { mutableStateOf(info.branch?.takeIf { it != info.base } ?: slug(row.title)) }
     var base by rememberSaveable(row.id) { mutableStateOf(info.base.orEmpty()) }
     var draft by rememberSaveable(row.id) { mutableStateOf(false) }
     var all by rememberSaveable(row.id) { mutableStateOf(true) }
-    var message by rememberSaveable(row.id) { mutableStateOf(row.title) }
+    var message by rememberSaveable(row.id) { mutableStateOf("") }
     Text(stringResource(R.string.new_pull), style = MaterialTheme.typography.titleMedium)
     Field(title, { title = it }, stringResource(R.string.pull_title))
     Field(body, { body = it }, stringResource(R.string.pull_body), lines = 5)
@@ -183,7 +183,7 @@ private fun PullShown(state: State, row: Row, dir: String?, info: PullInfo, pull
         "Review required" -> stringResource(R.string.review_required)
         else -> pull.review
     }
-    Muted(listOf(stringResource(word), "${pull.base} ← ${pull.head}", review).filter { it.isNotEmpty() }.joinToString(", "))
+    Muted(listOf(stringResource(word), "${pull.base} ← ${pull.head}", review.takeIf { live }.orEmpty()).filter { it.isNotEmpty() }.joinToString(", "))
     Description(state, pull.body, dir)
     if (pull.conflicts && live) Text(stringResource(R.string.conflicts, pull.base), color = colors.er)
     if (info.dirty > 0 && live) Text(stringResource(R.string.dirty, info.dirty), color = colors.wa)

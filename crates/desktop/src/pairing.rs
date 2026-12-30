@@ -47,6 +47,11 @@ fn typed(host: &str, code: &str) -> (String, String) {
     }
 }
 
+fn complete(code: &str) -> bool {
+    let digits: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+    digits.contains("/#pair=") || digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_digit())
+}
+
 impl Pairing {
     fn new(
         api: Api,
@@ -57,6 +62,12 @@ impl Pairing {
     ) -> Self {
         let host = cx.new(|cx| InputState::new(window, cx).default_value(host));
         let code = cx.new(|cx| InputState::new(window, cx));
+        cx.subscribe(&code, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        })
+        .detach();
         code.update(cx, |input, cx| input.focus(window, cx));
         let _typed = [&host, &code].map(|input| {
             cx.subscribe_in(input, window, |this, _, event: &InputEvent, window, cx| {
@@ -77,7 +88,7 @@ impl Pairing {
 
     fn pair(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (host, code) = typed(&self.host.read(cx).value(), &self.code.read(cx).value());
-        if self.busy || code.is_empty() {
+        if self.busy || !complete(&self.code.read(cx).value()) {
             return;
         }
         self.busy = true;
@@ -143,7 +154,7 @@ impl Render for Pairing {
                             t("Подключить")
                         },
                     )
-                    .disabled(self.busy)
+                    .disabled(self.busy || !complete(&self.code.read(cx).value()))
                     .on_click(cx.listener(|this, _, window, cx| this.pair(window, cx))),
                 ),
             )
@@ -160,5 +171,7 @@ mod tests {
         assert_eq!(read, ("https://bench.example".into(), "abc".into()));
         let read = typed(" 127.0.0.1:4100 ", "123 456");
         assert_eq!(read, ("http://127.0.0.1:4100".into(), "123456".into()));
+        assert!(complete("123 456") && complete("https://bench.example/#pair=abc"));
+        assert!(!complete("12345") && !complete("abcdef"));
     }
 }

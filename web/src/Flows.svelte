@@ -37,8 +37,8 @@ steps:
   let { at }: Props = $props();
 
   type Told = Query["flows"][1];
-  const STATES: Record<FlowRun["state"], string> = {
-    running: t("Идёт"), waiting: t("Ждёт вас"), interrupted: t("Прерван"), failed: t("Ошибка"), done: t("Готово"), stopped: t("Остановлен"),
+  const STATES: Record<FlowRun["state"] | "skipped", string> = {
+    running: t("Идёт"), waiting: t("Ждёт вас"), interrupted: t("Прерван"), failed: t("Ошибка"), done: t("Готово"), stopped: t("Остановлен"), skipped: t("Пропущен"),
   };
   const WHEN = new Intl.DateTimeFormat(language, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
@@ -243,7 +243,8 @@ steps:
   const about = (step: FlowStep) =>
     step.run !== null && step.run !== undefined ? (step.name || step.ask ? t("Команда {0}", step.run.trim().split("\n")[0]!) : t("Команда")) : step.agent ? `${t("Агент")}${step.model ? `, ${step.model}` : ""}` : t("Вопрос вам");
 
-  function stateOf(of: FlowRun, i: number): FlowRun["state"] | "pending" {
+  function stateOf(of: FlowRun, i: number): FlowRun["state"] | "pending" | "skipped" {
+    if (of.done[i]?.skipped) return "skipped";
     if (i < of.done.length) return of.done[i]!.failed || (of.state === "failed" && i === of.done.length - 1) ? "failed" : "done";
     return i === of.done.length && of.state !== "done" && of.state !== "failed" ? of.state : "pending";
   }
@@ -350,9 +351,9 @@ steps:
             {const session = $derived(done?.session ?? (i === run.done.length ? run.session : null))}
             <li class={state}>
               <div class="step">
-                <span class="mark">{#if state === "done"}<Icon name="check" size={13} />{:else if state === "failed"}<Icon name="x" size={13} />{:else if state !== "pending"}<i class={["dot", state]}></i>{/if}</span>
+                <span class="mark">{#if state === "done"}<Icon name="check" size={13} />{:else if state === "failed"}<Icon name="x" size={13} />{:else if state !== "pending" && state !== "skipped"}<i class={["dot", state]}></i>{/if}</span>
                 <div class="grow"><p class="el">{title(s)}</p><p class="mu sm el">{about(s)}</p></div>
-                <span class="sm mu status">{state === "pending" ? "" : STATES[state]}{done ? `, ${took(done.from, done.to)}` : ""}</span>
+                <span class="sm mu status">{state === "pending" ? "" : STATES[state]}{done && !done.skipped ? `, ${took(done.from, done.to)}` : ""}</span>
                 {#if session && link.rows.has(session)}
                   <button class="acc" aria-label={t("Сессия шага {0}", i + 1)} onclick={() => link.go(session)}>{t("Сессия")}</button>
                 {/if}

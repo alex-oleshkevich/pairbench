@@ -1,9 +1,9 @@
 use super::devices::{Keyed, Keys};
 use super::trees::Trees;
 use super::{connect, line, list};
-use crate::hub::{Hub, Told, when_done};
+use crate::hub::{Hub, Told};
 use crate::theme::palette;
-use crate::ui::{self, ago, muted};
+use crate::ui::{self, muted, since};
 use crate::words::{fill, t};
 use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{h_flex, v_flex};
@@ -11,6 +11,7 @@ use gpui_kit::*;
 use pairbench::wire::Kind;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 pub struct Workers {
     keys: Keys,
@@ -68,12 +69,41 @@ impl Workers {
 impl Workers {
     fn forget(&mut self, name: String, cx: &mut Context<Self>) {
         (self.forgetting, self.failed) = (None, None);
-        let api = &self.keys.hub.read(cx).api;
-        let work = api.host::<Value, _>(json!({ "forget": name }));
-        when_done(work, cx, move |this, done, cx| match done {
-            Ok(_) => Keys::load(this, cx),
-            Err(error) => this.failed = Some((name, error.to_string())),
-        });
+        let api = self.keys.hub.read(cx).api.clone();
+        let keys = self.keys.list.as_deref().unwrap_or_default();
+        let keys: Vec<String> = keys
+            .iter()
+            .filter(|key| key.name == name)
+            .map(|key| key.id.clone())
+            .collect();
+        let forgotten = name.clone();
+        cx.spawn(async move |this, cx| {
+            let work = async {
+                for key in keys {
+                    api.host::<Value, _>(json!({ "revoke": key })).await?;
+                }
+                let mut left = 10;
+                loop {
+                    match api.host::<Value, _>(json!({ "forget": forgotten })).await {
+                        Ok(_) => return anyhow::Ok(()),
+                        Err(error) if left == 0 => return Err(error),
+                        Err(_) => left -= 1,
+                    }
+                    cx.background_executor()
+                        .timer(Duration::from_millis(500))
+                        .await;
+                }
+            };
+            let done = work.await;
+            let _ = this.update(cx, |this, cx| {
+                if let Err(error) = done {
+                    this.failed = Some((name, error.to_string()));
+                }
+                Keys::load(this, cx);
+                cx.notify();
+            });
+        })
+        .detach();
         cx.notify();
     }
 
@@ -81,7 +111,7 @@ impl Workers {
         let row = h_flex().flex_wrap().gap(px(8.));
         let own = name.to_owned();
         let row = if self.forgetting.as_deref() == Some(name) {
-            let words = t("Его сессии пропадут из списка здесь и останутся на том компьютере.");
+            let words = t("Доступ будет закрыт, его сессии пропадут из списка");
             row.child(div().text_size(ui::SMALL).child(words))
                 .child(
                     ui::plain(SharedString::from(format!("gone-{name}")), t("Да, убрать"))
@@ -99,15 +129,12 @@ impl Workers {
                 )
         } else {
             row.child(
-                ui::plain(
-                    SharedString::from(format!("forget-{name}")),
-                    t("Убрать из списка"),
-                )
-                .accessibility_label(fill("Убрать из списка {0}", &[&name]))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.forgetting = Some(own.clone());
-                    cx.notify();
-                })),
+                ui::plain(SharedString::from(format!("forget-{name}")), t("Убрать"))
+                    .accessibility_label(fill("Убрать {0}", &[&name]))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.forgetting = Some(own.clone());
+                        cx.notify();
+                    })),
             )
         };
         let failed = self.failed.as_ref().filter(|(failed, _)| failed == name);
@@ -134,10 +161,16 @@ impl Render for Workers {
                 (name, worker)
             })
             .collect();
-        let mut offline: BTreeMap<String, Div> = found
+        let mut removing: BTreeMap<String, Div> = found
             .iter()
-            .filter(|(_, worker)| !worker.as_ref().is_some_and(|w| w.online))
-            .map(|(name, _)| (name.clone(), self.forget_buttons(name, cx)))
+            .filter(|(name, worker)| {
+                let offline = worker.as_ref().is_some_and(|w| !w.online);
+                offline || all.iter().any(|key| key.name == *name)
+            })
+            .map(|(name, _)| name.clone())
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|name| (name.clone(), self.forget_buttons(&name, cx)))
             .collect();
         let sections: Vec<_> = found
             .into_iter()
@@ -146,7 +179,7 @@ impl Render for Workers {
                 let online = worker.as_ref().is_some_and(|w| w.online);
                 let state = match own.first() {
                     _ if online => t("На связи").to_owned(),
-                    Some(key) => fill("Не на связи, был: {0}", &[&ago(key.seen)]),
+                    Some(key) => fill("Не на связи, был: {0}", &[&since(key.seen)]),
                     None => t("Не на связи").to_owned(),
                 };
                 let agents = worker.map(|w| w.agents).unwrap_or_default();
@@ -167,13 +200,7 @@ impl Render for Workers {
                     .child(ui::title(name.clone()).truncate())
                     .child(muted(state, cx).text_color(if online { p.muted } else { p.warning }))
                     .children((!agents.is_empty()).then(|| muted(agents.join(", "), cx)));
-                let revoke = own
-                    .iter()
-                    .map(|key| keys.revoke_buttons(&key.id, &name, cx));
-                let head = line()
-                    .child(about)
-                    .children(offline.remove(&name))
-                    .children(revoke);
+                let head = line().child(about).children(removing.remove(&name));
                 v_flex()
                     .gap(px(8.))
                     .child(list([head], cx))

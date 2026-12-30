@@ -33,9 +33,11 @@ pub fn open(hub: &Entity<Hub>, of: String, cx: &mut App) {
 }
 
 pub fn bring_back(hub: &Entity<Hub>, side: &str, cx: &App) -> Option<Button> {
-    let items = hub.read(cx).items(side).iter().rev();
+    let state = hub.read(cx);
+    let born = state.head(side)?.meta.created * 1000;
+    let items = state.items(side).iter().rev();
     let text = items
-        .filter(|(item, _)| item.parent.is_none())
+        .filter(|(item, _)| item.parent.is_none() && item.started >= born)
         .find_map(|(item, _)| match &item.body {
             Body::Assistant { text } => Some(text.clone()),
             _ => None,

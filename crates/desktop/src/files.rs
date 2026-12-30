@@ -1,14 +1,16 @@
 use crate::api::Api;
 use crate::feed::open_page;
 use crate::hub::{Hub, Tab, Told, Want, when_done};
+use crate::pull;
 use crate::theme::palette;
-use crate::ui::{self, blank, choice, folder_name, icon, muted, plain, quiet, solid};
+use crate::ui::{self, blank, choice, folder_name, icon, muted, plain, quiet, solid, visible};
 use crate::words::{fill, many, t};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use debil_core::event::{Body, Prompt};
 use debil_core::server::Do;
 use debil_core::session::When;
 use gpui_kit::assets::IconName;
+use gpui_kit::component::button::Button;
 use gpui_kit::component::diff::{
     Diff, DiffAnnotation, DiffFile, DiffFileStatus, DiffHunkSeparator, DiffLinePosition,
     DiffLineRange, DiffMode, DiffSide, DiffState,
@@ -21,7 +23,7 @@ use gpui_kit::component::{Disableable as _, ElementExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use pairbench::host::artifacts::Artifact;
-use pairbench::look::{Of, Span};
+use pairbench::look::{Of, Query, Span};
 use pairbench::wire::What;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -323,6 +325,8 @@ enum Listing {
 }
 
 pub struct Files {
+    pull: Entity<pull::Panel>,
+    checked_out: Option<String>,
     session: String,
     hub: Entity<Hub>,
     all: Entity<AllFiles>,
@@ -387,11 +391,19 @@ impl Files {
                 cx.notify();
             }
         });
+        let pull = pull::panel(&session, &hub, cx);
+        cx.observe(&pull, |this, _, cx| {
+            this.ask_checked_out(cx);
+            cx.notify();
+        })
+        .detach();
         let notes = recall(&format!("notes.{session}"));
         let notes = notes
             .and_then(|notes| serde_json::from_value(notes).ok())
             .unwrap_or_default();
         let mut files = Self {
+            pull,
+            checked_out: None,
             session,
             hub,
             all,
@@ -463,6 +475,102 @@ impl Files {
         cx.notify();
     }
 
+    fn ask_checked_out(&mut self, cx: &mut Context<Self>) {
+        let info = self.pull.read(cx).info.clone();
+        let alone = info.is_some_and(|info| !info.remote && info.base.is_none());
+        let hub = self.hub.read(cx);
+        let Some(row) = hub.rows.get(&self.session) else {
+            return;
+        };
+        if !alone || self.checked_out.is_some() || row.branch.is_none() {
+            return;
+        }
+        let query = Query::Pulls {
+            project: row.project.clone(),
+            what: Of::Pull,
+        };
+        let info = hub.api.worker::<pull::Info>(&row.worker, query);
+        self.checked_out = Some(String::new());
+        when_done(info, cx, |this, info, _| {
+            this.checked_out = Some(info.ok().and_then(|info| info.branch).unwrap_or_default());
+        });
+    }
+
+    fn hand_over(&self, first: bool, cx: &mut Context<Self>) -> Vec<Button> {
+        let button = |id: &'static str, words: String, main: bool| match main {
+            true => solid(id, words),
+            false => plain(id, words),
+        };
+        let info = self.pull.read(cx).info.clone();
+        let hub = self.hub.read(cx);
+        let alone = info.as_ref().is_some_and(|info| !info.remote);
+        let origin = hub
+            .head(&self.session)
+            .filter(|_| alone && self.dir.is_none())
+            .and_then(|head| head.meta.worktree.as_ref())
+            .map(|tree| visible(&tree.origin.display().to_string()));
+        let only = alone && origin.is_none() && first;
+        let commit = button("commit-open", t("Закоммитить").into(), only)
+            .on_click(cx.listener(|this, _, window, cx| this.open_commit(window, cx)));
+        let mut all = vec![commit];
+        if let Some(origin) = origin {
+            let base = info.and_then(|info| info.base.clone());
+            let base = base.or_else(|| self.checked_out.clone().filter(|b| !b.is_empty()));
+            let label = match &base {
+                Some(base) => fill("Влить в {0}", &[base]),
+                None => t("Влить в основную ветку").into(),
+            };
+            let text = fill(
+                "Закоммить изменения и влей эту ветку в {0} в папке проекта {1}. Если есть конфликты, спроси меня.",
+                &[&base.unwrap_or_else(|| t("основную ветку").into()), &origin],
+            );
+            all.push(button("merge-in", label, first).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    let want = Want::Insert(text.clone());
+                    this.hub.update(cx, |hub, cx| hub.want(want, cx));
+                },
+            )));
+        } else if !alone {
+            let number = hub
+                .rows
+                .get(&self.session)
+                .filter(|_| self.dir.is_none())
+                .and_then(|row| row.pull.as_ref())
+                .map(|pull| pull.number);
+            let label = match number {
+                Some(number) => fill("Открыть PR #{0}", &[&number]),
+                None => t("Создать PR").into(),
+            };
+            all.push(
+                button("create-pr", label, first).on_click(cx.listener(|this, _, _, cx| {
+                    this.hub
+                        .update(cx, |hub, cx| hub.want(Want::Tab(Tab::Pull), cx));
+                })),
+            );
+        }
+        all
+    }
+
+    fn open_commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.commit_failed = None;
+        self.commit = match self.commit.take() {
+            Some(_) => None,
+            None => {
+                let input =
+                    cx.new(|cx| InputState::new(window, cx).placeholder(t("Сообщение коммита")));
+                input.update(cx, |input, cx| input.focus(window, cx));
+                cx.subscribe(&input, |this, _, event: &InputEvent, cx| match event {
+                    InputEvent::PressEnter { .. } => this.commit_all(cx),
+                    InputEvent::Change => cx.notify(),
+                    _ => {}
+                })
+                .detach();
+                Some(input)
+            }
+        };
+        cx.notify();
+    }
+
     fn turn_to(&mut self, dir: Option<PathBuf>, cx: &mut Context<Self>) {
         if self.dir == dir {
             return;
@@ -500,7 +608,7 @@ impl Files {
         let turn = |(item, _): &(debil_core::event::Item, u64)| -> Option<(String, String)> {
             match &item.body {
                 Body::User(prompt) if snapshots?.contains_key(&item.id) => {
-                    Some((item.id.clone(), prompt.text.clone()))
+                    Some((item.id.clone(), ui::named(&prompt.text, &hub.rows)))
                 }
                 _ => None,
             }
@@ -918,19 +1026,15 @@ impl Files {
                     }
                     menu = menu.separator();
                 }
-                menu = menu
-                    .item(item(
-                        &view,
-                        t("Скрыть пробелы"),
-                        !spaces,
-                        |this, _, cx| {
-                            this.spaces = !this.spaces;
-                            this.load(cx);
-                        },
-                    ))
-                    .item(item(&view, t("Обновить"), false, |this, _, cx| {
-                        this.load(cx)
-                    }));
+                menu = menu.item(item(
+                    &view,
+                    t("Скрыть пробелы"),
+                    !spaces,
+                    |this, _, cx| {
+                        this.spaces = !this.spaces;
+                        this.load(cx);
+                    },
+                ));
                 if unseen {
                     let label = t("Отметить всё просмотренным");
                     menu = menu.item(item(&view, label, false, |this, _, cx| this.accept(cx)));
@@ -939,44 +1043,12 @@ impl Files {
             },
         );
         let notes = self.notes.len();
-        let pull = |id: &'static str, cx: &mut Context<Self>| {
-            let button = match notes {
-                0 => solid(id, t("Создать PR")),
-                _ => plain(id, t("Создать PR")),
-            };
-            button.on_click(cx.listener(|this, _, _, cx| {
-                this.hub
-                    .update(cx, |hub, cx| hub.want(Want::Tab(Tab::Pull), cx));
-            }))
-        };
-        let commit =
-            plain("commit-open", t("Коммит")).on_click(cx.listener(|this, _, window, cx| {
-                this.commit_failed = None;
-                this.commit = match this.commit.take() {
-                    Some(_) => None,
-                    None => {
-                        let input = cx.new(|cx| {
-                            InputState::new(window, cx).placeholder(t("Сообщение коммита"))
-                        });
-                        input.update(cx, |input, cx| input.focus(window, cx));
-                        cx.subscribe(&input, |this, _, event: &InputEvent, cx| match event {
-                            InputEvent::PressEnter { .. } => this.commit_all(cx),
-                            InputEvent::Change => cx.notify(),
-                            _ => {}
-                        })
-                        .detach();
-                        Some(input)
-                    }
-                };
-                cx.notify();
-            }));
+        let hand = self.hand_over(notes == 0, cx);
+        let shown = notes == 0 || !narrow;
         bar.child(span_menu)
             .child(div().flex_1())
             .child(more)
-            .child(commit)
-            .when(notes == 0 || !narrow, |bar| {
-                bar.child(pull("create-pr", cx))
-            })
+            .children(hand.into_iter().take(if shown { usize::MAX } else { 1 }))
             .when(notes > 0, |bar| {
                 let words = many(notes, "замечание", "замечания", "замечаний");
                 bar.child(
@@ -1171,8 +1243,15 @@ impl Files {
         let Some(file) = self.current() else {
             return div();
         };
-        let all = lines(&file.patch);
         let here = |note: &&Note| note.path == file.path && note.dir == self.dir;
+        let draft = self.draft.as_ref().filter(|draft| draft.path == file.path);
+        // A scroll draws this on every frame, and a patch can hold thousands of lines.
+        let needed = draft.is_some() || self.notes.iter().any(|note| here(&note));
+        let all = if needed {
+            lines(&file.patch)
+        } else {
+            Vec::new()
+        };
         let (notes, lost): (Vec<Note>, Vec<Note>) = self
             .notes
             .iter()
@@ -1199,7 +1278,6 @@ impl Files {
         };
         self.diff.update(cx, |diff, cx| diff.set_mode(mode, cx));
 
-        let draft = self.draft.as_ref().filter(|draft| draft.path == file.path);
         let draft = draft.and_then(|draft| {
             let (a, b) = (find(&all, draft.start)?, find(&all, draft.end)?);
             Some((anchor(&all[a.max(b)]), draft.input.clone()))
@@ -1304,7 +1382,11 @@ impl Files {
             });
         };
         if files.is_empty() {
-            return view.child(blank(t("Изменений пока нет."), cx));
+            let words = match self.span {
+                Some(Span::Unseen) => t("Непросмотренных изменений нет."),
+                _ => t("Изменений пока нет."),
+            };
+            return view.child(blank(words, cx));
         }
         let diff = self.diff_view(narrow, window, cx);
         let body = match narrow {
@@ -1988,7 +2070,10 @@ impl AllFiles {
                 Ok(ticket) => {
                     let address = format!("{base}{}", ticket.path);
                     cx.write_to_clipboard(ClipboardItem::new_string(address));
-                    (t("Ссылка скопирована, работает 24 часа").into(), false)
+                    (
+                        t("Ссылка скопирована. 24 часа файл откроет любой, у кого она есть").into(),
+                        false,
+                    )
                 }
                 Err(error) => (error.to_string().into(), true),
             });

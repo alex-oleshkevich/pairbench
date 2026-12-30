@@ -6,7 +6,6 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
@@ -15,7 +14,7 @@ import okhttp3.WebSocketListener
 /** The second socket, `/ws/terminal`, for one terminal or screen. */
 class Side(
     private val scope: CoroutineScope,
-    private val client: OkHttpClient,
+    private val client: WebSocket.Factory,
     private val link: Link,
     private val worker: String,
     private val opened: Side.() -> Unit,
@@ -43,10 +42,7 @@ class Side(
         }
         socket?.cancel()
         val listener = object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) = on(webSocket) {
-                send(obj("token" to link.key, "worker" to worker))
-                opened()
-            }
+            override fun onOpen(webSocket: WebSocket, response: Response) = on(webSocket) { opened() }
             override fun onMessage(webSocket: WebSocket, text: String) = on(webSocket) {
                 listen()
                 val message = JSON.parseToJsonElement(text) as? JsonObject ?: return@on
@@ -59,7 +55,9 @@ class Side(
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) = on(webSocket) { broken() }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = on(webSocket) { broken() }
         }
-        socket = client.newWebSocket(Request.Builder().url(link.host.replaceFirst("http", "ws") + "/ws/terminal").build(), listener)
+        val asked = Request.Builder().url(link.host.replaceFirst("http", "ws") + "/ws/terminal").build()
+        // Queued before anything else can be: the host drops a socket whose first message is not this.
+        socket = client.newWebSocket(asked, listener).apply { send(obj("token" to link.key, "worker" to worker).toString()) }
         listen()
     }
 

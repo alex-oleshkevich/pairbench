@@ -148,7 +148,6 @@ async fn link(
                     }
                 };
                 match &message {
-                    ToClient::Accepted(id) => memory.open.retain(|open| open.id != *id),
                     ToClient::Done { id, .. } => memory.open.retain(|open| open.id != *id),
                     ToClient::Step(step) => {
                         let place = memory.places.entry(step.update.session.clone()).or_default();

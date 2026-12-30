@@ -101,6 +101,7 @@ pub enum Ask {
     },
     Vault,
     SetTool(String, Tool),
+    Assign(String, PathBuf, bool),
     SetSkill(String, Skill),
     SetSecret(String, Secret),
     Drop(Kept, String),
@@ -230,7 +231,7 @@ impl Hub {
 
     pub(super) async fn ask_worker(&self, worker: &str, query: Query) -> Said {
         let (tell, answer) = oneshot::channel();
-        {
+        let number = {
             let mut state = self.state();
             state.connections += 1;
             let number = state.connections;
@@ -239,11 +240,15 @@ impl Hub {
             let _ = link.say.send(ToWorker::Query { number, query });
             let id = link.id;
             state.asked.insert(number, (id, tell));
-        }
+            number
+        };
         match timeout(PATIENCE, answer).await {
             Ok(Ok(said)) => said,
             Ok(Err(_)) => Err("The connection to the worker was lost.".into()),
-            Err(_) => Err("The worker took too long.".into()),
+            Err(_) => {
+                self.state().asked.remove(&number);
+                Err("The worker took too long.".into())
+            }
         }
     }
 
@@ -413,6 +418,12 @@ impl Hub {
     }
 
     async fn keep(&self, kind: Kept, name: String, value: Value) -> Said {
+        self.put(kind, name, value).await?;
+        self.programs.renew();
+        Ok(Value::Null)
+    }
+
+    async fn put(&self, kind: Kept, name: String, value: Value) -> Said {
         let good = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
         if name.is_empty() || !name.chars().all(good) {
             return Err("A name has letters, digits, _ and - only.".into());
@@ -421,9 +432,15 @@ impl Hub {
         let kept = self.db.put(kind.name(), name.clone(), value.clone()).await;
         kept.and_then(|()| self.state().vault.put(kind.name(), name, &value))
             .map_err(|error| format!("{error:#}"))?;
-        self.programs.renew();
         self.tell_catalog();
         Ok(Value::Null)
+    }
+
+    async fn assign(&self, name: String, project: PathBuf, on: bool) -> Said {
+        let tool = self.state().vault.tools.get(&name).cloned();
+        let mut tool = tool.ok_or("This server is no longer there.")?;
+        tool.assign(project, on);
+        self.put(Kept::Tool, name, json!(tool)).await
     }
 
     async fn move_session(&self, session: String, to: &str) -> Said {
@@ -649,6 +666,7 @@ pub(super) async fn host(
             }))
         }
         Ask::SetTool(name, tool) => hub.keep(Kept::Tool, name, json!(tool)).await,
+        Ask::Assign(name, project, on) => hub.assign(name, project, on).await,
         Ask::SetSkill(name, skill) => hub.keep(Kept::Skill, name, json!(skill)).await,
         Ask::SetSecret(name, mut secret) => {
             // The value never comes back to a client, so one that changes the rest leaves it out.
@@ -742,7 +760,11 @@ pub(super) async fn file(
         .await
     {
         Ok(about) => about["size"].as_u64().unwrap_or_default(),
-        Err(error) => return (StatusCode::BAD_GATEWAY, error).into_response(),
+        // It names folders of the worker, and whoever has the link may be a stranger.
+        Err(error) => {
+            log::warn!("a shared file could not be read: {error}");
+            return StatusCode::NOT_FOUND.into_response();
+        }
     };
     let part = range(&headers, size);
     let (from, to) = part.unwrap_or((0, size));

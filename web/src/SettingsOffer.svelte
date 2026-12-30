@@ -48,13 +48,13 @@
     const timer = setInterval(() => (now = Date.now()), 1000);
     let before: Set<string> | null = null;
     async function look() {
-      const keys = (await askHost("keys", null)).filter((k) => k.kind === "client");
+      const keys = (await askHost("keys", null)).filter((k) => k.kind === kind);
       const came = before && keys.find((k) => !before!.has(k.id));
       if (came) joined = came.name;
       before ??= new Set(keys.map((k) => k.id));
     }
-    const watch = kind === "client" ? setInterval(() => !document.hidden && look(), 3000) : 0;
-    if (kind === "client") look();
+    const watch = setInterval(() => !document.hidden && look(), 3000);
+    look();
     return () => {
       clearInterval(timer);
       clearInterval(watch);

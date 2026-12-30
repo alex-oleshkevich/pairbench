@@ -138,6 +138,8 @@ pub enum Of {
     },
     Commit(String),
     Push,
+    /// How many files are not committed.
+    Dirty,
     Pull,
     CreatePull(pull::New),
     MergePull {
@@ -266,7 +268,16 @@ fn changes(meta: &SessionMeta, span: &Span, spaces: bool) -> Result<Value> {
         Ok(json!({ "text": look.text, "generated": look.generated, "tree": look.tree }))
     };
     let between = |from: &str, to: &str| {
-        let mut args = vec!["diff", "--no-color", "--no-ext-diff", "-M", from, to];
+        let mut args = vec![
+            "diff",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--submodule=short",
+            "-M",
+            from,
+            to,
+        ];
         if !spaces {
             args.insert(1, "-w");
         }
@@ -431,6 +442,7 @@ pub fn of(meta: &SessionMeta, own: &Path, what: Of) -> Result<Value> {
         Of::Keep { name, from, data } => keep(own, &name, from, &data),
         Of::Commit(message) => Ok(json!(git::commit_all(dir, &message)?)),
         Of::Push => Ok(json!(git::push_on(dir)?)),
+        Of::Dirty => Ok(json!(git::dirty_files(dir)?)),
         Of::Pull => {
             let remote = !git::remotes(dir).is_empty();
             let found = if remote { pull::find(dir)? } else { None };
@@ -508,6 +520,14 @@ mod tests {
         std::fs::write(meta.cwd.join("AndroidManifest.xml"), "").unwrap();
         run(&meta.cwd, &["add", "."]).unwrap();
         assert!(is_android(&meta.cwd));
+        std::fs::write(meta.cwd.join(".gitattributes"), "*.txt diff=own\n").unwrap();
+        run(&meta.cwd, &["config", "diff.own.textconv", &program]).unwrap();
+        std::fs::write(meta.cwd.join("a.txt"), "two\n").unwrap();
+        run(&meta.cwd, &["add", "."]).unwrap();
+        run(&meta.cwd, &["commit", "-qm", "second"]).unwrap();
+        let head = run(&meta.cwd, &["rev-parse", "HEAD"]).unwrap();
+        let span = Span::Commit(head.trim().into());
+        assert!(changes(&meta, &span, false).is_ok());
         assert!(!mark.exists());
     }
 

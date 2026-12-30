@@ -49,7 +49,7 @@ export type Answer =
 
 export type Mode = "code" | "smart" | "ask" | "plan" | "bypass";
 
-export interface Switch { agent: string; model: string | null }
+export interface Switch { agent: string; model: string | null; effort?: string | null }
 export interface Prompt { text: string; images?: string[]; context?: string; goal?: string }
 export interface Tuning { effort: string | null; fast: boolean }
 export interface Badge { number: number; url: string; state: PullState; failing: boolean }
@@ -259,6 +259,7 @@ export interface Of {
   keep: [{ name: string; from: number; data: string }, string];
   commit: [string, string];
   push: [null, null];
+  dirty: [null, number];
   pull: [null, PullInfo];
   create_pull: [NewPull, Pull | null];
   merge_pull: [{ number: number; how: "merge" | "squash" | "rebase"; commit: string }, null];
@@ -329,6 +330,8 @@ export interface HostQuery {
   port: [{ worker: string; port: number }, number];
   vault: [null, Vault];
   set_tool: [[string, Tool], null];
+  /** Gives a project a server or takes it away. One that all projects have stays as it is. */
+  assign: [[string, string, boolean], null];
   set_skill: [[string, Skill], null];
   /** Without a value the old one stays. */
   set_secret: [[string, Secret & { value: string }], null];
@@ -450,7 +453,7 @@ export interface DeviceAbout {
 export interface Limit { minutes: number; used: number; resets: number; full: boolean }
 
 /** `url` or `command`. `${secret:NAME}` in a value of `env` or `headers` stands for a secret. No projects means all. */
-export interface Tool { url: string; command: string; env: Record<string, string>; headers: Record<string, string>; projects: string[] }
+export interface Tool { url: string; command: string; env: Record<string, string>; headers: Record<string, string>; projects: string[]; unassigned?: boolean }
 export interface Skill { about: string; text: string; projects: string[] }
 /** With `give` the agent gets the value if the person agrees. Otherwise the host adds `header` (`{}` is the value,
  * empty is `Authorization: Bearer {}`) to requests to `sites`. */
@@ -501,7 +504,7 @@ export interface FlowRun {
   state: "running" | "waiting" | "interrupted" | "failed" | "done" | "stopped";
   seen?: boolean;
   /** Of the steps that are over. The step at `done.length` goes on now. */
-  done: { output: string; session: string | null; from: number; to: number; failed: boolean }[];
+  done: { output: string; session: string | null; from: number; to: number; failed: boolean; skipped?: boolean }[];
   session: string | null;
   since: number;
 }

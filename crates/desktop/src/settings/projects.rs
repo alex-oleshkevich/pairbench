@@ -1,3 +1,5 @@
+use super::add_project;
+use super::servers::{self, Pool};
 use super::sources::Sources;
 use super::{line, list};
 use crate::hub::{Hub, Told, when_done};
@@ -6,6 +8,7 @@ use crate::ui::{self, folder_name, muted, quiet, visible};
 use crate::words::{fill, t};
 use debil_core::project;
 use gpui_kit::assets::IconName;
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{Disableable as _, h_flex, v_flex};
 use gpui_kit::*;
 use pairbench::look::Query;
@@ -27,6 +30,7 @@ fn example() -> [String; 5] {
 pub struct Projects {
     hub: Entity<Hub>,
     cards: BTreeMap<(String, PathBuf), Entity<Project>>,
+    pool: Entity<Pool>,
     _told: Subscription,
 }
 
@@ -39,6 +43,7 @@ impl Projects {
             }
         });
         let mut projects = Self {
+            pool: cx.new(|cx| Pool::new(hub.clone(), cx)),
             hub,
             cards: BTreeMap::new(),
             _told,
@@ -56,7 +61,8 @@ impl Projects {
         self.cards.retain(|key, _| all.contains(key));
         for key in all {
             self.cards.entry(key.clone()).or_insert_with(|| {
-                cx.new(|cx| Project::new(key.0, key.1, hub.clone(), window, cx))
+                let pool = self.pool.clone();
+                cx.new(|cx| Project::new(key.0, key.1, hub.clone(), pool, window, cx))
             });
         }
     }
@@ -71,6 +77,41 @@ impl Render for Projects {
             .cloned()
             .collect();
         let empty = workers.is_empty();
+        let online: Vec<String> = self
+            .hub
+            .read(cx)
+            .workers
+            .values()
+            .filter(|w| w.online)
+            .map(|w| w.name.clone())
+            .collect();
+        let hub = self.hub.clone();
+        let add = ui::solid("add-project", t("Добавить проект")).disabled(online.is_empty());
+        let add = match online.as_slice() {
+            [_, _, ..] => add
+                .dropdown_caret(true)
+                .dropdown_menu(move |menu, _, _| {
+                    online.iter().fold(menu, |menu, name| {
+                        let (hub, name) = (hub.clone(), name.clone());
+                        menu.item(PopupMenuItem::new(name.clone()).on_click(
+                            move |_, window, cx| {
+                                let (hub, name) = (hub.clone(), name.clone());
+                                window.defer(cx, move |window, cx| {
+                                    add_project::open(name, hub, window, cx)
+                                });
+                            },
+                        ))
+                    })
+                })
+                .into_any_element(),
+            _ => add
+                .on_click(move |_, window, cx| {
+                    if let Some(name) = online.first() {
+                        add_project::open(name.clone(), hub.clone(), window, cx);
+                    }
+                })
+                .into_any_element(),
+        };
         let sections = workers.into_iter().map(|worker| {
             let section = v_flex().gap(px(10.)).child(ui::title(worker.name.clone()));
             if !worker.online {
@@ -84,12 +125,13 @@ impl Render for Projects {
         });
         v_flex()
             .gap(px(14.))
+            .child(h_flex().justify_end().child(add))
             .child(muted(
                 t("Хуки, MCP-серверы и команды из репозитория работают только после того, как вы доверяете проекту. Остальное работает и без этого."),
                 cx,
             ))
             .children(sections)
-            .children(empty.then(|| muted(t("Проектов пока нет. Они появятся после первой сессии."), cx)))
+            .children(empty.then(|| muted(t("Проектов пока нет"), cx)))
     }
 }
 
@@ -105,6 +147,8 @@ struct Project {
     hub: Entity<Hub>,
     known: Option<Known>,
     sources: Entity<Sources>,
+    pool: Entity<Pool>,
+    _pool: Subscription,
     error: String,
     busy: bool,
     example: bool,
@@ -115,6 +159,7 @@ impl Project {
         worker: String,
         dir: PathBuf,
         hub: Entity<Hub>,
+        pool: Entity<Pool>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -126,6 +171,8 @@ impl Project {
             hub,
             known: None,
             sources,
+            _pool: cx.observe(&pool, |_, _, cx| cx.notify()),
+            pool,
             error: String::new(),
             busy: false,
             example: false,
@@ -145,6 +192,20 @@ impl Project {
                 Err(error) => this.error = error.to_string(),
             }
         });
+    }
+
+    fn drop_it(&mut self, cx: &mut Context<Self>) {
+        self.busy = true;
+        self.error.clear();
+        let query = Query::DropProject(self.dir.clone());
+        let work = self.hub.read(cx).api.worker::<Value>(&self.worker, query);
+        when_done(work, cx, |this, said, _| {
+            this.busy = false;
+            if let Err(error) = said {
+                this.error = error.to_string();
+            }
+        });
+        cx.notify();
     }
 
     fn trust(&mut self, on: bool, cx: &mut Context<Self>) {
@@ -217,6 +278,16 @@ impl Render for Project {
             rows.push(line().child(ui::problem(self.error.clone(), cx)));
         }
         rows.push(line().child(self.sources.clone()));
+        rows.push(servers::list(&self.pool, &self.dir, cx));
+        rows.push(
+            line()
+                .child(muted(t("Папка на диске останется"), cx).flex_1())
+                .child(
+                    ui::plain("drop", t("Убрать из списка"))
+                        .disabled(self.busy)
+                        .on_click(cx.listener(|this, _, _, cx| this.drop_it(cx))),
+                ),
+        );
         match &self.known {
             Some(known) => {
                 let about = &known.about;

@@ -1,6 +1,6 @@
 use crate::hub::{Hub, Told, Want};
 use crate::theme::palette;
-use crate::ui::{self, plain, visible};
+use crate::ui::{self, many, plain, visible};
 use crate::words::{fill, t};
 use debil_core::event::{Body, Item, PlanEntry, PlanStatus, ToolKind, Work};
 use debil_core::server::Do;
@@ -95,11 +95,19 @@ fn now_at(plan: &[PlanEntry]) -> Option<usize> {
 fn count(tasks: &[Work]) -> String {
     let agents = tasks.iter().filter(|task| task.agent).count();
     let commands = tasks.len() - agents;
-    match (agents, commands) {
-        (0, commands) => fill("Команды {0}", &[&commands]),
-        (agents, 0) => fill("Субагенты {0}", &[&agents]),
-        _ => fill("Субагенты {0}, команды {1}", &[&agents, &commands]),
-    }
+    let running = fill(
+        "работает в фоне: {0}",
+        &[&many(commands, "команда", "команды", "команд")],
+    );
+    let parts = [
+        (agents > 0).then(|| fill("субагенты {0}", &[&agents])),
+        (commands > 0).then_some(running),
+    ];
+    let text = parts.into_iter().flatten().collect::<Vec<_>>().join(", ");
+    let mut letters = text.chars();
+    letters.next().map_or(String::new(), |first| {
+        first.to_uppercase().chain(letters).collect()
+    })
 }
 
 /// A task has no id of its call, only the same words.

@@ -65,11 +65,12 @@ fn gh(dir: &Path, args: &[&str]) -> Result<String> {
         true => error.context("`gh` is not installed on this worker"),
         false => error,
     })?;
+    let error = String::from_utf8_lossy(&done.stderr);
     ensure!(
-        done.status.success(),
-        "{}",
-        String::from_utf8_lossy(&done.stderr).trim()
+        !error.contains("no git remotes found"),
+        "This folder has no remote repository. Add one with `git remote add`."
     );
+    ensure!(done.status.success(), "{}", error.trim());
     Ok(String::from_utf8_lossy(&done.stdout).into_owned())
 }
 

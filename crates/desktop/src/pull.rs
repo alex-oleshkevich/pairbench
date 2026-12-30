@@ -1,6 +1,7 @@
 use crate::api::Api;
 use crate::files::{recall, remember};
 use crate::hub::{Hub, Want, when_done};
+use crate::session_menu;
 use crate::theme::palette;
 use crate::ui::{self, card, icon, muted, plain, problem, quiet, solid};
 use crate::words::{fill, many, t};
@@ -93,10 +94,10 @@ fn remarks_text(pull: &pr::Pull) -> String {
 }
 
 #[derive(Deserialize)]
-struct Info {
-    remote: bool,
-    branch: Option<String>,
-    base: Option<String>,
+pub struct Info {
+    pub remote: bool,
+    pub branch: Option<String>,
+    pub base: Option<String>,
     dirty: usize,
     pull: Option<pr::Pull>,
 }
@@ -118,10 +119,10 @@ impl At {
 }
 
 /// Outlives the view, so that another session loses neither what was typed nor what goes on.
-struct Panel {
+pub struct Panel {
     session: String,
     hub: Entity<Hub>,
-    info: Option<Rc<Info>>,
+    pub info: Option<Rc<Info>>,
     /// Why the last reading failed.
     lost: Option<SharedString>,
     loading: bool,
@@ -240,6 +241,20 @@ impl Panel {
         })
         .detach();
     }
+}
+
+pub fn known(session: &str, cx: &App) -> Option<Rc<Info>> {
+    let panel = cx.try_global::<Panels>()?.0.get(session)?;
+    panel.read(cx).info.clone()
+}
+
+pub fn panel(session: &str, hub: &Entity<Hub>, cx: &mut App) -> Entity<Panel> {
+    let panel = Panel::of(session, hub, cx);
+    let unknown = panel.read(cx).info.is_none() && !panel.read(cx).loading;
+    if unknown {
+        panel.update(cx, |panel, cx| panel.load(cx).detach());
+    }
+    panel
 }
 
 struct Log {
@@ -613,9 +628,7 @@ impl Pull {
 
     fn new_pull(&self, info: &Info, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let panel = self.panel.read(cx);
-        let row = self.hub.read(cx).rows.get(&self.session);
-        let title = panel.title.clone();
-        let title = title.unwrap_or_else(|| row.map_or_else(String::new, |row| row.title.clone()));
+        let title = panel.title.clone().unwrap_or_default();
         let base = panel
             .base
             .clone()
@@ -646,6 +659,14 @@ impl Pull {
             .iter()
             .any(|value| value.trim().is_empty())
             || (info.dirty > 0 && all && message.trim().is_empty());
+        if self.title.read(cx).value().is_empty() {
+            self.title.update(cx, |input, cx| {
+                input.set_placeholder(t("Название"), window, cx)
+            });
+            self.body.update(cx, |input, cx| {
+                input.set_placeholder(t("Что сделано и зачем"), window, cx)
+            });
+        }
         let field = |label: &'static str, input: &Entity<InputState>, cx: &App| {
             v_flex()
                 .gap(px(4.))
@@ -727,7 +748,7 @@ impl Pull {
                         .on_click(cx.listener(|this, _, _, cx| this.create(cx))),
                     )
                     .child(
-                        plain("agent", t("Пусть опишет агент"))
+                        plain("agent", t("Поручить PR агенту"))
                             .disabled(busy)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let text = fill(
@@ -923,8 +944,8 @@ impl Pull {
                         .when(resolvable, |this| {
                             this.child(
                                 quiet(("resolve", at), cx)
-                                    .label(t("Решено"))
-                                    .accessibility_label(fill("Решено: {0}", &[&author]))
+                                    .label(t("Отметить решённым"))
+                                    .accessibility_label(fill("Отметить решённым: {0}", &[&author]))
                                     .disabled(busy.is_some())
                                     .on_click(
                                         cx.listener(move |this, _, _, cx| this.reply(at, true, cx)),
@@ -1016,7 +1037,11 @@ impl Pull {
                     .text_size(ui::SMALL)
                     .child(ui::visible(&format!("{} ← {}", pull.base, pull.head))),
             )
-            .children(review.map(|review| muted(review.to_owned(), cx)))
+            .children(
+                review
+                    .filter(|_| live)
+                    .map(|review| muted(review.to_owned(), cx)),
+            )
             .when(pull.conflicts && live, |this| {
                 this.child(problem(t("Конфликты"), cx))
             });
@@ -1053,17 +1078,14 @@ impl Pull {
                     .gap(px(2.))
                     .child(
                         Switch::new("watch")
-                            .label(t("Агент следит за PR"))
+                            .label(t("Чинить упавшие проверки и конфликты"))
                             .checked(self.watched == Some(true))
                             .disabled(self.watched.is_none())
                             .on_click(
                                 cx.listener(|this, on: &bool, _, cx| this.watch(Some(*on), cx)),
                             ),
                     )
-                    .child(muted(
-                        t("Сообщу агенту об упавшей проверке или конфликте"),
-                        cx,
-                    ))
+                    .child(muted(t("Агент получит их сам"), cx))
                     .children(self.unwatched.clone().map(|error| problem(error, cx))),
             );
         }
@@ -1076,12 +1098,9 @@ impl Pull {
         if live {
             view = view.child(self.merge(pull, cx));
         } else if pull.state == State::Merged {
-            let archived = self
-                .hub
-                .read(cx)
-                .rows
-                .get(&self.session)
-                .is_some_and(|r| r.archived);
+            let row = self.hub.read(cx).rows.get(&self.session);
+            let archived = row.is_some_and(|row| row.archived);
+            let done = row.map_or(t("Убрать в завершённые"), session_menu::done_label);
             view = view.child(
                 v_flex()
                     .gap(px(8.))
@@ -1092,14 +1111,14 @@ impl Pull {
                             .child(fill("Слито в {0}", &[&pull.base])),
                     )
                     .child(match archived {
-                        true => muted(t("Сессия завершена."), cx),
-                        false => h_flex().child(solid("finish", t("Завершить сессию")).on_click(
-                            cx.listener(|this, _, _, cx| {
+                        true => muted(t("Сессия в завершённых."), cx),
+                        false => h_flex().child(solid("finish", done).on_click(cx.listener(
+                            |this, _, _, cx| {
                                 let session = this.session.clone();
                                 this.hub
                                     .update(cx, |hub, cx| hub.tell(&session, Do::Done(true), cx));
-                            }),
-                        )),
+                            },
+                        ))),
                     }),
             );
         }
@@ -1161,7 +1180,7 @@ impl Pull {
         );
         if !open.is_empty() {
             view = view.child(list(&open, cx)).child(h_flex().child(
-                plain("all-remarks", t("Отправить агенту все нерешённые")).on_click(cx.listener(
+                plain("all-remarks", t("Отправить агенту нерешённые")).on_click(cx.listener(
                     |this, _, _, cx| {
                         if let Some(pull) = this.pull(cx) {
                             this.tell_agent(remarks_text(&pull), cx);

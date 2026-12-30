@@ -5,7 +5,7 @@ use crate::theme::palette;
 use crate::ui::{self, blank, folder_name, icon, moment, muted, plain, solid};
 use crate::words::{fill, is_english, t};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::input::{Escape, Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -19,8 +19,9 @@ use std::time::Duration;
 
 fn example() -> &'static str {
     t("name: Разбор новых задач
-when:
-  schedule: workdays 09:00
+# Уберите знаки #, чтобы запускать по расписанию
+# when:
+#   schedule: workdays 09:00
 steps:
   - agent: |
       Прочитай новые задачи. Для каждой найди причину в коде и напиши, что менять.
@@ -183,7 +184,10 @@ fn about(step: &Step) -> String {
     match (&step.run, &step.agent, &step.model) {
         (Some(run), ..) => {
             let first = run.trim().lines().next().unwrap_or_default();
-            fill("Команда {0}", &[&first])
+            match step.name.is_some() || step.ask.is_some() {
+                true => fill("Команда {0}", &[&first]),
+                false => t("Команда").into(),
+            }
         }
         (_, Some(_), Some(model)) => fill("Агент: {0}", &[model]),
         (_, Some(_), None) => t("Агент").into(),
@@ -454,12 +458,33 @@ impl Flows {
     fn show(&mut self, next: Option<Selected>, window: &mut Window, cx: &mut Context<Self>) {
         self.selected = next.clone();
         cx.default_global::<Last>().0 = next;
+        self.see(cx);
         self.failed.clear();
         self.copied = false;
         self.turned.clear();
         self.name
             .update(cx, |input, cx| input.set_value("", window, cx));
         cx.notify();
+    }
+
+    fn see(&mut self, cx: &mut Context<Self>) {
+        let Some(Selected::Run { worker, id }) = self.selected.clone() else {
+            return;
+        };
+        let unseen = self
+            .run()
+            .is_some_and(|run| run.state == State::Failed && !run.seen);
+        if !unseen {
+            return;
+        }
+        let seen = self
+            .api(cx)
+            .worker::<Value>(&worker, Query::SeenFlow(id.clone()));
+        crate::hub::when_done(seen, cx, move |this, said, cx| {
+            if said.is_ok() {
+                this.read(worker, cx);
+            }
+        });
     }
 
     /// Asks a worker to do something, then for its list, and only then goes on.
@@ -594,13 +619,20 @@ impl Flows {
         let Some(file) = self.file() else { return };
         let title = fill("Удалить файл {0}?", &[&ui::visible(&file.file)]);
         let (this, on) = (cx.weak_entity(), self.selected.clone());
-        screen::confirm(title, t("Удалить"), window, cx, move |window, cx| {
-            let _ = this.update(cx, |this, cx| {
-                if this.selected == on {
-                    this.remove(window, cx);
-                }
-            });
-        });
+        screen::confirm(
+            title,
+            t("Удалить"),
+            true,
+            window,
+            cx,
+            move |window, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    if this.selected == on {
+                        this.remove(window, cx);
+                    }
+                });
+            },
+        );
     }
 
     fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -636,14 +668,17 @@ impl Flows {
                 list = list.child(screen::failure(format!("{worker}: {error}"), cx));
             }
         }
-        let going: Vec<(&String, &Run)> = online
-            .iter()
-            .filter_map(|worker| Some((worker, self.told.get(worker)?)))
+        let workers = &self.hub.read(cx).workers;
+        let mut known: Vec<_> = self.told.iter().collect();
+        known.retain(|(worker, _)| workers.contains_key(*worker));
+        known.sort_by_key(|(worker, _)| *worker);
+        let going: Vec<(&String, &Run)> = known
+            .into_iter()
             .flat_map(|(worker, listed)| listed.runs.iter().map(move |run| (worker, run)))
-            .filter(|(_, run)| goes_on(run.state))
+            .filter(|(_, run)| goes_on(run.state) || run.state == State::Failed && !run.seen)
             .collect();
         if !going.is_empty() {
-            list = list.child(screen::group(t("Идут"), cx));
+            list = list.child(screen::group(t("Запуски"), cx));
         }
         for (at, (worker, run)) in going.into_iter().enumerate() {
             let next = Selected::Run {
@@ -658,7 +693,7 @@ impl Flows {
             let place = fill("{0} на {1}", &[&folder_name(&run.project), &worker]);
             let tip = format!("{}, {place}", state_words(run.state));
             let on = self.selected.as_ref() == Some(&next);
-            let row = ui::row(("going", at), on, cx)
+            let row = ui::reachable(ui::row(("going", at), on, cx), cx)
                 .w_full()
                 .flex_none()
                 .role(Role::Button)
@@ -674,12 +709,13 @@ impl Flows {
         }
         list = list.child(screen::group(t("Файлы"), cx));
         let listed = self.told.get(&self.worker);
-        if !online.contains(&self.worker) {
+        let away = !online.contains(&self.worker);
+        if away {
             let text = fill("Воркер {0} не на связи.", &[&self.worker]);
-            return list.child(screen::note(text, cx)).into_any_element();
+            list = list.child(screen::note(text, cx));
         }
         let Some(listed) = listed else {
-            if !self.errors.contains_key(&self.worker) {
+            if !away && !self.errors.contains_key(&self.worker) {
                 list = list.child(screen::note(t("Загружаю…"), cx));
             }
             return list.into_any_element();
@@ -713,6 +749,14 @@ impl Flows {
         list.into_any_element()
     }
 
+    fn away(&self, worker: &str, cx: &App) -> Option<Div> {
+        let away = !self.online(cx).iter().any(|name| name == worker);
+        away.then(|| {
+            let words = fill("Воркер {0} не на связи.", &[&worker]);
+            muted(words, cx).text_color(palette(cx).warning)
+        })
+    }
+
     fn wrong(&self, cx: &App) -> Option<Div> {
         (!self.failed.is_empty()).then(|| ui::problem(self.failed.clone(), cx).flex_none())
     }
@@ -725,6 +769,7 @@ impl Flows {
             .w_full()
             .font_family(mono)
             .text_size(ui::SMALL)
+            .on_action(|_: &Escape, window, cx| window.focus_next(cx))
             .child(
                 Textarea::new(&self.editor)
                     .h(relative(1.))
@@ -735,7 +780,7 @@ impl Flows {
 
     fn run_page(&self, worker: &str, run: &Run, cx: &mut Context<Self>) -> AnyElement {
         let p = palette(cx);
-        let busy = self.busy;
+        let busy = self.busy || self.away(worker, cx).is_some();
         let started = fill(
             "Запущен {0}, {1}",
             &[&cause(&run.cause), &moment(run.started)],
@@ -761,6 +806,7 @@ impl Flows {
         let mut column = v_flex()
             .child(ui::heading(name.to_owned()))
             .child(div().text_size(ui::SMALL).text_color(colour).child(place))
+            .children(self.away(worker, cx))
             .children(self.wrong(cx));
         if run.state == State::Waiting {
             let question = run
@@ -812,7 +858,7 @@ impl Flows {
                         }))
                 };
             let again = resume("again", t("Повторить шаг"), false, cx);
-            let next = resume("next", t("Дальше"), true, cx);
+            let next = resume("next", t("Пропустить шаг"), true, cx);
             column = column.child(
                 ui::asking(cx).child(words).child(
                     h_flex()
@@ -839,6 +885,7 @@ impl Flows {
             };
             let session = session.filter(|id| self.hub.read(cx).rows.contains_key(id));
             let mark = match state {
+                Some(_) if done.is_some_and(|done| done.skipped) => None,
                 Some(State::Done) => Some(ui::symbol(IconName::Check, cx).into_any_element()),
                 Some(State::Failed) => {
                     let cross = ui::symbol(IconName::X, cx).text_color(p.danger);
@@ -848,8 +895,10 @@ impl Flows {
                 None => None,
             };
             let mut status = state.map_or_else(String::new, |state| state_words(state).into());
-            if let Some(done) = done {
-                status = format!("{status}, {}", took(done.from, done.to));
+            match done {
+                Some(done) if done.skipped => status = t("Пропущен").into(),
+                Some(done) => status = format!("{status}, {}", took(done.from, done.to)),
+                None => {}
             }
             let colour = match state {
                 Some(State::Failed) => p.danger,
@@ -960,7 +1009,7 @@ impl Flows {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = palette(cx);
-        let busy = self.busy;
+        let busy = self.busy || self.away(worker, cx).is_some();
         let dirty = self.text(cx) != file.text;
         let path = format!(".pairbench/workflows/{}", file.file);
         let cannot_run = busy || dirty || !file.trusted || file.error.is_some();
@@ -1002,6 +1051,8 @@ impl Flows {
             );
         let project = file.project.clone();
         let mut editing = v_flex()
+            .id("flow-editing")
+            .overflow_y_scroll()
             .flex_1()
             .min_w_0()
             .min_h_0()
@@ -1029,6 +1080,7 @@ impl Flows {
             .when_some(file.error.clone(), |this, error| {
                 this.child(ui::problem(error, cx).flex_none())
             })
+            .children(self.away(worker, cx))
             .children(self.wrong(cx))
             .child(self.yaml(cx));
 
@@ -1059,7 +1111,7 @@ impl Flows {
                     p.muted
                 };
                 let what = format!("{}, {}", state_words(run.state), cause(&run.cause));
-                ui::row(("past", at), false, cx)
+                ui::reachable(ui::row(("past", at), false, cx), cx)
                     .flex_col()
                     .items_start()
                     .gap(px(0.))

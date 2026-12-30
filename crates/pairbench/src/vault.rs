@@ -42,6 +42,25 @@ pub struct Tool {
     pub env: BTreeMap<String, String>,
     pub headers: BTreeMap<String, String>,
     pub projects: Vec<PathBuf>,
+    /// Without it no projects means all of them, as it did before there was a pool.
+    pub unassigned: bool,
+}
+
+impl Tool {
+    fn is_for(&self, project: &Path) -> bool {
+        !self.unassigned && is_for(&self.projects, project)
+    }
+
+    pub fn assign(&mut self, project: PathBuf, on: bool) {
+        if self.projects.is_empty() && !self.unassigned {
+            return;
+        }
+        self.projects.retain(|own| *own != project);
+        if on {
+            self.projects.push(project);
+        }
+        self.unassigned = self.projects.is_empty();
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -145,7 +164,7 @@ impl Vault {
             give: secret.give,
             projects: secret.projects.clone(),
         };
-        let tools = self.tools.iter();
+        let tools = self.tools.iter().filter(|(_, tool)| !tool.unassigned);
         let secrets = self.secrets.iter();
         Catalog {
             tools: tools
@@ -177,23 +196,18 @@ impl Vault {
             .with_context(|| format!("There is no secret {name} for this project."))
     }
 
-    pub fn value(&mut self, name: &str, session: &str, project: &Path) -> Result<String> {
+    pub fn value(&self, name: &str, project: &Path) -> Result<String> {
         let secret = self.secret(name, project)?;
         ensure!(secret.give, "{name} is not given to agents.");
-        let value = secret.value.clone();
-        self.used(name, session, "agent");
-        Ok(value)
+        Ok(secret.value.clone())
     }
 
-    fn filled(&mut self, text: &str, session: &str, by: &str) -> Result<String> {
+    fn filled(&mut self, text: &str, project: &Path, session: &str, by: &str) -> Result<String> {
         let (mut rest, mut full) = (text, String::new());
         while let Some((before, after)) = rest.split_once("${secret:") {
             let (name, after) = after.split_once('}').context("a secret without its end")?;
-            let secret = self.secrets.get(name);
             full += before;
-            full += &secret
-                .with_context(|| format!("There is no secret {name}."))?
-                .value;
+            full += &self.secret(name, project)?.value;
             self.used(name, session, by);
             rest = after;
         }
@@ -207,11 +221,13 @@ impl Vault {
             Target::Tool(name) => {
                 let tool = self.tools.get(name).cloned();
                 let tool = tool
-                    .filter(|tool| is_for(&tool.projects, project))
+                    .filter(|tool| tool.is_for(project))
                     .with_context(|| format!("There is no server {name} for this project."))?;
                 let fill = |vault: &mut Self, all: &BTreeMap<String, String>| {
                     all.iter()
-                        .map(|(key, value)| Ok((key.clone(), vault.filled(value, session, name)?)))
+                        .map(|(key, value)| {
+                            Ok((key.clone(), vault.filled(value, project, session, name)?))
+                        })
                         .collect::<Result<Vec<_>>>()
                 };
                 if !tool.command.is_empty() {
@@ -661,9 +677,9 @@ mod tests {
                 .plan(&to(hub(), "/api.hub.test/"), Path::new("/other"))
                 .is_err()
         );
-        assert!(vault.value("HUB", "s", work).is_err());
-        assert_eq!(vault.value("DB", "s", work).unwrap(), "s3cret");
-        assert!(vault.value("DB", "s", Path::new("/other")).is_err());
+        assert!(vault.value("HUB", work).is_err());
+        assert_eq!(vault.value("DB", work).unwrap(), "s3cret");
+        assert!(vault.value("DB", Path::new("/other")).is_err());
         vault.used("HUB", "s", "api.hub.test");
         vault.used("DB", "s", "agent");
         let used: Vec<_> = vault.uses.iter().map(|used| used.secret.as_str()).collect();
@@ -673,6 +689,49 @@ mod tests {
                 .unwrap()
                 .contains("s3cret")
         );
+    }
+
+    #[test]
+    fn a_server_gets_a_secret_only_in_its_projects() {
+        let mut vault = vault();
+        let everywhere = Tool {
+            url: "https://hub.test/mcp".into(),
+            headers: [("X-Key".to_owned(), "${secret:DB}".to_owned())].into(),
+            ..Tool::default()
+        };
+        vault.tools.insert("own".into(), everywhere);
+        let own = to(Target::Tool("own".into()), "");
+        assert!(vault.plan(&own, Path::new("/work")).is_ok());
+        assert!(vault.plan(&own, Path::new("/other")).is_err());
+    }
+
+    #[test]
+    fn a_server_is_only_where_it_is_assigned() {
+        let mut vault = Vault::default();
+        let old = r#"{"url":"https://hub.test/mcp","projects":[]}"#;
+        vault.put("tool", "all".into(), old).unwrap();
+        let new = r#"{"url":"https://hub.test/mcp","unassigned":true}"#;
+        vault.put("tool", "pool".into(), new).unwrap();
+        let (work, other) = (Path::new("/work"), Path::new("/other"));
+        let may = |vault: &mut Vault, name: &str, project| {
+            let told = vault.catalog().tools;
+            let told = told.get(name).is_some_and(|own| is_for(own, project));
+            let plan = vault.plan(&to(Target::Tool(name.into()), ""), project);
+            assert_eq!(told, plan.is_ok(), "{name}");
+            told
+        };
+        assert!(may(&mut vault, "all", work) && !may(&mut vault, "pool", work));
+
+        let assign = |vault: &mut Vault, name: &str, on| {
+            let tool = vault.tools.get_mut(name).unwrap();
+            tool.assign("/work".into(), on);
+        };
+        assign(&mut vault, "pool", true);
+        assert!(may(&mut vault, "pool", work) && !may(&mut vault, "pool", other));
+        assign(&mut vault, "pool", false);
+        assert!(!may(&mut vault, "pool", work) && !may(&mut vault, "pool", other));
+        assign(&mut vault, "all", true);
+        assert!(may(&mut vault, "all", other));
     }
 
     #[tokio::test]

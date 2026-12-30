@@ -49,6 +49,12 @@ pub enum Want {
     },
     /// Adds text to the message box of the open session.
     Insert(String),
+    Rewrite {
+        session: String,
+        item: String,
+        files: bool,
+        prompt: Prompt,
+    },
     /// Attaches a PNG to the message of the open session.
     Picture(Vec<u8>),
     Attach,
@@ -87,6 +93,7 @@ enum Offered {
 /// What the host says, for all parts of the window.
 pub struct Hub {
     pub online: bool,
+    pub version: String,
     /// Whether the person looks at the window.
     pub active: bool,
     /// The host does not know this device any more.
@@ -134,6 +141,7 @@ impl Hub {
         .detach();
         Self {
             online: false,
+            version: String::new(),
             active: true,
             refused: None,
             rows: BTreeMap::new(),
@@ -166,8 +174,11 @@ impl Hub {
         };
         match message {
             ToClient::List {
-                sessions, workers, ..
+                sessions,
+                workers,
+                version,
             } => {
+                self.version = version;
                 self.workers = workers;
                 let rows = sessions.into_iter();
                 self.rows = rows.map(|row| (row.id.clone(), row)).collect();
@@ -233,7 +244,11 @@ impl Hub {
                 });
             }
             ToClient::Accepted(id) => {
-                if let Some((session, _)) = self.sending.remove(&id) {
+                let session = self.sending.get(&id).map(|(session, _)| session.clone());
+                if let Some(session) = session {
+                    if self.worker_of(&session).is_some_and(|worker| worker.online) {
+                        self.sending.remove(&id);
+                    }
                     cx.emit(Told::Head(session));
                 }
             }
@@ -257,7 +272,7 @@ impl Hub {
                 ..
             } => self.problem(crate::ui::said(&text), cx),
             ToClient::News {
-                news: News::Unsent(session, prompt) | News::Refused(session, prompt),
+                news: News::Unsent(session, prompt),
                 ..
             } => self.give_back(session, prompt, cx),
             ToClient::News { .. } | ToClient::Beat => {}
@@ -278,6 +293,11 @@ impl Hub {
             Some(Offered::Here(models)) => models,
             _ => &[],
         }
+    }
+
+    pub fn failed_offered(&self, worker: &str, agent: &str) -> bool {
+        let key = (worker.to_owned(), agent.to_owned());
+        matches!(self.offered.get(&key), Some(Offered::Failed))
     }
 
     /// Called as a menu of models opens: asks again after a failure, and tells if it still waits.
@@ -366,7 +386,7 @@ impl Hub {
 
     /// The sessions that wait for the person.
     pub fn waiting(&self) -> Vec<&Row> {
-        let waits = |row: &&Row| row.state == State::Waiting && !row.archived;
+        let waits = |row: &&Row| row.state == State::Waiting;
         self.rows.values().filter(waits).collect()
     }
 

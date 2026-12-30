@@ -1,5 +1,6 @@
 package dev.pairbench.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -68,7 +69,8 @@ fun MoveSession(state: State, row: Row, close: () -> Unit) {
     var moved by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val others = link.workers.values.filter { it.online && it.name != row.worker }.sortedBy { it.name }
-    val chosen = others.find { it.name == to } ?: others.firstOrNull()
+    fun has(worker: Worker) = worker.projects.any { folderName(it) == folderName(row.project) }
+    val chosen = others.find { it.name == to && has(it) } ?: others.find(::has)
     val working = link.rows[row.id]?.state.let { it == "running" || it == "waiting" }
 
     AlertDialog(
@@ -76,12 +78,13 @@ fun MoveSession(state: State, row: Row, close: () -> Unit) {
         title = { Text(stringResource(R.string.move_title), style = MaterialTheme.typography.titleMedium) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp)) {
-                if (moved.isNotEmpty()) Text(stringResource(R.string.moved, moved, row.worker))
+                if (moved.isNotEmpty()) Text(stringResource(R.string.moved, moved))
                 else {
                     for (worker in others) {
                         val runs = link.rows.values.count { it.worker == worker.name && it.state == "running" }
-                        val about = if (runs == 0) stringResource(R.string.free) else pluralStringResource(R.plurals.working_sessions, runs, runs)
-                        Radio(worker.name, about, worker.name == chosen?.name) { if (!busy) to = worker.name }
+                        val about = if (!has(worker)) stringResource(R.string.no_project_there, folderName(row.project))
+                        else if (runs == 0) stringResource(R.string.free) else pluralStringResource(R.plurals.working_sessions, runs, runs)
+                        Radio(worker.name, about, worker.name == chosen?.name) { if (!busy && has(worker)) to = worker.name }
                     }
                     if (others.isEmpty()) Muted(stringResource(R.string.no_other_workers))
                     Muted(stringResource(R.string.move_about), style = MaterialTheme.typography.bodyMedium)
@@ -94,7 +97,7 @@ fun MoveSession(state: State, row: Row, close: () -> Unit) {
             }
         },
         confirmButton = {
-            if (moved.isNotEmpty()) TextButton({ link.to(row.id, Do.done(true)); close() }) { Text(stringResource(R.string.finish_old)) }
+            if (moved.isNotEmpty()) TextButton(close) { Text(stringResource(R.string.close)) }
             else TextButton({
                 val name = chosen!!.name
                 busy = true
@@ -103,6 +106,7 @@ fun MoveSession(state: State, row: Row, close: () -> Unit) {
                     attempt { state.api.host<String>("move", mapOf("session" to row.id, "to" to name)) }
                         .onSuccess {
                             moved = name
+                            link.to(row.id, Do.done(true))
                             state.open(it)
                         }
                         .onFailure { problem = it.message.orEmpty() }
@@ -112,7 +116,7 @@ fun MoveSession(state: State, row: Row, close: () -> Unit) {
                 Text(if (busy) stringResource(R.string.moving) else chosen?.let { stringResource(R.string.move_to, it.name) } ?: stringResource(R.string.move))
             }
         },
-        dismissButton = { TextButton(close, enabled = !busy) { Text(stringResource(if (moved.isEmpty()) R.string.cancel else R.string.leave_as_is)) } },
+        dismissButton = { if (moved.isEmpty()) TextButton(close, enabled = !busy) { Text(stringResource(R.string.cancel)) } },
         containerColor = colors.sf,
     )
 }
@@ -143,12 +147,30 @@ fun SideChat(state: State, modifier: Modifier = Modifier) {
                 }
                 Tap(Glyph.Close, stringResource(R.string.close_side_chat)) { link.openBeside(null) }
             }
+            BringBack(state, row, link.besideCopy)
             Rule()
             key(row.id) {
                 Feed(state, row, link.besideCopy, Modifier.weight(1f))
                 Composer(state, row, link.besideCopy)
             }
         }
+    }
+}
+
+@Composable
+private fun BringBack(state: State, row: Row, copy: Copy) {
+    val born = copy.head?.meta?.created ?: return
+    val answer = copy.entries.lastOrNull { it.kind == "assistant" && it.parent == null && it.item.started >= born * 1000 }?.item?.text
+    val main = row.beside
+    if (answer.isNullOrEmpty() || main == null) return
+    Column(
+        Modifier.fillMaxWidth().clickable {
+            state.tell(main, answer)
+            state.link.openBeside(null)
+        }.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        Text(stringResource(R.string.to_main_talk), color = colors.ac, style = MaterialTheme.typography.labelLarge)
+        Muted(stringResource(R.string.to_main_talk_about))
     }
 }
 
@@ -168,13 +190,17 @@ fun UsageSheet(state: State, row: Row, close: () -> Unit) {
         Text(name, Modifier.weight(1f))
         Text(said)
     }
-    Sheet(stringResource(R.string.usage), close, stringResource(R.string.set_limit), limit.isBlank() || value != null && value > 0, {
-        state.link.to(row.id, Do.limit(value))
+    Sheet(stringResource(R.string.usage), close, stringResource(R.string.set_limit), limit.isBlank() || value != null && value >= 0.01, {
+        state.link.to(row.id, Do.limit(value?.let { Math.round(it * 100) / 100.0 }))
         close()
     }) {
         if (usage.window > 0) {
             pair(stringResource(R.string.context), stringResource(R.string.of_total, number.format(usage.context), number.format(usage.window)))
             LinearProgressIndicator({ usage.context.toFloat() / usage.window }, Modifier.fillMaxWidth())
+            if (state.link.workers[row.worker]?.agents?.find { it.id == row.agent }?.ownModes == false) {
+                Secondary(stringResource(R.string.compact), Modifier.fillMaxWidth()) { state.link.to(row.id, Do.compact); close() }
+                Muted(stringResource(R.string.compact_leaves))
+            }
         }
         for (one in head.limits) {
             Text(stringResource(R.string.limit_line, window(one.minutes).text(context), Math.round(one.used), moment(one.resets, now, true)))
@@ -191,5 +217,6 @@ fun UsageSheet(state: State, row: Row, close: () -> Unit) {
         meta.lastTurn?.takeIf { it.seconds > 0 }?.let { pair(stringResource(R.string.span_last), duration(it.seconds).text(context)) }
         Muted(stringResource(R.string.stop_at))
         Field(limit, { limit = it }, stringResource(R.string.not_set), keyboard = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal))
+        if (limit.isNotBlank() && (value == null || value < 0.01)) Problem(stringResource(R.string.amount_at_least, money(0.01, context.language)))
     }
 }

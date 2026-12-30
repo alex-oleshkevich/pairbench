@@ -1,5 +1,6 @@
 package dev.pairbench.ui
 
+import androidx.compose.ui.text.style.TextOverflow
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -42,7 +43,10 @@ fun Settings(state: State, back: () -> Unit, modifier: Modifier = Modifier) {
                     "projects" -> Projects(state)
                     "tools" -> ToolsAndSkills(state)
                     "secrets" -> Secrets(state)
-                    "about" -> Text(stringResource(R.string.about_text), Modifier.padding(16.dp))
+                    "about" -> Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.about_text))
+                        if (state.link.version.isNotEmpty()) Muted(stringResource(R.string.version, state.link.version))
+                    }
                     else -> {
                         Rule()
                         for ((id, name) in SECTIONS) {
@@ -80,11 +84,15 @@ private fun General(state: State) {
         ) { state.theme(it) }
         Rule()
         val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-        Toggle(stringResource(R.string.keep_connection), state.background) {
-            if (it && Build.VERSION.SDK_INT >= 33) permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-            state.background(it)
+        if (state.woken) {
+            Muted(stringResource(R.string.notices_come))
+        } else {
+            Toggle(stringResource(R.string.keep_connection), state.background) {
+                if (it && Build.VERSION.SDK_INT >= 33) permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                state.background(it)
+            }
+            Muted(stringResource(R.string.keep_connection_about))
         }
-        Muted(stringResource(R.string.keep_connection_about))
     }
 }
 
@@ -92,7 +100,7 @@ private fun General(state: State) {
 private fun keys(state: State, kind: String, version: Int): Pair<List<DeviceKey>?, String> {
     var keys by remember { mutableStateOf<List<DeviceKey>?>(null) }
     var error by remember { mutableStateOf("") }
-    LaunchedEffect(version) {
+    LaunchedEffect(version, state.link.status) {
         attempt { state.api.host<List<DeviceKey>>("keys") }.onSuccess { all -> keys = all.filter { it.kind == kind }; error = "" }.onFailure { error = it.message.orEmpty() }
     }
     return keys to error
@@ -127,7 +135,7 @@ private fun Devices(state: State) {
                 if (i > 0) Rule()
                 Row(Modifier.heightIn(min = 60.dp).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(key.name, maxLines = 1)
+                        Text(key.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val seen = ago(key.seen, now)
                         Muted(
                             when {
@@ -171,9 +179,8 @@ private fun Workers(state: State) {
                     Text(status, color = if (worker?.online == true) colors.mu else colors.wa, style = MaterialTheme.typography.bodySmall)
                     worker?.agents?.forEach { Muted(it.name + ": " + stringResource(if (it.installed) R.string.installed else R.string.not_installed)) }
                 }
-                for (key in own) Revoke(state, key, name) { version++ }
             }
-            if (worker?.online != true) Forget(state, name) { version++ }
+            RemoveWorker(state, name, own, worker?.online == true) { version++ }
             }
             if (state.link.workers[name]?.online == true) Trees(state, name)
         }
@@ -182,12 +189,16 @@ private fun Workers(state: State) {
 }
 
 @Composable
-private fun Forget(state: State, name: String, done: () -> Unit) {
+private fun RemoveWorker(state: State, name: String, keys: List<DeviceKey>, online: Boolean, done: () -> Unit) {
     var sure by remember { mutableStateOf(false) }
-    TextButton({ sure = true }, Modifier.padding(horizontal = 4.dp)) { Text(stringResource(R.string.forget), color = colors.er) }
-    if (sure) Sheet(stringResource(R.string.forget_title, name), { sure = false }, stringResource(R.string.forget), onConfirm = {
+    TextButton({ sure = true }, Modifier.padding(horizontal = 4.dp)) { Text(stringResource(R.string.remove), color = colors.er) }
+    if (sure) Sheet(stringResource(R.string.forget_title, name), { sure = false }, stringResource(R.string.remove), onConfirm = {
         sure = false
         state.run {
+            for (key in keys) state.api.host<JsonElement>("revoke", key.id)
+            // The host drops a worker only once its link is down.
+            var tries = 0
+            while (online && state.link.workers[name]?.online == true && tries++ < 50) delay(100)
             state.api.host<JsonElement>("forget", name)
             state.link.workers.remove(name)
             done()
@@ -210,23 +221,46 @@ private fun Connect(state: State, kind: String, close: () -> Unit) {
             delay(1000)
         }
     }
+    val port = got?.let { local(it.url)?.port }
+    val open = port?.let { "tailscale serve --bg $it\n./install.sh -- --name-as ${stringResource(R.string.machine_name)}" }
     val command = got?.let { "pairbench worker --host ${it.url.replaceFirst("http", "ws")} --code ${it.code}" }
+    var known by remember { mutableStateOf<Set<String>?>(null) }
+    var joined by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(kind) {
+        while (true) {
+            attempt { state.api.host<List<DeviceKey>>("keys") }.onSuccess { all ->
+                val mine = all.filter { it.kind == kind }
+                val before = known
+                if (before == null) known = mine.map { it.id }.toSet() else mine.find { it.id !in before }?.let { joined = it.name }
+            }
+            delay(3000)
+        }
+    }
     Sheet(
         stringResource(if (kind == "client") R.string.connect_device else R.string.connect_worker), close,
         stringResource(if (kind == "client") R.string.copy_link else R.string.copy), got != null,
-        { context.copy(if (kind == "client") got!!.link else command!!) },
+        { context.copy(open ?: if (kind == "client") got!!.link else command!!) },
     ) {
         if (error.isNotEmpty()) Problem(error)
         if (got == null && error.isEmpty()) Muted(stringResource(R.string.loading))
-        if (got != null) {
-            if (kind == "client") {
+        joined?.let { Text(stringResource(R.string.joined, it), color = colors.ac) }
+        if (got != null && joined == null) {
+            if (open != null) {
+                Text(stringResource(R.string.only_here))
+                SelectionContainer { Text(open, fontFamily = Mono, fontSize = 13.sp) }
+                if (kind == "client") {
+                    Muted(stringResource(R.string.pin_here))
+                    Text(got.pin.chunked(3).joinToString(" "), Modifier.fillMaxWidth(), colors.ink, fontFamily = Mono, fontSize = 32.sp, textAlign = TextAlign.Center)
+                }
+            } else if (kind == "client") {
                 Muted(stringResource(R.string.enter_pin))
                 Text(got.pin.chunked(3).joinToString(" "), Modifier.fillMaxWidth(), colors.ink, fontFamily = Mono, fontSize = 32.sp, textAlign = TextAlign.Center)
                 SelectionContainer { Text(got.link, fontFamily = Mono, fontSize = 13.sp) }
             } else {
+                Muted(stringResource(R.string.install_first))
                 SelectionContainer { Text(command!!, fontFamily = Mono, fontSize = 13.sp) }
             }
-            Muted(stringResource(R.string.code_valid, "%d:%02d".format(left / 60, left % 60)))
+            if (open == null || kind == "client") Muted(stringResource(R.string.code_valid, "%d:%02d".format(left / 60, left % 60)))
         }
     }
 }

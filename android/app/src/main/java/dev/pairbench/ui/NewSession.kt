@@ -49,9 +49,11 @@ fun NewSession(state: State, back: (() -> Unit)? = null, modifier: Modifier = Mo
     val installed = worker?.agents.orEmpty().filter { it.installed }
     val agent = installed.find { it.id == chosenAgent } ?: installed.find { it.id == "claude" } ?: installed.firstOrNull()
 
+    var from by remember(worker?.name, dir) { mutableStateOf<String?>(null) }
     var git by remember(worker?.name, dir) { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(worker?.name, dir, worker?.online) {
         if (worker?.online == true && dir.isNotEmpty()) attempt { state.api.worker<Folders>(worker.name, "folders", dir) }.onSuccess { git = it.git }
+        if (git == true) attempt { state.api.pulls<PullInfo?>(worker!!.name, dir, "pull") }.onSuccess { from = it?.branch }
     }
     val models = state.models["${worker?.name}\n${agent?.id}"]
     LaunchedEffect(worker?.name, agent?.id, worker?.online) {
@@ -61,7 +63,9 @@ fun NewSession(state: State, back: (() -> Unit)? = null, modifier: Modifier = Mo
     var chosenEffort by remember(agent?.id) { mutableStateOf(state.store.get("effort.${agent?.id}")) }
     val model = models?.find { it.id == chosenModel }
     val modelId = if (models == null) chosenModel else model?.id
-    val effort = chosenEffort?.takeIf { models == null || it in model?.efforts.orEmpty() }
+    val usual = models?.find { it.id == "default" }
+    val efforts = (model ?: usual.takeIf { modelId == null })?.efforts.orEmpty()
+    val effort = chosenEffort?.takeIf { models == null || it in efforts }
 
     // Still in the outbox after the process died.
     val sent = link.commands.any { !it.done && it.message == null && it.creates(text) }
@@ -119,24 +123,24 @@ fun NewSession(state: State, back: (() -> Unit)? = null, modifier: Modifier = Mo
                         close()
                     }
                 }
-                Pick(stringResource(R.string.model), model?.name ?: modelId ?: stringResource(R.string.model_usual)) { close ->
+                if (dir.isNotEmpty()) Pick(stringResource(R.string.model), model?.let { modelName(it) } ?: modelId ?: usual?.let { modelName(it) } ?: stringResource(R.string.model_usual)) { close ->
                     fun choose(id: String?) {
                         chosenModel = id
                         state.store.put("model.${agent?.id}", id)
                         close()
                     }
                     if (agent != null) LaunchedEffect(Unit) { state.models(worker.name, agent.id) }
-                    Choice(stringResource(R.string.model_usual), on = modelId == null) { choose(null) }
-                    for (m in models.orEmpty()) Choice(m.name, m.description, m.id == modelId) { choose(m.id) }
+                    if (usual == null) Choice(stringResource(R.string.model_usual), on = modelId == null) { choose(null) }
+                    for (m in models.orEmpty()) Choice(modelName(m), m.description, m.id == (modelId ?: usual?.id)) { choose(m.id) }
                 }
-                if (!model?.efforts.isNullOrEmpty()) Pick(stringResource(R.string.reasoning), effort?.let { effortName(it) } ?: stringResource(R.string.effort_usual)) { close ->
+                if (efforts.isNotEmpty()) Pick(stringResource(R.string.reasoning), effort?.let { effortName(it) } ?: stringResource(R.string.effort_usual)) { close ->
                     fun choose(value: String?) {
                         chosenEffort = value
                         state.store.put("effort.${agent?.id}", value)
                         close()
                     }
                     Choice(stringResource(R.string.effort_usual), on = effort == null) { choose(null) }
-                    for (e in model.efforts) Choice(effortName(e), on = effort == e) { choose(e) }
+                    for (e in efforts) Choice(effortName(e), on = effort == e) { choose(e) }
                 }
                 Pick(stringResource(R.string.worker), worker.name) { close ->
                     for (w in workers) Choice(w.name, if (w.online) null else stringResource(R.string.offline), w.name == worker.name) {
@@ -146,7 +150,7 @@ fun NewSession(state: State, back: (() -> Unit)? = null, modifier: Modifier = Mo
                     }
                 }
                 val modes = MODES.filter { it.first != "code" }
-                if (agent?.ownModes != true) Pick(stringResource(R.string.mode), stringResource(modes.find { it.first == mode }!!.second), if (mode == "bypass") colors.er else colors.ink) { close ->
+                if (dir.isNotEmpty() && agent?.ownModes != true) Pick(stringResource(R.string.mode), stringResource(modes.find { it.first == mode }!!.second), if (mode == "bypass") colors.er else colors.ink) { close ->
                     for ((id, name, about) in modes) Choice(stringResource(name), stringResource(about), id == mode, if (id == "bypass") colors.er else colors.ink) {
                         mode = id
                         close()
@@ -157,6 +161,7 @@ fun NewSession(state: State, back: (() -> Unit)? = null, modifier: Modifier = Mo
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.worktree), color = if (plain) colors.mu else colors.ink, style = MaterialTheme.typography.bodyLarge)
                         if (plain) Muted(stringResource(R.string.not_git))
+                        else if (worktree) from?.let { Muted(stringResource(R.string.from_branch, it)) }
                     }
                     Switch(worktree && !plain, null, enabled = !plain)
                 }
@@ -168,7 +173,8 @@ fun NewSession(state: State, back: (() -> Unit)? = null, modifier: Modifier = Mo
         }
         Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().align(Alignment.CenterHorizontally).padding(12.dp), Arrangement.spacedBy(8.dp)) {
             Field(text, { text = it; state.store.put("new", it.ifEmpty { null }) }, stringResource(R.string.task), lines = 4, keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
-            Primary(stringResource(if (busy || sent) R.string.creating else R.string.start), Modifier.fillMaxWidth(), !busy && !sent && text.isNotBlank() && dir.isNotEmpty() && agent != null, ::start)
+            if (dir.isEmpty()) Primary(stringResource(R.string.add_project_title), Modifier.fillMaxWidth(), worker.online) { adding = true }
+            else Primary(stringResource(if (busy || sent) R.string.creating else R.string.start), Modifier.fillMaxWidth(), !busy && !sent && text.isNotBlank() && agent != null, ::start)
         }
     }
     if (importing && worker != null) ImportTalks(state, worker.name, dir) { importing = false }
@@ -195,7 +201,7 @@ private fun Pick(label: String, value: String, color: androidx.compose.ui.graphi
 }
 
 @Composable
-private fun AddProject(state: State, worker: String, added: (String) -> Unit, close: () -> Unit) {
+fun AddProject(state: State, worker: String, added: (String) -> Unit, close: () -> Unit) {
     var tab by remember { mutableStateOf("folder") }
     var path by remember { mutableStateOf("~") }
     var here by remember { mutableStateOf<Folders?>(null) }
@@ -211,27 +217,48 @@ private fun AddProject(state: State, worker: String, added: (String) -> Unit, cl
         busy = false
     }
 
-    fun browse(to: String) = go {
-        val found = state.api.worker<Folders>(worker, "folders", to)
-        here = found
-        path = found.dir
-    }
-
-    fun confirm() = go {
-        if (tab == "folder") added(state.api.worker<Folders>(worker, "folders", path.trim().ifEmpty { "~" }).dir)
-        else {
-            var to = into.trim()
-            if (to == "~" || to.startsWith("~/")) to = state.api.worker<Folders>(worker, "folders", "~").dir + to.drop(1)
-            added(state.api.worker<String>(worker, "clone", mapOf("address" to address.trim(), "into" to to)))
+    // Only the answer to the last question counts, and never over what was typed meanwhile.
+    var asked by remember { mutableIntStateOf(0) }
+    fun browse(to: String, take: Boolean = true) {
+        val mine = ++asked
+        val before = path
+        error = ""
+        state.run {
+            attempt { state.api.worker<Folders>(worker, "folders", to) }.onSuccess {
+                if (mine != asked) return@onSuccess
+                here = it
+                if (take && path == before) path = it.dir
+            }.onFailure {
+                if (mine != asked) return@onFailure
+                here = null
+                error = it.message.orEmpty()
+            }
         }
     }
 
+    fun confirm() = go {
+        val dir = if (tab == "folder") state.api.worker<Folders>(worker, "folders", path.trim().ifEmpty { "~" }).dir
+        else {
+            var to = into.trim()
+            if (to == "~" || to.startsWith("~/")) to = state.api.worker<Folders>(worker, "folders", "~").dir + to.drop(1)
+            state.api.worker<String>(worker, "clone", mapOf("address" to address.trim(), "into" to to))
+        }
+        state.link.addProject(worker, dir)
+        added(dir)
+    }
+
     LaunchedEffect(worker) { browse("~") }
+    LaunchedEffect(path) {
+        if (path != "~" && path != here?.dir) {
+            kotlinx.coroutines.delay(700)
+            browse(path.trim().ifEmpty { "~" }, false)
+        }
+    }
 
     Sheet(
         stringResource(R.string.add_project_title), close,
         stringResource(if (tab == "folder") R.string.add else if (busy) R.string.cloning else R.string.clone),
-        !busy && (tab == "folder" && here != null || tab == "clone" && address.isNotBlank()), ::confirm,
+        !busy && (tab == "folder" && path.isNotBlank() && error.isEmpty() || tab == "clone" && address.isNotBlank()), ::confirm,
     ) {
         Segments(listOf("folder" to stringResource(R.string.folder_on, worker), "clone" to stringResource(R.string.clone)), tab) { tab = it; error = "" }
         if (tab == "folder") {
@@ -239,7 +266,7 @@ private fun AddProject(state: State, worker: String, added: (String) -> Unit, cl
                 Tap(Glyph.Up, stringResource(R.string.parent)) { here?.let { browse(it.dir.trimEnd('/').substringBeforeLast('/').ifEmpty { "/" }) } }
                 Field(path, { path = it }, stringResource(R.string.folder), mono = true, onDone = { browse(path.trim().ifEmpty { "~" }) })
             }
-            Column(Modifier.height(240.dp).verticalScroll(rememberScrollState())) {
+            if (error.isEmpty()) Column(Modifier.height(240.dp).verticalScroll(rememberScrollState())) {
                 for (folder in here?.folders.orEmpty()) {
                     val name = folder[0].jsonPrimitive.content
                     Row(Modifier.fillMaxWidth().clickable { browse("${here!!.dir.trimEnd('/')}/$name") }.heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -252,6 +279,7 @@ private fun AddProject(state: State, worker: String, added: (String) -> Unit, cl
                 if (here?.folders?.isEmpty() == true) Muted(stringResource(R.string.no_folders))
             }
             if (here?.git == true) Muted(stringResource(R.string.is_git))
+            if (here?.git == false) Text(stringResource(R.string.no_git_here), color = colors.wa, style = MaterialTheme.typography.bodySmall)
         } else {
             Field(address, { address = it }, stringResource(R.string.repo_address), mono = true)
             Muted(stringResource(R.string.into_folder))
@@ -259,4 +287,20 @@ private fun AddProject(state: State, worker: String, added: (String) -> Unit, cl
         }
         if (error.isNotEmpty()) Problem(error)
     }
+}
+
+@Composable
+fun AddProjectButton(state: State, modifier: Modifier = Modifier) {
+    val online = state.link.workers.values.filter { it.online }.map { it.name }.sorted()
+    var on by remember { mutableStateOf<String?>(null) }
+    var picking by remember { mutableStateOf(false) }
+    Box(modifier) {
+        Primary(stringResource(R.string.add_project_title), Modifier.fillMaxWidth(), online.isNotEmpty()) {
+            if (online.size == 1) on = online[0] else picking = true
+        }
+        DropdownMenu(picking, { picking = false }) {
+            for (name in online) Choice(name) { picking = false; on = name }
+        }
+    }
+    on?.let { worker -> AddProject(state, worker, { on = null }) { on = null } }
 }

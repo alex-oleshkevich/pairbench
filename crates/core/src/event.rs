@@ -71,7 +71,7 @@ impl From<&str> for Prompt {
 
 impl Prompt {
     pub fn is_empty(&self) -> bool {
-        self.text.trim().is_empty() && self.images.is_empty()
+        self.text.trim().is_empty() && self.images.is_empty() && self.context.is_empty()
     }
 
     /// As the agent gets it.
@@ -580,6 +580,12 @@ impl Event {
                 text: text.into(),
             },
         )
+    }
+
+    /// What every new process finds out again. It stays one line of the conversation.
+    pub fn problem(text: String) -> Self {
+        let level = Level::Warning;
+        Self::item(format!("problem-{text}"), Body::Notice { level, text })
     }
 
     pub fn item(id: impl Into<String>, body: Body) -> Self {

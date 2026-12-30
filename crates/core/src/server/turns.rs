@@ -217,6 +217,12 @@ impl Server {
                 ..goal
             };
         }
+        if let Some(goal) = &prompt.goal {
+            let about = Session::goal(goal).context;
+            if !prompt.context.contains(&about) {
+                prompt.context.push_str(&about);
+            }
+        }
         if let Some(hub) = &self.runtime.browser {
             hub.new_turn(id);
         }
@@ -235,7 +241,12 @@ impl Server {
             when => when,
         };
         let (store, rules, runtime) = (&self.store, &self.rules, &self.runtime);
+        let joins = provider::can_steer(agent.backend) || begun || session.is_stopping();
+        let waiting = session.meta.queue.len();
         let events = session.submit(prompt, when, &agent, store, rules, runtime);
+        if when == When::Now && !joins && session.meta.queue.len() > waiting {
+            session.send_now(session.meta.queue.len() - 1, store);
+        }
         let begun = begun && session.meta.in_turn;
         if let Some(events) = events {
             self.pump(id, events);
@@ -360,6 +371,10 @@ impl Server {
         let mut models = None;
         // Whoever stops an agent need not be told that it stopped.
         let by_hand = session.is_stopping();
+        let events = match &self.runtime.hide {
+            Some(hide) => hide(id, events),
+            None => events,
+        };
         for event in events {
             quiet &= matches!(
                 event,

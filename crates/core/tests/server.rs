@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::sync::{mpsc::UnboundedReceiver, oneshot};
 
 fn main() {
     // The servers and hooks of whoever runs this must not take part.
@@ -282,7 +282,12 @@ impl Desk {
 
     #[track_caller]
     fn ask(&mut self, ask: Ask) -> Result<String, String> {
-        let mut answer = self.client.ask(ask);
+        let answer = self.client.ask(ask);
+        self.answer(answer)
+    }
+
+    #[track_caller]
+    fn answer(&mut self, mut answer: oneshot::Receiver<Result<String, String>>) -> Result<String, String> {
         let start = Instant::now();
         loop {
             if let Ok(answer) = answer.try_recv() {
@@ -548,7 +553,8 @@ fn another_agent_takes_over(mut desk: Desk) {
     let switch = |desk: &Desk, id: &str, agent: &str| {
         let to = Switch {
             agent: agent.into(),
-            model: None,
+            model: (agent == "other").then(|| "m".into()),
+            effort: (agent == "other").then(|| "high".into()),
         };
         desk.client.own(Own::Switch {
             session: id.into(),
@@ -588,6 +594,7 @@ fn another_agent_takes_over(mut desk: Desk) {
         assert!(told.contains(kept), "{kept}: {told}");
     }
     assert_eq!(told.matches("Now the window").count(), 1, "{told}");
+    assert!(told.contains(r#""reasoning_effort":"high""#), "{told}");
     desk.until("the new agent", |d| d.sessions[&id].meta.agent == "other");
     assert!(desk.sessions[&id].meta.handoff.is_some());
     desk.mock.say.send("The window too").unwrap();
@@ -627,15 +634,28 @@ fn a_talk_goes_back(mut desk: Desk) {
         .unwrap()
         .id
         .clone();
+    let back = |desk: &mut Desk| {
+        let answer = desk.client.ask_own(Own::Rewind {
+            session: id.clone(),
+            item: red.clone(),
+            files: true,
+        });
+        desk.answer(answer)
+    };
+    let other = desk.create("Work beside it");
+    desk.until("the other one", |d| d.sessions[&other].is_running());
+    assert!(back(&mut desk).unwrap_err().contains("in the same folder"));
+    assert!(desk.sessions[&id].items.iter().any(|i| i.id == red));
+    desk.mock.say.send("Done").unwrap();
+    desk.until("the end", |d| d.ended(&other) == 1);
+    let away = desk.dir.with_extension("away");
+    std::fs::rename(&desk.dir, &away).unwrap();
+    back(&mut desk).unwrap_err();
+    assert!(desk.sessions[&id].items.iter().any(|i| i.id == red));
+    std::fs::rename(&away, &desk.dir).unwrap();
     while desk.mock.asked.try_recv().is_ok() {}
-    desk.client.own(Own::Rewind {
-        session: id.clone(),
-        item: red.clone(),
-        files: false,
-    });
-    desk.until("the way back", |d| {
-        !d.sessions[&id].items.iter().any(|i| i.id == red)
-    });
+    back(&mut desk).unwrap();
+    assert!(!desk.sessions[&id].items.iter().any(|i| i.id == red));
     assert_eq!(
         desk.sessions[&id]
             .items

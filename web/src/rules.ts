@@ -22,7 +22,7 @@ export function localOnly(url: string): { port: string } | null {
 export const answered = (field: string, sent: string, found: string) => (field === sent ? found : field);
 
 export function asksOnly(name: string, about: unknown): boolean {
-  if (["folders", "models", "terminals", "trees", "project", "talks", "flows", "keys", "vault", "search", "artifacts", "changes", "commits", "files", "size", "read", "pull", "pull_log", "pull_diff", "pull_of"].includes(name)) return true;
+  if (["folders", "models", "terminals", "trees", "project", "talks", "flows", "keys", "vault", "search", "artifacts", "changes", "commits", "files", "size", "read", "dirty", "pull", "pull_log", "pull_diff", "pull_of"].includes(name)) return true;
   if (name === "rules") return about === null;
   if (name === "later") return (about as { what: unknown }).what === null;
   if (name === "watch") return (about as { on: unknown }).on === null;
@@ -39,7 +39,47 @@ export function projectName(dir: string, worker: string, workers: Iterable<Worke
   return twin ? `${name} · ${worker}` : name;
 }
 
-export const stopped = (tool: Extract<Item, { kind: "tool" }>) => tool.status === "stopped" || (tool.status === "failed" && /interrupted by user|\[Request interrupted/i.test(tool.output ?? ""));
+export const stopped = (tool: Extract<Item, { kind: "tool" }>) => tool.status === "stopped" || (tool.status === "failed" && /interrupted by user|\[Request interrupted|The user doesn't want to proceed with this tool use/i.test(tool.output ?? ""));
+
+/** What the person answered when they declined a call. */
+export const reply = (tool: Extract<Item, { kind: "tool" }>) => (tool.status === "declined" ? /the user (?:declined this and said|wants changes to the plan): ([\s\S]*)/i.exec(tool.output ?? "")?.[1]?.trim() || null : null);
+
+/** The output is only what the agent's CLI says about a call that the person did not let run. */
+export const refusal = (output: string) => /^(error: )?the user (declined this|wants changes to the plan|doesn't want to proceed)/i.test(output);
+
+// Pairbench writes these in the name of the person, see turns.rs and watch.rs.
+export function written(text: string): { line: string; more: boolean } | null {
+  if (text.startsWith("Implement this plan:\n\n")) return { line: "Implement the plan.", more: true };
+  const line = /^(Continue\.|Continue where you left off\.|Implement the plan\.|Quick review of the changes)$|^Pull request #\d+ needs work\./.exec(text)?.[0];
+  return line ? { line, more: line !== text } : null;
+}
+
+export interface Finding { place: string; level: string; title: string; fix: string }
+
+// The same rules as findings() in crates/core/src/assist.rs.
+export function findings(block: string, complete: boolean): Finding[] | null {
+  const lines = block.split("\n").filter((line) => line.trim());
+  const list: Finding[] = [];
+  for (const [n, line] of lines.entries()) {
+    try {
+      const { place, level, title, fix = "" } = JSON.parse(line);
+      if ([place, level, title, fix].some((value) => typeof value !== "string")) throw new Error();
+      list.push({ place, level, title, fix });
+    } catch {
+      if (complete || n + 1 < lines.length) return null;
+    }
+  }
+  return list;
+}
+
+export function review(text: string): { before: string; list: Finding[]; after: string; complete: boolean } | null {
+  const open = /^```findings[ \t]*$/m.exec(text);
+  if (!open) return null;
+  const rest = text.slice(open.index + open[0].length);
+  const close = /^```[ \t]*$/m.exec(rest);
+  const list = findings(close ? rest.slice(0, close.index) : rest, !!close) ?? (close ? null : []);
+  return list && { before: text.slice(0, open.index), list, after: close ? rest.slice(close.index + close[0].length) : "", complete: !!close };
+}
 
 export const planFile = (path: string) => /(^|\/)\.claude\/plans\//.test(path);
 

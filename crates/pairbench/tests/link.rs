@@ -1,10 +1,10 @@
 use debil_core::config::{Agent, Backend};
 use debil_core::event::{Body, Mode};
-use debil_core::server::{Ask, Do, NewSession, Setup};
-use debil_core::session::When;
+use debil_core::server::{Ask, Do, NewSession, Own, Setup};
+use debil_core::session::{Update, When};
 use futures_util::{SinkExt as _, StreamExt as _};
-use pairbench::feed::{Copy, Place};
-use pairbench::wire::{Answer, FromClient, ToClient, What};
+use pairbench::feed::{Copy, Place, Step};
+use pairbench::wire::{Answer, FromClient, FromWorker, ToClient, What, WorkerInfo};
 use pairbench::{host, worker};
 use std::collections::HashMap;
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
@@ -262,12 +262,12 @@ impl Phone {
     }
 
     fn command(&self, ask: Ask) -> String {
+        self.order(What::Ask(ask))
+    }
+
+    fn order(&self, what: What) -> String {
         let id = uuid::Uuid::new_v4().to_string();
-        self.seen
-            .lock()
-            .unwrap()
-            .open
-            .push((id.clone(), What::Ask(ask)));
+        self.seen.lock().unwrap().open.push((id.clone(), what));
         self.again.notify_one();
         id
     }
@@ -557,6 +557,54 @@ async fn the_host_may_go_and_come_back() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_worker_cannot_take_the_session_of_another() {
+    let world = world().await;
+    let phone = Phone::of(&world);
+    phone.until("the worker", |s| s.online.then_some(())).await;
+    let id = phone.create(&world.dir, "Скажи 30").await;
+    let first = answered("Скажи 30", 30);
+    phone.until("the answer", has(&id, &first)).await;
+    let head = phone
+        .until("the head", |s| s.copies[&id].0.0.head.clone())
+        .await;
+
+    let hello = FromWorker::Hello {
+        token: TOKEN.into(),
+        worker: WorkerInfo {
+            name: "thief".into(),
+            ..WorkerInfo::default()
+        },
+    };
+    let update = Update {
+        session: id.clone(),
+        head: Some(head),
+        items: vec![],
+        all: true,
+    };
+    let step = FromWorker::Step(Step {
+        epoch: "thief".into(),
+        from: 0,
+        to: 1,
+        update,
+    });
+    let url = format!("ws://{}/ws/worker", world.address);
+    let (mut thief, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+    for message in [hello, step] {
+        let line = serde_json::to_string(&message).unwrap();
+        thief.send(Message::text(line)).await.unwrap();
+    }
+    thief.send(Message::Close(None)).await.unwrap();
+    while let Some(Ok(_)) = thief.next().await {}
+
+    let other = Phone::of(&world);
+    other.watch(&id);
+    other.until("the conversation", has(&id, &first)).await;
+    other.submit(&id, "Теперь 10");
+    let all = [first, answered("Теперь 10", 10)].concat();
+    other.until("the rest", has(&id, &all)).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_conversation_outlives_the_worker() {
     let mut world = world().await;
     let phone = Phone::of(&world);
@@ -592,6 +640,51 @@ async fn the_conversation_outlives_the_worker() {
     for phone in [&phone, &other] {
         phone.until("the rest", has(&id, &all)).await;
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_waits_until_the_files_are_back() {
+    let world = world().await;
+    let git = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&world.dir)
+        .status();
+    assert!(git.unwrap().success());
+    let file = world.dir.join("a.txt");
+    std::fs::write(&file, "before").unwrap();
+    let phone = Phone::of(&world);
+    phone.until("the worker", |s| s.online.then_some(())).await;
+    let id = phone.create(&world.dir, "Скажи 30").await;
+    let rests = |s: &Seen| {
+        let head = s.copies[&id].0.0.head.as_ref()?;
+        (!head.meta.in_turn).then_some(())
+    };
+    let first = answered("Скажи 30", 30);
+    phone.until("the answer", has(&id, &first)).await;
+    phone.until("the end of the turn", rests).await;
+    phone.submit(&id, "Скажи 5");
+    let both = [first.clone(), answered("Скажи 5", 5)].concat();
+    phone.until("the second answer", has(&id, &both)).await;
+    phone.until("the end of the turn", rests).await;
+    std::fs::write(&file, "after").unwrap();
+
+    let item = {
+        let seen = phone.seen.lock().unwrap();
+        let mut items = seen.copies[&id].0.0.items.iter().map(|(item, _)| item);
+        let second = items.find(|i| matches!(&i.body, Body::User(p) if p.text == "Скажи 5"));
+        second.unwrap().id.clone()
+    };
+    let back = phone.order(What::Own(Own::Rewind {
+        session: id.clone(),
+        item,
+        files: true,
+    }));
+    phone.submit(&id, "Теперь 10");
+    let answer = |s: &Seen| s.answers.get(&back).cloned();
+    assert_eq!(phone.until("the way back", answer).await, Ok(String::new()));
+    let all = [first, answered("Теперь 10", 10)].concat();
+    phone.until("the rest", has(&id, &all)).await;
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "before");
 }
 
 #[tokio::test(flavor = "multi_thread")]

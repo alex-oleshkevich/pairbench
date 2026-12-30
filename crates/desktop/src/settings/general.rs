@@ -15,7 +15,7 @@ pub fn themes() -> [(Option<ThemeMode>, &'static str, &'static str); 3] {
     ]
 }
 
-fn shortcuts() -> [(&'static str, &'static str); 17] {
+fn shortcuts() -> [(&'static str, &'static str); 18] {
     [
         ("Ctrl+K", t("Палитра команд")),
         ("Ctrl+B", t("Список сессий")),
@@ -27,10 +27,8 @@ fn shortcuts() -> [(&'static str, &'static str); 17] {
         ("Ctrl+Q", t("Закрыть окно")),
         ("Enter", t("Отправить")),
         ("Shift+Enter", t("Новая строка")),
-        (
-            "Ctrl+Enter",
-            t("Отправить сразу, сохранить замечание к строке"),
-        ),
+        ("Ctrl+Enter", t("Отправить сразу, не дожидаясь конца хода")),
+        ("Ctrl+Enter", t("Сохранить замечание к строке")),
         ("↑ ↓", t("Выбор в подсказках, меню и палитре")),
         ("Tab", t("Принять подсказку")),
         ("Esc", t("Закрыть подсказки, меню или окно")),

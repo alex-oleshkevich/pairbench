@@ -4,7 +4,7 @@ use crate::device::Device;
 use crate::feed::handed;
 use crate::files::Files;
 use crate::hub::{Hub, Tab, Told, Want};
-use crate::pull::Pull;
+use crate::pull::{self, Pull};
 use crate::terminal::Terminals;
 use crate::theme::palette;
 use crate::ui::{self, icon, muted, quiet};
@@ -57,6 +57,7 @@ pub struct Work {
     side: Option<(String, Talk)>,
     /// Tabs where something came while another one was shown.
     news: Vec<Tab>,
+    panel: Entity<pull::Panel>,
     _told: Subscription,
 }
 
@@ -77,7 +78,10 @@ impl Work {
                 this.fresh(session, changed, cx);
             }
         });
+        let panel = pull::panel(&session, &hub, cx);
+        cx.observe(&panel, |_, _, cx| cx.notify()).detach();
         let mut work = Self {
+            panel,
             session,
             hub,
             tab: Tab::Files,
@@ -205,6 +209,20 @@ impl Render for Work {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         // What is drawn is seen; a hidden working area is not drawn.
+        let alone = self.panel.read(cx).info.as_ref().is_some_and(|i| !i.remote);
+        let hub = self.hub.read(cx);
+        let android = hub.rows.get(&self.session).is_some_and(|row| {
+            let worker = hub.workers.get(&row.worker);
+            worker.is_some_and(|worker| worker.android.contains(&row.project))
+        });
+        let hidden = move |tab: Tab, current: Tab| match tab {
+            Tab::Pull => alone,
+            Tab::Device => !android && current != Tab::Device,
+            _ => false,
+        };
+        if hidden(self.tab, self.tab) {
+            self.tab = Tab::Files;
+        }
         let shown = self.tab;
         self.news.retain(|tab| *tab != shown);
         let part: Option<AnyElement> = match self.tab {
@@ -244,45 +262,55 @@ impl Render for Work {
                     .border_color(p.line)
                     .id("tabs")
                     .role(Role::TabList)
-                    .children(tabs().into_iter().chain(side).map(|(tab, name)| {
-                        let on = self.tab == tab;
-                        let new = self.news.contains(&tab);
-                        div()
-                            .h_full()
-                            .flex()
-                            .items_center()
-                            .border_b_2()
-                            .border_color(if on { p.accent } else { transparent_black() })
-                            .child(
-                                quiet(name, cx)
-                                    .label(name)
-                                    .role(Role::Tab)
-                                    .aria_selected(on)
-                                    .when(on, |this| this.text_color(p.ink))
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.turn(tab, window, cx)
-                                    })),
-                            )
-                            .when(new, |this| {
-                                this.child(
-                                    div()
-                                        .id(SharedString::from(format!("new-{name}")))
-                                        .size(px(6.))
-                                        .mr(px(4.))
-                                        .rounded_full()
-                                        .bg(p.accent)
-                                        .tooltip(ui::tip(t("Есть новое"))),
-                                )
-                            })
-                            .when(tab == Tab::Side, |this| {
-                                let close = t("Закрыть боковой чат");
-                                this.child(icon("close-beside", IconName::X, close, cx).on_click(
-                                    cx.listener(|this, _, _, cx| {
-                                        this.hub.update(cx, |hub, cx| hub.open_beside(None, cx))
-                                    }),
-                                ))
-                            })
-                    })),
+                    .children(
+                        tabs()
+                            .into_iter()
+                            .chain(side)
+                            .filter(|(tab, _)| !hidden(*tab, shown))
+                            .map(|(tab, name)| {
+                                let on = self.tab == tab;
+                                let new = self.news.contains(&tab);
+                                div()
+                                    .h_full()
+                                    .flex()
+                                    .items_center()
+                                    .border_b_2()
+                                    .border_color(if on { p.accent } else { transparent_black() })
+                                    .child(
+                                        quiet(name, cx)
+                                            .label(name)
+                                            .role(Role::Tab)
+                                            .aria_selected(on)
+                                            .when(on, |this| this.text_color(p.ink))
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.turn(tab, window, cx)
+                                            })),
+                                    )
+                                    .when(new, |this| {
+                                        this.child(
+                                            div()
+                                                .id(SharedString::from(format!("new-{name}")))
+                                                .size(px(6.))
+                                                .mr(px(4.))
+                                                .rounded_full()
+                                                .bg(p.accent)
+                                                .tooltip(ui::tip(t("Есть новое"))),
+                                        )
+                                    })
+                                    .when(tab == Tab::Side, |this| {
+                                        let close = t("Закрыть боковой чат");
+                                        this.child(
+                                            icon("close-beside", IconName::X, close, cx).on_click(
+                                                cx.listener(|this, _, _, cx| {
+                                                    this.hub.update(cx, |hub, cx| {
+                                                        hub.open_beside(None, cx)
+                                                    })
+                                                }),
+                                            ),
+                                        )
+                                    })
+                            }),
+                    ),
             )
             .child(div().flex_1().min_h_0().w_full().children(part))
     }

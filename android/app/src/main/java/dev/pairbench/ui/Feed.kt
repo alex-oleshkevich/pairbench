@@ -61,12 +61,14 @@ fun under(entries: List<Entry>): Map<String, List<Entry>> {
 
 private fun card(entry: Entry, under: Map<String, List<Entry>>) = entry.kind == "tool" && !entry.page && (entry.agent || entry.id in under)
 
+private fun planned(item: Item) = item.kind == "tool" && item.name == "ExitPlanMode"
+
 fun parts(entries: List<Entry>, under: Map<String, List<Entry>> = under(entries), cards: Map<String, String> = emptyMap()): List<Part> {
     val parts = mutableListOf<Part>()
     var deeds = mutableListOf<Entry>()
     for ((index, entry) in entries.withIndex()) {
         if (entry.parent in under) continue
-        if (entry.kind == "thought" || entry.kind == "tool" && !entry.page && entry.id !in cards && !card(entry, under)) {
+        if (entry.kind == "thought" || entry.kind == "tool" && !entry.page && entry.id !in cards && !card(entry, under) && !planned(entry.item) && reply(entry.item) == null) {
             if (deeds.isEmpty()) {
                 deeds = mutableListOf(entry)
                 parts += Part("${entry.id}/$index", deeds, true)
@@ -122,6 +124,18 @@ fun Feed(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) {
         list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.let { list.scrollToItem(index, it.size - list.layoutInfo.viewportSize.height) }
         state.jump = null
     }
+    var sent by remember(copy) { mutableStateOf(sending.map { it.id }.toSet()) }
+    val ids = sending.map { it.id }.toSet()
+    LaunchedEffect(ids) {
+        if (!sent.containsAll(ids)) {
+            follow = true
+            list.requestScrollToItem(0)
+        }
+        sent = ids
+    }
+    val born = head?.meta?.created?.takeIf { row.beside != null && it > 0 }
+    val side = born?.let { at -> copy.entries.indexOfFirst { it.item.started >= at * 1000 } }
+    val divided = side?.takeIf { it > 0 }?.let { copy.entries[it].id }
     val size = blocks.size + sending.size + (head?.requests?.size ?: 0)
     LaunchedEffect(size, head?.meta?.inTurn) {
         if (follow) list.requestScrollToItem(0)
@@ -154,23 +168,37 @@ fun Feed(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) {
                         when {
                             head?.interrupting == true -> stringResource(R.string.stopping)
                             held -> stringResource(R.string.held)
-                            else -> head?.statusLine.orEmpty().ifEmpty { stringResource(R.string.state_running) }
+                            else -> LocalContext.current.said(head?.statusLine.orEmpty()).ifEmpty { stringResource(R.string.state_running) }
                         },
                     )
                 }
             }
             items(head?.requests.orEmpty().asReversed(), { "r-${it.id}" }) { RequestCard(state, row.id, it) }
             items(sending.asReversed(), { "c-${it.id}" }) {
-                Bubble(it.message.orEmpty()) { Muted(stringResource(if (it.accepted) R.string.delivered else R.string.sending)) }
+                Bubble(mentioned(it.message.orEmpty(), link.rows)) {
+                    val away = link.workers[row.worker]?.online == false
+                    Muted(
+                        when {
+                            it.accepted && away -> stringResource(R.string.waits_worker, row.worker)
+                            it.accepted -> stringResource(R.string.delivered)
+                            link.status != dev.pairbench.Status.Open -> stringResource(R.string.goes_later)
+                            else -> stringResource(R.string.sending)
+                        },
+                    )
+                }
             }
+            if (side == -1 && copy.entries.isNotEmpty()) item("side-start") { SideStart() }
             items(shown, { it.key }, { if (it.deeds) "deeds" else it.entries[0].kind }) { part ->
                 Box(Modifier.background(if (part.entries.any { it.id in found }) colors.acs else Color.Transparent)) {
                     val first = part.entries[0]
-                    when {
-                        part.deeds -> Deeds(state, part.entries, part.entries.find { it.id in found }?.id)
-                        first.id in named -> ArtifactCard(state, row, named.getValue(first.id))
-                        card(first, under) -> Subagent(state, row, copy, first, under, found)
-                        else -> FeedItem(state, row, copy, first)
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (part.entries.any { it.id == divided }) SideStart()
+                        when {
+                            part.deeds -> Deeds(state, part.entries, part.entries.find { it.id in found }?.id)
+                            first.id in named -> ArtifactCard(state, row, named.getValue(first.id))
+                            card(first, under) -> Subagent(state, row, copy, first, under, found)
+                            else -> FeedItem(state, row, copy, first)
+                        }
                     }
                 }
             }
@@ -191,6 +219,15 @@ fun Feed(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) {
 }
 
 @Composable
+private fun SideStart() {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Rule(Modifier.weight(1f))
+        Muted(stringResource(R.string.side_starts), Modifier.padding(horizontal = 8.dp))
+        Rule(Modifier.weight(1f))
+    }
+}
+
+@Composable
 private fun Bubble(text: String, modifier: Modifier = Modifier, under: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth(), Arrangement.End) {
         Column(Modifier.widthIn(max = 520.dp).padding(start = 40.dp).clip(RoundedCornerShape(12.dp)).background(colors.bg).then(modifier).padding(horizontal = 14.dp, vertical = 10.dp)) {
@@ -204,6 +241,10 @@ private fun Bubble(text: String, modifier: Modifier = Modifier, under: @Composab
 @Composable
 private fun FeedItem(state: State, row: Row, copy: Copy, entry: Entry) {
     val item = entry.item
+    if (item.kind == "user" && item.text == "/compact") return Muted(stringResource(R.string.compacting))
+    if (item.kind == "user" && item.text == "Keep working on the goal") return Muted(stringResource(R.string.goal_goes_on))
+    val auto = if (item.kind == "user") written(item.text) else null
+    if (auto != null) return Written(LocalContext.current.said(auto.first), item.text.takeIf { auto.second })
     when (item.kind) {
         "user" -> {
             var menu by remember { mutableStateOf(false) }
@@ -211,13 +252,12 @@ private fun FeedItem(state: State, row: Row, copy: Copy, entry: Entry) {
             val known = copy.head?.meta?.snapshots?.containsKey(item.id) == true
             fun rewrite(files: Boolean) {
                 menu = false
-                state.link.rewind(row.id, item.id, files)
-                state.insert = Insert(row.id, item.text, item.images, carried(item.context).first)
+                state.insert = Insert(row.id, item.text, item.images, carried(item.context).first, Rewrite(item.id, files))
             }
             var whole by rememberSaveable(item.id) { mutableStateOf(false) }
             val short = remember(item.text) { folded(item.text) }
             Box {
-                Bubble(if (whole) item.text else short, Modifier.combinedClickable(onLongClick = { menu = true }) { menu = true }) {
+                Bubble(mentioned(if (whole) item.text else short, state.link.rows), Modifier.combinedClickable(onLongClick = { menu = true }) { menu = true }) {
                     if (short != item.text) TextButton({ whole = !whole }) { Text(stringResource(if (whole) R.string.show_less else R.string.show_full)) }
                     if (item.images.isNotEmpty()) Muted(pluralStringResource(R.plurals.images, item.images.size, item.images.size))
                 }
@@ -228,8 +268,19 @@ private fun FeedItem(state: State, row: Row, copy: Copy, entry: Entry) {
                 }
             }
         }
-        "tool" -> shownPage(item)?.let { Shown(it) }
-        "assistant" -> if (item.text.isNotEmpty()) Markdown(item.text, state::show)
+        "tool" -> {
+            val answer = reply(item)
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (planned(item)) PlanCard(state, item)
+                else if (answer != null) Deed(item, false)
+                else shownPage(item)?.let { Shown(it) }
+                answer?.let { Bubble(it) }
+            }
+        }
+        "assistant" -> {
+            val found = remember(item.text) { reviewed(item.text) }
+            if (found != null) Review(state, row, found) else if (item.text.isNotEmpty()) Markdown(item.text, state::show)
+        }
         "notice" -> if (item.id.startsWith("handoff-") && " handed over to " in item.text) {
             val (from, to) = item.text.split(" handed over to ", limit = 2)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -237,10 +288,84 @@ private fun FeedItem(state: State, row: Row, copy: Copy, entry: Entry) {
                 Muted(stringResource(R.string.handoff, from, to), Modifier.padding(horizontal = 8.dp))
                 Rule(Modifier.weight(1f))
             }
+        } else if (item.text.startsWith(RECAP)) {
+            Written(stringResource(R.string.got_recap), item.text.removePrefix(RECAP).trim())
         } else {
-            Text(LocalContext.current.said(item.text), color = when (item.level) { "error" -> colors.er; "warning" -> colors.wa; else -> colors.mu }, style = MaterialTheme.typography.bodySmall)
+            val spent = LIMIT.matchEntire(item.text)?.groupValues?.get(1)?.toDoubleOrNull()
+            val context = LocalContext.current
+            Text(spent?.let { stringResource(R.string.spent_limit, money(it, context.language)) } ?: context.said(item.text), color = when (item.level) { "error" -> colors.er; "warning" -> colors.wa; else -> colors.mu }, style = MaterialTheme.typography.bodySmall)
         }
         else -> Unit
+    }
+}
+
+/** An approved or refused plan stays; while it is asked about, the request shows it. */
+@Composable
+private fun PlanCard(state: State, item: Item) {
+    val text = ((item.input as? JsonObject)?.get("plan") as? JsonPrimitive)?.content ?: return
+    if (item.status == "running") return
+    var open by rememberSaveable(item.id) { mutableStateOf(false) }
+    Card {
+        Row(Modifier.fillMaxWidth().clickable { open = !open }.heightIn(min = 48.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Mark(if (open) Glyph.Chevron else Glyph.Right, 14.dp, colors.mu)
+            Text(stringResource(R.string.plan), Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
+            when {
+                stopped(item) -> Muted(stringResource(R.string.plan_stopped))
+                item.status == "declined" -> Text(stringResource(R.string.plan_declined), color = colors.wa, style = MaterialTheme.typography.bodySmall)
+                else -> Status(item.status)
+            }
+        }
+        if (open) Box(Modifier.padding(12.dp)) { Markdown(text, state::show) }
+    }
+}
+
+private const val RECAP = "What the main session is about:"
+private val LIMIT = Regex("""Stopped, because this session has reached its limit of \$([\d.]+)""")
+
+/** A line that Pairbench wrote, with the whole text under it if there is more. */
+@Composable
+private fun Written(line: String, more: String?) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Column {
+        if (more == null) Muted(line)
+        else Row(Modifier.fillMaxWidth().clickable { open = !open }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Mark(if (open) Glyph.Chevron else Glyph.Right, 14.dp, colors.mu)
+            Muted(line, Modifier.padding(start = 8.dp))
+        }
+        if (open && more != null) Muted(plain(more), Modifier.padding(start = 22.dp))
+    }
+}
+
+@Composable
+private fun Review(state: State, row: Row, found: Reviewed) {
+    val ask = stringResource(R.string.fix_review)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (found.before.isNotBlank()) Markdown(found.before, state::show)
+        for (one in found.list) Card {
+            Column(Modifier.padding(12.dp, 4.dp, 12.dp, 10.dp)) {
+                val at = Regex("""^(.*?)(?::(\d+)(?:-\d+)?)?$""").find(one.place)
+                Row(
+                    Modifier.fillMaxWidth().clickable { at?.let { state.show(it.groupValues[1], it.groupValues[2].toIntOrNull()) } }.heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(plain(one.place), Modifier.weight(1f), colors.ac, style = MaterialTheme.typography.labelLarge)
+                    val (word, color) = when (one.level) {
+                        "high" -> stringResource(R.string.level_high) to colors.er
+                        "medium" -> stringResource(R.string.level_medium) to colors.wa
+                        "low" -> stringResource(R.string.level_low) to colors.mu
+                        else -> plain(one.level) to colors.mu
+                    }
+                    Text(word, Modifier.padding(start = 8.dp), color, style = MaterialTheme.typography.bodySmall)
+                }
+                Text(plain(one.title), style = MaterialTheme.typography.bodyMedium)
+                if (one.fix.isNotEmpty()) Muted(plain(one.fix), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        if (found.complete && found.list.isNotEmpty()) Secondary(stringResource(R.string.fix)) {
+            val lines = found.list.map { "- ${it.place}: ${it.title}" + if (it.fix.isEmpty()) "" else "\n  ${it.fix}" }
+            state.tell(row.id, plain((listOf(ask) + lines).joinToString("\n")))
+        }
+        if (found.after.isNotBlank()) Markdown(found.after, state::show)
     }
 }
 
@@ -270,7 +395,7 @@ private fun Subagent(state: State, row: Row, copy: Copy, entry: Entry, under: Ma
                 Mark(if (open) Glyph.Chevron else Glyph.Right, 14.dp, colors.mu)
                 Muted(stringResource(R.string.subagent))
                 Text(item.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (item.status == "done") Muted(stringResource(R.string.tool_done)) else Status(item.status)
+                if (item.status == "done") Muted(stringResource(R.string.tool_done)) else Status(if (stopped(item)) "stopped" else item.status)
             }
             steps.lastOrNull()?.let { last ->
                 val step = last.item
@@ -317,7 +442,7 @@ private fun Deeds(state: State, entries: List<Entry>, wanted: String?) {
     LaunchedEffect(wanted) { if (entries.any { it.id == wanted }) open = true }
     val tools = entries.filter { it.kind == "tool" }.map { it.item }
     val running = tools.lastOrNull { it.status == "running" }
-    val failed = tools.count { it.status == "failed" }
+    val failed = tools.count { it.status == "failed" && !stopped(it) }
     Column {
         Row(
             Modifier.clip(RoundedCornerShape(8.dp)).clickable { open = !open }.heightIn(min = 48.dp),
@@ -328,14 +453,19 @@ private fun Deeds(state: State, entries: List<Entry>, wanted: String?) {
                 Dot(colors.ac)
                 Muted(called(running), Modifier.weight(1f, false), lines = 1)
             } else {
-                val files = tools.filter { it.tool == "edit" }.map { it.title }.toSet().size
-                val commands = tools.count { it.tool == "execute" }
-                val rest = tools.count { it.tool != "edit" && it.tool != "execute" }
+                val done = tools.filter { it.status != "declined" && it.status != "failed" && !stopped(it) }
+                val files = done.filter { it.tool == "edit" && !planFile(it.title) }.map { it.title }.toSet().size
+                val commands = done.count { it.tool == "execute" }
+                val rest = done.count { it.tool != "edit" && it.tool != "execute" }
+                val declined = tools.filter { it.status == "declined" }
+                val halted = tools.filter { stopped(it) }
                 val summary = listOfNotNull(
                     if (files > 0) pluralStringResource(R.plurals.changed_files, files, files) else null,
                     if (commands > 0) pluralStringResource(R.plurals.commands, commands, commands) else null,
                     if (rest > 0) pluralStringResource(R.plurals.actions, rest, rest) else null,
-                ).joinToString(", ").ifEmpty { stringResource(R.string.thoughts) }
+                    if (declined.isNotEmpty()) pluralStringResource(if (declined.all { it.tool == "execute" }) R.plurals.declined_commands else R.plurals.declined_actions, declined.size, declined.size) else null,
+                    if (halted.isNotEmpty()) pluralStringResource(if (halted.all { it.tool == "execute" }) R.plurals.stopped_commands else R.plurals.stopped_actions, halted.size, halted.size) else null,
+                ).joinToString(", ").ifEmpty { if (failed > 0) "" else stringResource(R.string.thoughts) }
                 Muted(summary.replaceFirstChar(Char::uppercase), Modifier.weight(1f, false))
                 if (failed > 0) Text(stringResource(R.string.failed_count, failed), color = colors.er, style = MaterialTheme.typography.bodySmall)
             }
@@ -358,12 +488,12 @@ private fun Deed(item: Item, wanted: Boolean) {
             Muted(if (thought) stringResource(R.string.thinking) else if (asked) stringResource(R.string.question) else item.name)
             Spacer(Modifier.width(8.dp))
             Text(if (thought) "" else if (asked) question(item).orEmpty() else item.title, Modifier.weight(1f), fontFamily = if (asked) null else Mono, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Status(item.status)
+            Status(if (stopped(item)) "stopped" else item.status)
         }
         if (open) {
             if (thought) Muted(item.text, Modifier.padding(12.dp, 0.dp, 12.dp, 10.dp), MaterialTheme.typography.bodyMedium)
             item.diff?.takeIf { it.isNotEmpty() }?.let { Code(it, diff = true) }
-            item.output?.takeIf { it.isNotEmpty() }?.let { Code(it.takeLast(20_000)) }
+            item.output?.takeIf { it.isNotEmpty() && !((stopped(item) || item.status != "done") && refusal(it)) }?.let { Code(it.takeLast(20_000)) }
         }
     }
 }
@@ -422,7 +552,8 @@ fun RequestCard(state: State, session: String, request: Request) {
                     Secondary(stringResource(R.string.deny), Modifier.fillMaxWidth()) { answer(Answer.deny()) }
                 }
             } else if (kind.kind == "questions") {
-                Questions(kind.questions, { answer(Answer.questions(it)) }) { answer(Answer.deny()) }
+                val secretly = kind.questions.any { it.secret }
+                Questions(kind.questions, { state.link.to(session, Do.answer(request.id, Answer.questions(it)), secret = secretly) }) { answer(Answer.deny()) }
             } else {
                 if (kind.shown.isNotEmpty()) {
                     Box(Modifier.heightIn(max = 240.dp).clip(RoundedCornerShape(8.dp)).background(colors.sf)) {
@@ -435,13 +566,20 @@ fun RequestCard(state: State, session: String, request: Request) {
                         }
                     }
                 }
+                var instead by rememberSaveable(request.id) { mutableStateOf("") }
+                val words = instead.trim()
+                if (kind.kind == "plan") Muted(stringResource(R.string.then_edits))
+                if (request.options.isEmpty()) Field(instead, { instead = it }, stringResource(R.string.instead))
                 if (request.options.isNotEmpty()) {
                     for (option in request.options) {
-                        if (option.allows) Primary(plain(option.label), Modifier.fillMaxWidth()) { answer(Answer.option(option.id)) }
-                        else Secondary(plain(option.label), Modifier.fillMaxWidth()) { answer(Answer.option(option.id)) }
+                        if (option.allows) Primary(plain(context.said(option.label)), Modifier.fillMaxWidth()) { answer(Answer.option(option.id)) }
+                        else Secondary(plain(context.said(option.label)), Modifier.fillMaxWidth()) { answer(Answer.option(option.id)) }
                     }
+                } else if (words.isNotEmpty()) {
+                    Primary(stringResource(R.string.deny_reply), Modifier.fillMaxWidth()) { answer(Answer.deny(words)) }
+                    Secondary(stringResource(if (kind.kind == "plan") R.string.implement else R.string.allow), Modifier.fillMaxWidth()) { answer(Answer.allow()) }
                 } else {
-                    Primary(stringResource(R.string.allow), Modifier.fillMaxWidth()) { answer(Answer.allow()) }
+                    Primary(stringResource(if (kind.kind == "plan") R.string.implement else R.string.allow), Modifier.fillMaxWidth()) { answer(Answer.allow()) }
                     if (kind.kind != "plan") Secondary(stringResource(R.string.allow_session), Modifier.fillMaxWidth()) { answer(Answer.allow(), true) }
                     Secondary(stringResource(R.string.deny), Modifier.fillMaxWidth()) { answer(Answer.deny()) }
                 }
@@ -493,7 +631,7 @@ private fun Failed(state: State, row: Row, copy: Copy, why: String, sending: Boo
     val now = now()
     val due = plan?.what?.takeIf { it.first > now }
     val reset = reset(copy.head?.limits.orEmpty(), now)
-    LaunchedEffect(row.id) { state.later(row, null) }
+    LaunchedEffect(row.id, state.link.status) { state.later(row, null) }
     Card(border = colors.wa, fill = colors.was) {
         Column(Modifier.padding(12.dp), Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.turn_failed), style = MaterialTheme.typography.titleMedium)
@@ -542,9 +680,13 @@ private fun Questions(questions: List<Question>, send: (List<List<String>>) -> U
                 if (on) Mark(Glyph.Check, 18.dp, colors.ac)
             }
         }
-        Field(own[n].orEmpty(), { own[n] = it; if (!question.multiple) chosen.remove(n) }, stringResource(R.string.own_answer))
+        Field(
+            own[n].orEmpty(), { own[n] = it; if (!question.multiple) chosen.remove(n) }, stringResource(R.string.own_answer), secret = question.secret,
+            keyboard = if (question.secret) KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false) else KeyboardOptions.Default,
+        )
     }
-    Primary(stringResource(R.string.answer), Modifier.fillMaxWidth()) { send(answers(questions.size, chosen, own, questions.indices.filter { questions[it].multiple }.toSet())) }
+    val given = answers(questions.size, chosen, own, questions.indices.filter { questions[it].multiple }.toSet())
+    Primary(stringResource(R.string.answer), Modifier.fillMaxWidth(), given.any { it.isNotEmpty() }) { send(given) }
     Secondary(stringResource(R.string.skip), Modifier.fillMaxWidth(), onClick = skip)
 }
 
@@ -597,11 +739,17 @@ fun Markdown(text: String, open: (String, Int?) -> Unit, modifier: Modifier = Mo
                 is Block.Heading -> Text(styled(block.spans), style = if (block.level <= 2) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall)
                 is Block.Code -> Column(Modifier.clip(RoundedCornerShape(8.dp)).background(colors.bg)) {
                     val context = LocalContext.current
-                    Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Muted(block.language, Modifier.weight(1f), lines = 1)
-                        Tap(Glyph.Copy, stringResource(R.string.copy)) { context.copy(block.text) }
+                    val button = @Composable { Tap(Glyph.Copy, stringResource(R.string.copy)) { context.copy(block.text) } }
+                    if (block.language.isEmpty()) Row {
+                        Box(Modifier.weight(1f)) { Code(block.text) }
+                        button()
+                    } else {
+                        Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Muted(block.language, Modifier.weight(1f), lines = 1)
+                            button()
+                        }
+                        Code(block.text)
                     }
-                    Code(block.text)
                 }
                 is Block.Entry -> Row(Modifier.padding(start = (block.depth * 16).dp)) {
                     Text(block.marker, Modifier.widthIn(min = 20.dp).padding(end = 4.dp), colors.mu, style = MaterialTheme.typography.bodyLarge)
