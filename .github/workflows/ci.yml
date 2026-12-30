@@ -111,3 +111,26 @@ jobs:
         run: |
           case $TAG in *-*) pre=--prerelease ;; *) pre= ;; esac
           gh release create "$TAG" pairbench-*.tar.gz --verify-tag --generate-notes $pre
+
+  # A job of its own, so it can be run again alone. A pre-release does not move the live version.
+  record:
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+    needs: release
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      # The log of this repository is public and Denrei's answers hold internal notes: print none of them.
+      - env:
+          DENREI_API_KEY: ${{ secrets.DENREI_API_KEY }}
+          TAG: ${{ github.ref_name }}
+          RELEASES: https://denrei.dev/api/workspaces/alexo/projects/01a2c3de-53c2-77dc-a948-67a6fd131818/releases
+        run: |
+          [ -n "$DENREI_API_KEY" ] || { echo "No DENREI_API_KEY, the release is not recorded."; exit 0; }
+          version=${TAG#v}
+          [ -n "$version" ] || { echo "The tag $TAG holds no version."; exit 1; }
+          auth="Authorization: Bearer $DENREI_API_KEY"
+          releases=$(curl -fsS -H "$auth" --get --data-urlencode "version=$version" "$RELEASES")
+          id=$(printf '%s' "$releases" | jq -er --arg v "$version" \
+            'if length == 1 and (.[0].version | ascii_downcase) == ($v | ascii_downcase)
+             then .[0].release_id else error("Expected one release with this version") end')
+          curl -fsS -o /dev/null -H "$auth" -H 'Content-Type: application/json' --data '{}' "$RELEASES/$id/ship"

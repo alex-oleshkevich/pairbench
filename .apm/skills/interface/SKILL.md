@@ -5,7 +5,7 @@ description: What may stand on a Pairbench screen, how it is worded, and how the
 
 # Interface
 
-The owner wants it dense like Zed, professional, and clear without explanation. `docs/PLAN.md` section 4 holds the seven rules and the sizes; `docs/mockups` holds the screens. The web client is the model for the other two.
+The owner wants it dense like Zed, professional, and clear without explanation. Section 4 of the plan (Denrei page «Pairbench: план») holds the seven rules and the sizes; `docs/mockups` holds the screens. The web client is the model for the other two.
 
 For each element, in this order:
 
