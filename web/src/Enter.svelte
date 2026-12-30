@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { pair } from "./api";
-  import { link } from "./link.svelte";
+  import { link, PAIR } from "./link.svelte";
   import { t } from "./words";
 
   let code = $state(link.code);
@@ -24,6 +24,7 @@
   async function enter(event?: SubmitEvent) {
     event?.preventDefault();
     choosing = false;
+    sessionStorage.removeItem(PAIR);
     const text = code.replace(/\s/g, "");
     busy = true;
     error = "";
