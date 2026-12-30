@@ -65,6 +65,10 @@ fn main() {
         ("a_crash_shows_stderr", a_crash_shows_stderr),
         ("quitting_leaves_no_agents", quitting_leaves_no_agents),
         (
+            "codex_ends_a_command_only_when_it_is_told_to",
+            codex_ends_a_command_only_when_it_is_told_to,
+        ),
+        (
             "codex_approval_and_every_request_answered",
             codex_approval_and_every_request_answered,
         ),
@@ -411,6 +415,11 @@ impl Run {
                 _ => {}
             }
         }
+    }
+
+    fn next_tool(&mut self) {
+        let is_tool = |event: &Event| matches!(event, Event::Item(item) if matches!(item.body, Body::Tool(_)));
+        while !is_tool(&self.next()) {}
     }
 
     fn stopped(&mut self) -> Option<String> {
@@ -806,6 +815,43 @@ fn one_subagent_can_be_stopped() {
 }
 
 // ---- Codex ----
+
+fn codex_ends_a_command_only_when_it_is_told_to() {
+    let mut run = start(agent(Backend::Codex, "codex"), |_| {});
+    let status = |run: &Run| {
+        run.seen.iter().rev().find_map(|e| match e {
+            Event::Item(Item {
+                body: Body::Tool(tool),
+                ..
+            }) => Some(tool.status),
+            _ => None,
+        })
+    };
+    let tasks = |run: &mut Run, count: usize| loop {
+        if let Event::Tasks { tasks } = run.next()
+            && tasks.len() == count
+        {
+            break tasks;
+        }
+    };
+    run.prompt("command");
+    run.next_tool();
+    run.send(Command::Interrupt);
+    assert_eq!(run.end(), TurnEnd::Interrupted);
+    tasks(&mut run, 0);
+    run.next_tool();
+    assert_eq!(status(&run), Some(ToolStatus::Stopped));
+
+    run.prompt("server");
+    let left = tasks(&mut run, 1);
+    assert_eq!((&*left[0].title, left[0].agent), ("serve", false));
+    assert_eq!(status(&run), Some(ToolStatus::Done));
+    assert_eq!(run.end(), TurnEnd::Completed);
+    run.send(Command::StopTask(left[0].id.clone()));
+    tasks(&mut run, 0);
+    run.next_tool();
+    assert_eq!(status(&run), Some(ToolStatus::Stopped));
+}
 
 fn codex_approval_and_every_request_answered() {
     let mut run = start(agent(Backend::Codex, "codex"), |spec| {
@@ -3386,6 +3432,10 @@ fn fake_codex(lines: Lines) {
             .extend(extra.as_object().unwrap().clone());
         json!({ "method": method, "params": params })
     };
+    let shell = |status: &str| {
+        json!({ "item": { "type": "commandExecution", "id": "c", "processId": "7",
+            "command": "/bin/bash -lc serve", "status": status } })
+    };
     let (mut roots, mut wide, mut config) = (Value::Null, false, Value::Null);
     while let Some(frame) = lines.next() {
         let id = frame["id"].clone();
@@ -3405,6 +3455,10 @@ fn fake_codex(lines: Lines) {
                 "approvalPolicy": frame["params"]["approvalPolicy"], "approvalsReviewer": frame["params"]["approvalsReviewer"],
                 "sandbox": { "type": "workspaceWrite" } } }),
             ),
+            "thread/backgroundTerminals/terminate" => {
+                assert_eq!(frame["params"], json!({ "threadId": "th", "processId": "7" }));
+                out(turn("item/completed", shell("failed")));
+            }
             "config/read" => {
                 out(json!({ "id": id, "result": { "config": { "mcp_servers": { "known": {} } } } }))
             }
@@ -3444,6 +3498,15 @@ fn fake_codex(lines: Lines) {
                             json!({ "itemId": "i", "command": "/bin/bash -lc 'ls -la'", "cwd": "/w" }),
                         );
                         say(answer["result"].to_string());
+                    }
+                    word @ ("command" | "server") => {
+                        out(turn("item/started", shell("inProgress")));
+                        if word == "command" {
+                            assert_eq!(lines.next().unwrap()["method"], "turn/interrupt");
+                            let end = json!({ "turn": { "id": "tu", "status": "interrupted" } });
+                            out(turn("turn/completed", end));
+                            continue;
+                        }
                     }
                     "folders" => say(roots[1].to_string()),
                     "told" => say(json!({ "config": config, "turn": frame["params"] }).to_string()),
