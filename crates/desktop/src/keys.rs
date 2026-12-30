@@ -329,7 +329,10 @@ impl Keys {
 
     /// The text with names in place of the keys. Nothing if there is no key in it.
     pub fn swap(&self, text: &str, cx: &mut App) -> Option<String> {
+        let there = self.input.read(cx).value();
         let all = self.all(cx);
+        // One that is gone from the box stays for an undo, unless the vault has it.
+        all.retain(|held| !held.saved || names(&there, &held.key.name));
         let known: Vec<_> = all
             .iter()
             .map(|held| (held.key.name.clone(), held.key.value.clone()))

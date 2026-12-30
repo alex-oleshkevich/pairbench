@@ -73,6 +73,7 @@
   .two { padding-block: 4px; flex-direction: column; align-items: start; gap: 0; }
   .head { padding: 4px 9px; }
   .note { flex-wrap: wrap; }
+  .note .grow { flex-basis: 220px; }
   .note button { text-decoration: underline; }
   @media (pointer: coarse) {
     .note button { min-height: 44px; min-width: 44px; }

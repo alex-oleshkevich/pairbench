@@ -15,8 +15,9 @@ const usable = (secret: Secret, project: string) => !secret.projects.length || s
 
 export const heldIn = (owner: string, text: string) => (held.get(owner) ?? []).filter((key) => names(text, key.name));
 
-export function swap(owner: string, text: string): string {
-  const old = held.get(owner) ?? [];
+/** `there` is what the box has now. A key that is gone from it stays for an undo, unless the vault has it. */
+export function swap(owner: string, text: string, there: string): string {
+  const old = (held.get(owner) ?? []).filter((key) => !key.saved || names(there, key.name));
   const taken = takeKeys(text, new Map(old.map((key) => [key.name, key.value])));
   if (taken.keys.length) held.set(owner, [...old, ...taken.keys.map((key) => ({ ...key, secret: how(key, !key.site) }))]);
   return taken.text;

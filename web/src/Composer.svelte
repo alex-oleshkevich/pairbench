@@ -366,7 +366,7 @@
       const whole = event.clipboardData?.getData("text/plain") ?? "";
       const asIs = raw;
       raw = false;
-      const next = asIs ? whole : swap(row.id, whole);
+      const next = asIs ? whole : swap(row.id, whole, text);
       if (next === whole) return;
       event.preventDefault();
       const only = held.get(row.id)?.find((key) => mentioned(key.name) === next.trim());

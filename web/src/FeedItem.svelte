@@ -174,7 +174,7 @@
 <style>
   .me { align-self: flex-end; max-width: 84%; padding: 7px 10px; border-radius: 7px; background: var(--bg); }
   .me { position: relative; justify-self: end; }
-  .key { display: inline-flex; align-items: center; gap: 4px; padding: 0 5px; border: 1px solid var(--ln); border-radius: 4px; background: var(--sf); font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+  .key { display: inline-flex; vertical-align: middle; align-items: center; gap: 4px; padding: 0 5px; border: 1px solid var(--ln); border-radius: 4px; background: var(--sf); font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
   .again { position: absolute; right: 100%; top: 2px; padding-right: 4px; opacity: 0; white-space: normal; }
   .me:hover .again, .again:focus-within { opacity: 1; }
   @media (hover: none) { .again { opacity: .6; } }

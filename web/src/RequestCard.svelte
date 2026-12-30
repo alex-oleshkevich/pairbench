@@ -195,6 +195,7 @@
   pre { max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
   .row { flex-wrap: wrap; }
   .value { flex-wrap: nowrap; }
+  form a { color: var(--ac); }
   .plan { max-height: 40vh; overflow: auto; overflow-wrap: anywhere; }
   form { display: grid; gap: 8px; }
   label { display: grid; gap: 4px; font-size: 12px; font-weight: 500; }

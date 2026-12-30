@@ -42,7 +42,8 @@ class PastedKeys(private val state: State) {
     /** The text after a change, with names in place of the keys that were pasted. Null if there were none. */
     fun swap(owner: String, keys: Keys, old: String, new: TextFieldValue): TextFieldValue? {
         val part = insertedIn(old, new.text) ?: return null
-        val held = all[owner].orEmpty()
+        // One that is gone from the box stays, as the keyboard may undo, unless the vault has it.
+        val held = all[owner].orEmpty().filter { !it.saved || namesSecret(old, it.key.name) }
         val (text, found) = keys.take(new.text.substring(part), held.associate { it.key.name to it.key.value })
         if (text == new.text.substring(part)) return null
         all[owner] = held + found.map { PastedKey(it, how(it, it.site.isEmpty())) }

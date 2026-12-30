@@ -164,7 +164,7 @@
 
   function pasted(event: ClipboardEvent) {
     const whole = event.clipboardData?.getData("text/plain") ?? "";
-    const next = raw ? whole : swap(DRAFT, whole);
+    const next = raw ? whole : swap(DRAFT, whole, text);
     raw = false;
     if (next === whole) return;
     event.preventDefault();
