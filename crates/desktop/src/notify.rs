@@ -40,7 +40,12 @@ fn tell_flow(hub: Entity<Hub>, worker: String, failed: bool, window: &mut Window
     let run = flows::news(hub.read(cx).api.clone(), worker.clone(), failed);
     window
         .spawn(cx, async move |cx| {
-            let run = run.await;
+            let run = match run.await {
+                Ok(Some(run)) => Some(run),
+                // Somebody has dealt with it on another device.
+                Ok(None) => return,
+                Err(_) => None,
+            };
             let title = match failed {
                 true => t("Воркфлоу не выполнен"),
                 false => t("Воркфлоу ждёт ответа"),
@@ -51,9 +56,8 @@ fn tell_flow(hub: Entity<Hub>, worker: String, failed: bool, window: &mut Window
                 None => worker.clone(),
             };
             let open = move |cx: &mut App| {
-                if let Some(run) = &run {
-                    flows::choose(worker.clone(), run.id.clone(), cx);
-                }
+                let run = run.as_ref().map(|run| (worker.clone(), run.id.clone()));
+                flows::choose(run, cx);
                 hub.update(cx, |hub, cx| {
                     hub.want(Want::Screen(Some(Screen::Flows)), cx)
                 });

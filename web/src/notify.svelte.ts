@@ -46,9 +46,11 @@ link.heardWorker = async (worker, old) => {
   const what = flowNews(old, worker);
   if (!notify.on || !what || (!document.hidden && view.screen === "flows")) return;
   const title = what === "waiting" ? t("Воркфлоу ждёт ответа") : t("Воркфлоу не выполнен");
-  const run = await askWorker(worker.name, "flows", null).then(({ runs }) => newsRun(runs, what), () => undefined);
+  const run = await askWorker(worker.name, "flows", null).then(({ runs }) => newsRun(runs, what) ?? null, () => undefined);
+  // Somebody has dealt with it on another device.
+  if (run === null) return;
   show(title, run?.flow.name || run?.file || worker.name, `flows ${worker.name}`, () => {
-    if (run) openRun(worker.name, run.id);
+    openRun(worker.name, run?.id);
     view.settings = null;
     view.screen = "flows";
   });

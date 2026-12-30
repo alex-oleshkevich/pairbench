@@ -62,7 +62,7 @@ test("a workflow that newly waits or failed is told once", () => {
 
 test("the news of a workflow is about its last run in that state", () => {
   const run = (id: string, state: FlowRun["state"], since: number, to?: number) => ({ id, state, since, done: to ? [{ to }] : [] }) as unknown as FlowRun;
-  const runs = [run("late", "failed", 1, 9), run("early", "failed", 5, 6), run("asks", "waiting", 7), run("broken", "interrupted", 8), run("goes", "running", 10)];
+  const runs = [run("late", "failed", 1, 9), run("early", "failed", 5, 6), run("asks", "waiting", 7), run("broken", "interrupted", 8), run("goes", "running", 10), { ...run("known", "failed", 11), seen: true }];
   assert.equal(newsRun(runs, "failed")?.id, "late");
   assert.equal(newsRun(runs, "waiting")?.id, "broken");
   assert.equal(newsRun([], "failed"), undefined);

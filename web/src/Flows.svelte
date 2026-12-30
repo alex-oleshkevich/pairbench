@@ -9,8 +9,8 @@
 
   let kept = $state.raw<Selected | null>(null);
 
-  export function openRun(worker: string, id: string) {
-    kept = { kind: "run", worker, id };
+  export function openRun(worker: string, id?: string) {
+    kept = id ? { kind: "run", worker, id } : null;
   }
 
   /** Edits that are not saved yet, so that looking elsewhere does not lose them. */

@@ -90,9 +90,9 @@ export function flowNews(old: Worker | undefined, now: Worker): "waiting" | "fai
 }
 
 export function newsRun(runs: FlowRun[], what: "waiting" | "failed"): FlowRun | undefined {
-  const states = what === "failed" ? ["failed"] : ["waiting", "interrupted"];
+  const asks = (run: FlowRun) => (what === "failed" ? run.state === "failed" && !run.seen : run.state === "waiting" || run.state === "interrupted");
   const at = (run: FlowRun) => Math.max(run.since, run.done.at(-1)?.to ?? 0);
-  return runs.filter((run) => states.includes(run.state)).sort((a, b) => at(b) - at(a))[0];
+  return runs.filter(asks).sort((a, b) => at(b) - at(a))[0];
 }
 
 export function sideStart(entries: { item: Item }[], created: number): number | null {
