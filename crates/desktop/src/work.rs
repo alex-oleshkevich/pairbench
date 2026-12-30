@@ -102,6 +102,10 @@ impl Work {
         work
     }
 
+    pub fn side_chat(&self) -> Option<&Talk> {
+        self.side.as_ref().map(|(_, talk)| talk)
+    }
+
     /// Follows the side chat of the hub.
     pub fn beside(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let beside = self.hub.read(cx).beside.clone();

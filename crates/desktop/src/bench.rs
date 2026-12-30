@@ -67,6 +67,7 @@ pub struct Talk {
     feed: Entity<Feed>,
     requests: Entity<Requests>,
     composer: Entity<Composer>,
+    focus: FocusHandle,
 }
 
 impl Talk {
@@ -76,11 +77,13 @@ impl Talk {
             feed: cx.new(|cx| Feed::new(own().0, own().1, window, cx)),
             requests: cx.new(|cx| Requests::new(own().0, own().1, window, cx)),
             composer: cx.new(|cx| Composer::new(own().0, own().1, window, cx)),
+            focus: cx.focus_handle(),
         }
     }
 
     pub fn view(&self) -> Div {
         v_flex()
+            .track_focus(&self.focus)
             .size_full()
             .min_w_0()
             .child(div().flex_1().min_h_0().child(self.feed.clone()))
@@ -129,8 +132,15 @@ impl Bench {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let _lost = cx.on_focus_lost(window, |this, window, cx| {
+            let left = window.focus_lost_restore_target(cx);
             let to = match &this.page {
-                Page::Session { talk, .. } => talk.composer.focus_handle(cx),
+                Page::Session { talk, work } => {
+                    let side = work
+                        .read(cx)
+                        .side_chat()
+                        .filter(|side| left.is_some_and(|left| side.focus.contains(&left, window)));
+                    side.unwrap_or(talk).composer.focus_handle(cx)
+                }
                 _ => this.focus.clone(),
             };
             to.focus(window, cx);
