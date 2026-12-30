@@ -13,7 +13,7 @@ use axum::routing::{any, post};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use debil_core::bridge::HOST;
 use debil_core::customize::{McpConfig, McpServer, Scope};
-use debil_core::event::{self, Body, Channel, Event, Mode, Prompt, Request, RequestKind, TurnEnd};
+use debil_core::event::{self, Channel, Event, Mode, Prompt, Request, RequestKind, TurnEnd};
 use debil_core::provider::supported_modes;
 use debil_core::server::{Ask, Do, NewSession, Own, Place};
 use debil_core::session::When;
@@ -107,15 +107,15 @@ fn covered(mut event: Event, hidden: &[String]) -> Event {
     };
     match &mut event {
         Event::Item(item) => match &mut item.body {
-            Body::User(prompt) => {
+            event::Body::User(prompt) => {
                 hide(&mut prompt.text);
                 hide(&mut prompt.context);
                 prompt.goal.iter_mut().for_each(hide);
             }
-            Body::Assistant { text } | Body::Thought { text } | Body::Notice { text, .. } => {
-                hide(text)
-            }
-            Body::Tool(tool) => {
+            event::Body::Assistant { text }
+            | event::Body::Thought { text }
+            | event::Body::Notice { text, .. } => hide(text),
+            event::Body::Tool(tool) => {
                 hide(&mut tool.title);
                 hide(&mut tool.output);
                 hide(&mut tool.diff);
@@ -1049,7 +1049,7 @@ async fn answer_of(desk: &Desk, id: &str, args: &Value) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use debil_core::event::Item;
+    use debil_core::event::{Body, Item};
 
     #[test]
     fn a_given_secret_is_covered_wherever_it_stands() {
