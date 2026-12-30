@@ -229,6 +229,8 @@ struct Codex {
     agents: BTreeMap<String, String>,
     /// What the subagents were asked to do.
     names: HashMap<String, String>,
+    /// The cards of the subagents, by thread.
+    crew: HashMap<String, Tool>,
     requests: HashMap<String, (Value, String, Value)>,
     /// Of the current turn, for its price.
     used_model: Option<String>,
@@ -268,6 +270,7 @@ pub async fn run(spec: SessionSpec, io: Io, first: Prompt) -> Result<()> {
         far: HashMap::new(),
         agents: BTreeMap::new(),
         names: HashMap::new(),
+        crew: HashMap::new(),
         requests: HashMap::new(),
         used_model: None,
         usage: Usage::default(),
@@ -840,12 +843,52 @@ impl Codex {
             "turn/started" => {
                 let turn = params["turn"]["id"].as_str().unwrap_or_default();
                 self.agents.insert(thread.into(), turn.into());
+                self.tell_card(thread, ToolStatus::Running);
             }
-            "turn/completed" => drop(self.agents.remove(thread)),
-            "thread/closed" => drop(self.agents.remove(thread)),
+            "turn/completed" | "thread/closed" => {
+                let status = match params["turn"]["status"].as_str() {
+                    Some("completed") => ToolStatus::Done,
+                    Some("failed") => ToolStatus::Failed,
+                    _ => ToolStatus::Stopped,
+                };
+                if self.agents.remove(thread).is_some() {
+                    self.tell_card(thread, status);
+                }
+            }
+            "item/started" if params["item"]["type"] == "subAgentActivity" => {
+                self.join(&params["item"]);
+            }
             _ => return,
         }
         self.tell_agents();
+    }
+
+    fn join(&mut self, item: &Value) {
+        let thread = item["agentThreadId"].as_str().unwrap_or_default();
+        if item["kind"] != "started" {
+            return;
+        }
+        let path = item["agentPath"].as_str().unwrap_or_default();
+        let name = path.rsplit('/').next().unwrap_or_default();
+        self.names.insert(thread.into(), name.into());
+        let card = Tool {
+            name: "Subagent".into(),
+            title: name.into(),
+            tool: ToolKind::Agent,
+            input: json!({ "model": item["model"] }),
+            ..Tool::default()
+        };
+        self.crew.insert(thread.into(), card);
+        self.tell_card(thread, ToolStatus::Running);
+    }
+
+    /// A card with the id of the task stays open after the turn.
+    fn tell_card(&mut self, thread: &str, status: ToolStatus) {
+        if let Some(card) = self.crew.get_mut(thread) {
+            card.status = status;
+            let card = Body::Tool(card.clone());
+            self.io.send(Event::item(thread, card));
+        }
     }
 
     fn tell_agents(&self) {
@@ -962,6 +1005,12 @@ impl Codex {
             "reasoning" => Body::Thought {
                 text: joined("summary"),
             },
+            "subAgentActivity" => {
+                if !done {
+                    self.join(item);
+                }
+                return;
+            }
             "contextCompaction" => Body::Notice {
                 level: Level::Info,
                 text: COMPACTED.into(),
@@ -1326,6 +1375,7 @@ fn tool(kind: &str, item: &Value, cwd: &Path, done: bool) -> Option<Tool> {
             status,
             ..Tool::default()
         },
+        "collabAgentToolCall" if item["tool"] == "wait" => return None,
         "collabAgentToolCall" => Tool {
             name: "Subagent".into(),
             title: text("prompt").lines().next().unwrap_or_default().into(),

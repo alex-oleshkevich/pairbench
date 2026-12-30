@@ -69,6 +69,10 @@ fn main() {
             codex_ends_a_command_only_when_it_is_told_to,
         ),
         (
+            "codex_shows_a_subagent_until_it_ends",
+            codex_shows_a_subagent_until_it_ends,
+        ),
+        (
             "codex_approval_and_every_request_answered",
             codex_approval_and_every_request_answered,
         ),
@@ -851,6 +855,29 @@ fn codex_ends_a_command_only_when_it_is_told_to() {
     tasks(&mut run, 0);
     run.next_tool();
     assert_eq!(status(&run), Some(ToolStatus::Stopped));
+}
+
+fn codex_shows_a_subagent_until_it_ends() {
+    let mut run = start(agent(Backend::Codex, "codex"), |_| {});
+    run.prompt("crew");
+    assert_eq!(run.end(), TurnEnd::Completed);
+    let cards: Vec<_> = run
+        .seen
+        .iter()
+        .filter_map(|e| match e {
+            Event::Item(Item {
+                id,
+                body: Body::Tool(tool),
+                ..
+            }) => Some((&**id, &*tool.title, tool.status)),
+            _ => None,
+        })
+        .collect();
+    let card = |status| ("s1", "greeter", status);
+    let running = card(ToolStatus::Running);
+    assert_eq!(cards, [running, running, card(ToolStatus::Done)]);
+    let named = |e: &Event| matches!(e, Event::Tasks { tasks } if tasks.len() == 1 && tasks[0].title == "greeter");
+    assert!(run.seen.iter().any(named));
 }
 
 fn codex_approval_and_every_request_answered() {
@@ -3527,6 +3554,27 @@ fn fake_codex(lines: Lines) {
                         out(
                             json!({ "method": "turn/completed", "params": { "threadId": "s1",
                             "turn": { "id": "x1", "status": "interrupted" } } }),
+                        );
+                    }
+                    "crew" => {
+                        out(turn(
+                            "item/started",
+                            json!({ "item": { "type": "subAgentActivity", "id": "a", "kind": "started",
+                                "agentThreadId": "s1", "agentPath": "/root/greeter" } }),
+                        ));
+                        let far = |method: &str, turn: Value| {
+                            out(
+                                json!({ "method": method, "params": { "threadId": "s1", "turn": turn } }),
+                            )
+                        };
+                        far("turn/started", json!({ "id": "x1" }));
+                        out(turn(
+                            "item/started",
+                            json!({ "item": { "type": "collabAgentToolCall", "id": "w", "tool": "wait", "status": "inProgress" } }),
+                        ));
+                        far(
+                            "turn/completed",
+                            json!({ "id": "x1", "status": "completed" }),
                         );
                     }
                     "network" => drop(ask(
