@@ -482,7 +482,7 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
                         enabled = ready, shape = RoundedCornerShape(12.dp),
                         colors = IconButtonDefaults.filledIconButtonColors(colors.ac, colors.on, colors.bg, colors.mu),
                     ) { Mark(Glyph.Up) }
-                    SendLater(field.text.isNotBlank(), files.isEmpty() && rewriting == null, ::defer)
+                    SendLater(field.text.isNotBlank(), files.isNotEmpty(), rewriting == null, ::defer)
                 }
             }
         }
@@ -490,7 +490,8 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
 }
 
 @Composable
-private fun SendLater(written: Boolean, plain: Boolean, defer: (Long) -> Unit) {
+private fun SendLater(written: Boolean, files: Boolean, fresh: Boolean, defer: (Long) -> Unit) {
+    val can = written && fresh && !files
     var open by remember { mutableStateOf(false) }
     val context = LocalContext.current
     fun own() {
@@ -505,11 +506,11 @@ private fun SendLater(written: Boolean, plain: Boolean, defer: (Long) -> Unit) {
     Box {
         Tap(Glyph.Chevron, stringResource(R.string.send_later)) { open = true }
         DropdownMenu(open, { open = false }) {
-            val why = if (!plain) R.string.later_only_text else if (written) R.string.send_later else R.string.later_write_first
+            val why = if (files) R.string.later_only_text else if (written) R.string.send_later else R.string.later_write_first
             Muted(stringResource(why), Modifier.widthIn(max = 260.dp).padding(horizontal = 12.dp, vertical = 6.dp))
             val now = System.currentTimeMillis() / 1000
-            for ((label, second) in times(now)) Choice(stringResource(label), moment(second, now), enabled = written && plain) { open = false; defer(second) }
-            Choice(stringResource(R.string.own_time), enabled = written && plain) { open = false; own() }
+            for ((label, second) in times(now)) Choice(stringResource(label), moment(second, now), enabled = can) { open = false; defer(second) }
+            Choice(stringResource(R.string.own_time), enabled = can) { open = false; own() }
         }
     }
 }

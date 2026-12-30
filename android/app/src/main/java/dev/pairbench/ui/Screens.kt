@@ -76,7 +76,7 @@ fun Remote(state: State, row: Row, device: Boolean, modifier: Modifier = Modifie
     var held by remember(row.id) { mutableStateOf<Any?>(null) }
     fun open(value: Any) {
         problem = ""
-        opening = true
+        opening = side?.lost != false || about?.get("tabs").list().isEmpty()
         if (about == null || side?.lost != false) held = value else act(value)
     }
     fun room() = obj("width" to size!!.first, "height" to size!!.second, "scale" to density.coerceAtMost(2f), "mobile" to true)
@@ -249,7 +249,7 @@ fun Remote(state: State, row: Row, device: Boolean, modifier: Modifier = Modifie
             state.tell(row.id, resources.getString(R.string.page_errors, url) + "\n" + fenced(lines))
         }
         if (device && screen != null) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.SpaceEvenly) {
+            FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
                 for ((key, label) in listOf("back" to R.string.back, "home" to R.string.home, "recents" to R.string.recents)) {
                     TextButton({ act(obj("key" to key)) }) { Text(stringResource(label)) }
                 }
