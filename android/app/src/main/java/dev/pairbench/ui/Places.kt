@@ -54,7 +54,7 @@ private fun PlaceIcon(state: State, id: String, glyph: Glyph, label: String) {
     }
     val name = if (count > 0) stringResource(R.string.waiting_for_you, label, count) else label
     Box(Modifier.semantics { contentDescription = name }) {
-        BadgedBox({ if (count > 0) Badge(containerColor = colors.wa) { Text("$count") } }) { Mark(glyph) }
+        BadgedBox({ if (count > 0) Badge(containerColor = colors.wa, contentColor = colors.on) { Text("$count") } }) { Mark(glyph) }
     }
 }
 
