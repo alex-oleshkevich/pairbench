@@ -139,8 +139,9 @@ async fn nobody_types_into_a_shell_or_over_the_person() {
         assert_eq!(hub.act("s", number, &args).await.unwrap_err().to_string(), SHELL);
     }
     // A shell that a program opens is found too.
-    std::fs::write(dir.path().join("app"), "read -rn1 x; PS1=inner: bash --norc -i").unwrap();
+    std::fs::write(dir.path().join("app"), "echo ready; read -rn1 x; PS1=inner: bash --norc -i").unwrap();
     let number = begin(&hub, dir.path(), "bash app", true).await.unwrap();
+    hub.act("s", number, &json!({ "action": "wait", "text": "ready" })).await.unwrap();
     hub.act("s", number, &json!({ "action": "keys", "keys": ["a"] })).await.unwrap();
     hub.act("s", number, &json!({ "action": "wait", "text": "inner:" })).await.unwrap();
     let typed = hub.act("s", number, &json!({ "action": "type", "text": "touch x\n" })).await;
@@ -162,6 +163,7 @@ async fn nobody_types_into_a_shell_or_over_the_person() {
 
     // A shell that opens in the middle of a text does not get the rest of it.
     let number = begin(&hub, dir.path(), "bash app", true).await.unwrap();
+    hub.act("s", number, &json!({ "action": "wait", "text": "ready" })).await.unwrap();
     let typed = hub.act("s", number, &json!({ "action": "type", "text": "a\ntouch pwned\ntouch pwned\n" })).await;
     assert_eq!(typed.unwrap_err().to_string(), SHELL);
     tokio::time::sleep(Duration::from_millis(300)).await;
