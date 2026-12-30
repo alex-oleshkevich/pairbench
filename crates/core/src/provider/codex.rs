@@ -223,6 +223,8 @@ struct Codex {
     tools: HashMap<String, Tool>,
     /// Commands that run now, by item. They can outlive their turn.
     shells: BTreeMap<String, Shell>,
+    /// The commands that Codex was asked to end, by request.
+    ending: HashMap<i64, String>,
     /// Edits of subagents, which only their approvals need.
     far: HashMap<String, Tool>,
     /// The turns of subagents that run now, by thread.
@@ -267,6 +269,7 @@ pub async fn run(spec: SessionSpec, io: Io, first: Prompt) -> Result<()> {
         failure: None,
         tools: HashMap::new(),
         shells: BTreeMap::new(),
+        ending: HashMap::new(),
         far: HashMap::new(),
         agents: BTreeMap::new(),
         names: HashMap::new(),
@@ -625,10 +628,11 @@ impl Codex {
     fn end_shell(&mut self, id: &str) {
         if let Some(shell) = self.shells.get_mut(id) {
             shell.stopped = true;
-            self.rpc.request(
+            let request = self.rpc.request(
                 "thread/backgroundTerminals/terminate",
                 json!({ "threadId": self.thread, "processId": shell.process }),
             );
+            self.ending.insert(request, id.into());
         }
     }
 
@@ -664,6 +668,14 @@ impl Codex {
             }
             Err(error) => {
                 log::warn!("codex: {error}");
+                let ending = self.ending.remove(&id);
+                if let Some(shell) = ending.and_then(|id| self.shells.get_mut(&id)) {
+                    shell.stopped = false;
+                    self.io.send(Event::notice(
+                        Level::Warning,
+                        format!("Codex could not stop the command: {}", shell.title),
+                    ));
+                }
                 // The turn ended before the message got there, so it becomes the next one.
                 if let Some(prompt) = self.steering.remove(&id) {
                     if self.stopped {
@@ -681,7 +693,14 @@ impl Codex {
                     }
                 }
             }
-            Ok(_) => drop(self.steering.remove(&id)),
+            Ok(value) => {
+                self.steering.remove(&id);
+                let ending = self.ending.remove(&id);
+                if let Some(shell) = ending.and_then(|id| self.shells.get_mut(&id)) {
+                    // It has ended by itself otherwise.
+                    shell.stopped = value["terminated"] == true;
+                }
+            }
         }
     }
 
@@ -856,7 +875,7 @@ impl Codex {
                 }
             }
             "item/started" if params["item"]["type"] == "subAgentActivity" => {
-                self.join(&params["item"]);
+                return self.join(&params["item"]);
             }
             _ => return,
         }
@@ -880,6 +899,9 @@ impl Codex {
         };
         self.crew.insert(thread.into(), card);
         self.tell_card(thread, ToolStatus::Running);
+        if self.agents.contains_key(thread) {
+            self.tell_agents();
+        }
     }
 
     /// A card with the id of the task stays open after the turn.

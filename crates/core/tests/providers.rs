@@ -855,6 +855,14 @@ fn codex_ends_a_command_only_when_it_is_told_to() {
     tasks(&mut run, 0);
     run.next_tool();
     assert_eq!(status(&run), Some(ToolStatus::Stopped));
+
+    run.prompt("stubborn server");
+    let left = tasks(&mut run, 1);
+    assert_eq!(run.end(), TurnEnd::Completed);
+    run.send(Command::StopTask(left[0].id.clone()));
+    while !run.notices().contains("could not stop the command: serve") {
+        run.next();
+    }
 }
 
 fn codex_shows_a_subagent_until_it_ends() {
@@ -873,11 +881,29 @@ fn codex_shows_a_subagent_until_it_ends() {
             _ => None,
         })
         .collect();
-    let card = |status| ("s1", "greeter", status);
-    let running = card(ToolStatus::Running);
-    assert_eq!(cards, [running, running, card(ToolStatus::Done)]);
-    let named = |e: &Event| matches!(e, Event::Tasks { tasks } if tasks.len() == 1 && tasks[0].title == "greeter");
-    assert!(run.seen.iter().any(named));
+    let (first, second) = (
+        |status| ("s1", "greeter", status),
+        |status| ("s2", "poet", status),
+    );
+    let (running, done) = (ToolStatus::Running, ToolStatus::Done);
+    assert_eq!(
+        cards,
+        [
+            first(running),
+            first(running),
+            second(running),
+            first(done),
+            second(done)
+        ]
+    );
+    let named = run.seen.iter().any(|e| match e {
+        Event::Tasks { tasks } => {
+            let titles: Vec<_> = tasks.iter().map(|task| &*task.title).collect();
+            titles == ["greeter", "poet"]
+        }
+        _ => false,
+    });
+    assert!(named);
 }
 
 fn codex_approval_and_every_request_answered() {
@@ -3459,8 +3485,8 @@ fn fake_codex(lines: Lines) {
             .extend(extra.as_object().unwrap().clone());
         json!({ "method": method, "params": params })
     };
-    let shell = |status: &str| {
-        json!({ "item": { "type": "commandExecution", "id": "c", "processId": "7",
+    let shell = |process: &str, status: &str| {
+        json!({ "item": { "type": "commandExecution", "id": process, "processId": process,
             "command": "/bin/bash -lc serve", "status": status } })
     };
     let (mut roots, mut wide, mut config) = (Value::Null, false, Value::Null);
@@ -3483,8 +3509,16 @@ fn fake_codex(lines: Lines) {
                 "sandbox": { "type": "workspaceWrite" } } }),
             ),
             "thread/backgroundTerminals/terminate" => {
-                assert_eq!(frame["params"], json!({ "threadId": "th", "processId": "7" }));
-                out(turn("item/completed", shell("failed")));
+                if frame["params"]["processId"] == "8" {
+                    out(json!({ "id": id, "error": { "code": -32600, "message": "no" } }));
+                    continue;
+                }
+                assert_eq!(
+                    frame["params"],
+                    json!({ "threadId": "th", "processId": "7" })
+                );
+                out(json!({ "id": id, "result": { "terminated": true } }));
+                out(turn("item/completed", shell("7", "failed")));
             }
             "config/read" => {
                 out(json!({ "id": id, "result": { "config": { "mcp_servers": { "known": {} } } } }))
@@ -3526,8 +3560,9 @@ fn fake_codex(lines: Lines) {
                         );
                         say(answer["result"].to_string());
                     }
-                    word @ ("command" | "server") => {
-                        out(turn("item/started", shell("inProgress")));
+                    word @ ("command" | "server" | "stubborn server") => {
+                        let process = if word == "stubborn server" { "8" } else { "7" };
+                        out(turn("item/started", shell(process, "inProgress")));
                         if word == "command" {
                             assert_eq!(lines.next().unwrap()["method"], "turn/interrupt");
                             let end = json!({ "turn": { "id": "tu", "status": "interrupted" } });
@@ -3557,25 +3592,27 @@ fn fake_codex(lines: Lines) {
                         );
                     }
                     "crew" => {
-                        out(turn(
-                            "item/started",
-                            json!({ "item": { "type": "subAgentActivity", "id": "a", "kind": "started",
-                                "agentThreadId": "s1", "agentPath": "/root/greeter" } }),
-                        ));
-                        let far = |method: &str, turn: Value| {
-                            out(
-                                json!({ "method": method, "params": { "threadId": "s1", "turn": turn } }),
-                            )
+                        let join = |thread: &str, name: &str| {
+                            out(turn(
+                                "item/started",
+                                json!({ "item": { "type": "subAgentActivity", "id": name, "kind": "started",
+                                    "agentThreadId": thread, "agentPath": format!("/root/{name}") } }),
+                            ))
                         };
-                        far("turn/started", json!({ "id": "x1" }));
+                        let far = |thread: &str, method: &str, status: &str| {
+                            out(json!({ "method": method, "params": { "threadId": thread,
+                                "turn": { "id": "x1", "status": status } } }))
+                        };
+                        join("s1", "greeter");
+                        far("s1", "turn/started", "inProgress");
+                        far("s2", "turn/started", "inProgress");
+                        join("s2", "poet");
                         out(turn(
                             "item/started",
                             json!({ "item": { "type": "collabAgentToolCall", "id": "w", "tool": "wait", "status": "inProgress" } }),
                         ));
-                        far(
-                            "turn/completed",
-                            json!({ "id": "x1", "status": "completed" }),
-                        );
+                        far("s1", "turn/completed", "completed");
+                        far("s2", "turn/completed", "completed");
                     }
                     "network" => drop(ask(
                         3,

@@ -533,8 +533,10 @@ impl Session {
         {
             return None;
         }
-        // Nobody waits for the answers to what the old process asked.
+        // Nobody waits for the answers to what the old process asked, and what it ran is gone.
         self.requests.clear();
+        self.tasks.clear();
+        self.close_open_tools(ToolStatus::Stopped);
         // What it said last was about the agent before this one, and a server or a container
         // can take a while.
         self.status_line = match crate::host::of(&self.meta.cwd) {
