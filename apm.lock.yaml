@@ -1306,7 +1306,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:ed3883c78cfcf34b2bc8c8bc79827704af41b44637c16636349f885244fa42a0
+  content_hash: sha256:94779d220867ec5116f49a79a280674e9bf1fd49962ab90913645a6cb94677e4
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/live-testing/scripts/desk.py
@@ -2377,7 +2377,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:ed3883c78cfcf34b2bc8c8bc79827704af41b44637c16636349f885244fa42a0
+  content_hash: sha256:94779d220867ec5116f49a79a280674e9bf1fd49962ab90913645a6cb94677e4
 - kind: project-relative
   target: claude
   value: .claude/skills/live-testing/scripts/desk.py
@@ -2772,13 +2772,13 @@ local_deployed_files:
 - .claude/skills/work-in-team/SKILL.md
 local_deployed_file_hashes:
   .agents/skills/interface/SKILL.md: sha256:4420b0c684127cf324d255e0029b6b23b12e4f95bc027884b83ba6b58dde736c
-  .agents/skills/live-testing/SKILL.md: sha256:ed3883c78cfcf34b2bc8c8bc79827704af41b44637c16636349f885244fa42a0
+  .agents/skills/live-testing/SKILL.md: sha256:94779d220867ec5116f49a79a280674e9bf1fd49962ab90913645a6cb94677e4
   .agents/skills/live-testing/scripts/desk.py: sha256:0eac9a21e1fb18915e9e9c674e2f481dbacb9322feb05c1dee4d4aed0a4731b5
   .agents/skills/testing/SKILL.md: sha256:983b86e32fbfb6627113b5dbb83ab4f1e6b84ddc35af963066948aa958e03e0c
   .agents/skills/wire-change/SKILL.md: sha256:ac8f69127d4fe007218c4c70568d32752039f347a1c398cd2751f5f5b2291bcb
   .agents/skills/work-in-team/SKILL.md: sha256:c86145d6062fcd735ee0a382284e23c9ac2b8e2286d8953e4bb22694a1b0d6a8
   .claude/skills/interface/SKILL.md: sha256:4420b0c684127cf324d255e0029b6b23b12e4f95bc027884b83ba6b58dde736c
-  .claude/skills/live-testing/SKILL.md: sha256:ed3883c78cfcf34b2bc8c8bc79827704af41b44637c16636349f885244fa42a0
+  .claude/skills/live-testing/SKILL.md: sha256:94779d220867ec5116f49a79a280674e9bf1fd49962ab90913645a6cb94677e4
   .claude/skills/live-testing/scripts/desk.py: sha256:0eac9a21e1fb18915e9e9c674e2f481dbacb9322feb05c1dee4d4aed0a4731b5
   .claude/skills/testing/SKILL.md: sha256:983b86e32fbfb6627113b5dbb83ab4f1e6b84ddc35af963066948aa958e03e0c
   .claude/skills/wire-change/SKILL.md: sha256:ac8f69127d4fe007218c4c70568d32752039f347a1c398cd2751f5f5b2291bcb

@@ -41,13 +41,17 @@ private fun screens(state: State): List<Triple<String, Int, Glyph>> {
 }
 
 private fun go(state: State, screen: String) {
-    state.screen = screen.ifEmpty { null }
+    state.place(screen.ifEmpty { null })
     if (screen.isEmpty()) state.link.open(null)
 }
 
 @Composable
 private fun PlaceIcon(state: State, id: String, glyph: Glyph, label: String) {
-    val count = if (id == "flows") state.link.workers.values.sumOf { it.waiting } else 0
+    val count = when (id) {
+        "flows" -> state.link.workers.values.sumOf { it.waiting }
+        "" -> state.link.rows.values.count { it.state == "waiting" }
+        else -> 0
+    }
     val name = if (count > 0) stringResource(R.string.waiting_for_you, label, count) else label
     Box(Modifier.semantics { contentDescription = name }) {
         BadgedBox({ if (count > 0) Badge(containerColor = colors.wa) { Text("$count") } }) { Mark(glyph) }
@@ -86,7 +90,10 @@ fun Screens(state: State, phone: Boolean, modifier: Modifier = Modifier) {
     BackHandler { state.screen = null }
     Box(modifier.fillMaxSize()) {
         if (spot == null) Column(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f)) { Centered(stringResource(R.string.no_projects)) }
+            Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp), Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+                Muted(stringResource(R.string.no_projects))
+                AddProjectButton(state, Modifier.widthIn(max = 320.dp).fillMaxWidth())
+            }
             if (phone) Bar(state)
         } else key(screen, spot.key) {
             when (screen) {
@@ -113,12 +120,12 @@ fun Frame(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth >= 600.dp
+        val wide = wide(maxWidth)
         @Composable
         fun aside(modifier: Modifier) = Column(modifier.fillMaxHeight()) {
             Header(stringResource(title), actions = tools)
             ConnectionNote(state)
-            Drop(folderName(spot.dir), Modifier.padding(horizontal = 8.dp), colors.ac) { close ->
+            Drop(projectName(spot.dir, spot.worker, state.link.workers.values), Modifier.padding(horizontal = 8.dp), colors.ac) { close ->
                 for (one in spots(state.link.workers.values)) Choice(folderName(one.dir), one.worker + if (one.online) "" else ", " + stringResource(R.string.offline), one.key == spot.key) {
                     state.spot(one.key)
                     close()

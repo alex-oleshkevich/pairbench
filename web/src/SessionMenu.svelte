@@ -21,17 +21,21 @@
   const working = $derived(row.state === "running" || row.state === "waiting");
   const movable = $derived([...link.workers.values()].some((w) => w.online && w.name !== row.worker) && !!link.workers.get(row.worker)?.online);
 
-  let dirty = $state<{ count: number; path: string } | null>(null);
+  let dirty = $state<{ count: number; path: string } | "asking" | "unknown" | null>(null);
 
   async function ask() {
     sure = true;
-    dirty = null;
+    dirty = "asking";
     try {
-      const count = (await askSession(row, "pull", null)).dirty;
-      if (!count) return;
-      const tree = meta || !row.branch ? undefined : (await askWorker(row.worker, "trees", null)).find((t) => t.sessions.includes(row.id));
+      const count = await askSession(row, "dirty", null);
+      if (!count) {
+        dirty = null;
+        return;
+      }
+      const tree = meta || !row.branch ? undefined : (await askWorker(row.worker, "trees", null).catch(() => [])).find((t) => t.sessions.includes(row.id));
       dirty = { count, path: meta?.worktree?.path ?? meta?.cwd ?? tree?.path ?? row.project };
     } catch {
+      dirty = "unknown";
     }
   }
 
@@ -74,8 +78,14 @@
 </script>
 
 {#if sure}
-  <p class="sure">{t("Удалить сессию и разговор? Коммиты останутся в ветке.")}</p>
-  {#if dirty}<p class="sure wa" role="status">{t("Не закоммичено файлов: {0}. Они останутся в папке сессии: {1}", dirty.count, dirty.path)}</p>{/if}
+  <p class="sure">{t("Удалить сессию, разговор и артефакты? Коммиты останутся в ветке.")}</p>
+  {#if dirty === "asking"}
+    <p class="sure mu" role="status">{t("Проверяю незакоммиченные файлы…")}</p>
+  {:else if dirty === "unknown"}
+    <p class="sure wa" role="status">{t("Не удалось проверить незакоммиченные файлы. Если они есть, то останутся в папке сессии.")}</p>
+  {:else if dirty}
+    <p class="sure wa" role="status">{t("Не закоммичено файлов: {0}. Они останутся в папке сессии: {1}", dirty.count, dirty.path)}</p>
+  {/if}
   <button class="mi bad" onclick={() => run(() => link.to(row.id, "delete"))}>{t("Удалить")}</button>
   <button class="mi" onclick={() => (sure = false)}>{t("Отмена")}</button>
 {:else if adding}

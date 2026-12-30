@@ -1,10 +1,10 @@
 use debil_core::config::{Agent, Backend};
 use debil_core::event::{Body, Mode};
-use debil_core::server::{Ask, Do, NewSession, Setup};
-use debil_core::session::When;
+use debil_core::server::{Ask, Do, NewSession, Own, Setup};
+use debil_core::session::{Update, When};
 use futures_util::{SinkExt as _, StreamExt as _};
-use pairbench::feed::{Copy, Place};
-use pairbench::wire::{Answer, FromClient, ToClient, What};
+use pairbench::feed::{Copy, Place, Step};
+use pairbench::wire::{Answer, FromClient, FromWorker, ToClient, What, WorkerInfo};
 use pairbench::{host, worker};
 use std::collections::HashMap;
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
@@ -262,12 +262,12 @@ impl Phone {
     }
 
     fn command(&self, ask: Ask) -> String {
+        self.order(What::Ask(ask))
+    }
+
+    fn order(&self, what: What) -> String {
         let id = uuid::Uuid::new_v4().to_string();
-        self.seen
-            .lock()
-            .unwrap()
-            .open
-            .push((id.clone(), What::Ask(ask)));
+        self.seen.lock().unwrap().open.push((id.clone(), what));
         self.again.notify_one();
         id
     }
@@ -557,6 +557,54 @@ async fn the_host_may_go_and_come_back() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_worker_cannot_take_the_session_of_another() {
+    let world = world().await;
+    let phone = Phone::of(&world);
+    phone.until("the worker", |s| s.online.then_some(())).await;
+    let id = phone.create(&world.dir, "Скажи 30").await;
+    let first = answered("Скажи 30", 30);
+    phone.until("the answer", has(&id, &first)).await;
+    let head = phone
+        .until("the head", |s| s.copies[&id].0.0.head.clone())
+        .await;
+
+    let hello = FromWorker::Hello {
+        token: TOKEN.into(),
+        worker: WorkerInfo {
+            name: "thief".into(),
+            ..WorkerInfo::default()
+        },
+    };
+    let update = Update {
+        session: id.clone(),
+        head: Some(head),
+        items: vec![],
+        all: true,
+    };
+    let step = FromWorker::Step(Step {
+        epoch: "thief".into(),
+        from: 0,
+        to: 1,
+        update,
+    });
+    let url = format!("ws://{}/ws/worker", world.address);
+    let (mut thief, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+    for message in [hello, step] {
+        let line = serde_json::to_string(&message).unwrap();
+        thief.send(Message::text(line)).await.unwrap();
+    }
+    thief.send(Message::Close(None)).await.unwrap();
+    while let Some(Ok(_)) = thief.next().await {}
+
+    let other = Phone::of(&world);
+    other.watch(&id);
+    other.until("the conversation", has(&id, &first)).await;
+    other.submit(&id, "Теперь 10");
+    let all = [first, answered("Теперь 10", 10)].concat();
+    other.until("the rest", has(&id, &all)).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_conversation_outlives_the_worker() {
     let mut world = world().await;
     let phone = Phone::of(&world);
@@ -595,6 +643,51 @@ async fn the_conversation_outlives_the_worker() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_message_waits_until_the_files_are_back() {
+    let world = world().await;
+    let git = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&world.dir)
+        .status();
+    assert!(git.unwrap().success());
+    let file = world.dir.join("a.txt");
+    std::fs::write(&file, "before").unwrap();
+    let phone = Phone::of(&world);
+    phone.until("the worker", |s| s.online.then_some(())).await;
+    let id = phone.create(&world.dir, "Скажи 30").await;
+    let rests = |s: &Seen| {
+        let head = s.copies[&id].0.0.head.as_ref()?;
+        (!head.meta.in_turn).then_some(())
+    };
+    let first = answered("Скажи 30", 30);
+    phone.until("the answer", has(&id, &first)).await;
+    phone.until("the end of the turn", rests).await;
+    phone.submit(&id, "Скажи 5");
+    let both = [first.clone(), answered("Скажи 5", 5)].concat();
+    phone.until("the second answer", has(&id, &both)).await;
+    phone.until("the end of the turn", rests).await;
+    std::fs::write(&file, "after").unwrap();
+
+    let item = {
+        let seen = phone.seen.lock().unwrap();
+        let mut items = seen.copies[&id].0.0.items.iter().map(|(item, _)| item);
+        let second = items.find(|i| matches!(&i.body, Body::User(p) if p.text == "Скажи 5"));
+        second.unwrap().id.clone()
+    };
+    let back = phone.order(What::Own(Own::Rewind {
+        session: id.clone(),
+        item,
+        files: true,
+    }));
+    phone.submit(&id, "Теперь 10");
+    let answer = |s: &Seen| s.answers.get(&back).cloned();
+    assert_eq!(phone.until("the way back", answer).await, Ok(String::new()));
+    let all = [first, answered("Теперь 10", 10)].concat();
+    phone.until("the rest", has(&id, &all)).await;
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "before");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_message_sent_twice_is_carried_out_once() {
     let world = world().await;
     let phone = Phone::of(&world);
@@ -614,6 +707,67 @@ async fn a_message_sent_twice_is_carried_out_once() {
     phone.until("the answer", has(&id, &all)).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
     phone.until("nothing more", has(&id, &all)).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn artifacts_stay_at_the_host_as_long_as_their_session() {
+    let mut world = world().await;
+    let phone = Phone::of(&world);
+    phone.until("the worker", |s| s.online.then_some(())).await;
+    let session = phone.create(&world.dir, "say 3").await;
+    phone
+        .until("the answer", has(&session, &answered("say 3", 3)))
+        .await;
+    let client = reqwest::Client::new();
+    let base = format!("http://{}", world.address);
+    let own = format!("{base}/api/artifacts/{session}/отчёт 1.html");
+    let put = |key: &str, text: &str| client.put(&own).bearer_auth(key).body(text.to_owned());
+    let status = put("wrong", "x").send().await.unwrap().status();
+    assert_eq!(status, 422);
+    // More than what the server takes for a usual request.
+    for text in ["old".to_owned(), "new".repeat(1_000_000)] {
+        let sent = put(TOKEN, &text).send().await.unwrap();
+        assert_eq!(sent.status(), 200);
+    }
+    let ask = |path: &str, body: serde_json::Value| {
+        let request = client.post(format!("{base}{path}")).bearer_auth(TOKEN);
+        async move {
+            let answer = request.json(&body).send().await.unwrap();
+            answer.json::<serde_json::Value>().await.unwrap()["Ok"].clone()
+        }
+    };
+    let offer = ask("/api/host", serde_json::json!({ "offer": "worker" })).await;
+    let pair = serde_json::json!({ "kind": "worker", "code": offer["code"], "name": "other" });
+    let other = ask("/api/pair", pair).await;
+    let sent = put(other["key"].as_str().unwrap(), "x").send().await;
+    assert_eq!(sent.unwrap().status(), 422, "a session of another worker");
+    world.worker.stop();
+    let list = || ask("/api/host", serde_json::json!({ "artifacts": session }));
+    let all = list().await;
+    assert_eq!(all.as_array().unwrap().len(), 1, "{all}");
+    assert_eq!(all[0]["name"], "отчёт 1.html");
+    let read = serde_json::json!({ "read": { "path": all[0]["path"], "from": 2_999_997 } });
+    let read = serde_json::json!({ "of": { "session": session, "what": read } });
+    assert_eq!(ask("/api/worker/w", read).await["data"], "bmV3");
+    let ticket = serde_json::json!({ "ticket": {
+        "worker": "w", "session": session, "path": all[0]["path"], "shared": true
+    } });
+    let ticket = ask("/api/host", ticket).await;
+    let file = format!("{base}{}", ticket["path"].as_str().unwrap());
+    let file = client.get(file).send().await.unwrap();
+    assert_eq!(file.bytes().await.unwrap().len(), 3_000_000);
+
+    world.worker = start_worker(world.root.path(), &world.to_worker.url, &world.model);
+    let deleted = phone.command(Ask::To(session.clone(), Do::Delete));
+    phone
+        .until("the end of it", |seen| seen.answers.get(&deleted).cloned())
+        .await
+        .unwrap();
+    let start = Instant::now();
+    while list().await != serde_json::json!([]) {
+        assert!(start.elapsed() < PATIENCE);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

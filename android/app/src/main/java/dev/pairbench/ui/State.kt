@@ -5,13 +5,16 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.runtime.*
 import dev.pairbench.Api
+import dev.pairbench.Artifact
 import dev.pairbench.Do
 import dev.pairbench.Entrance
 import dev.pairbench.Link
 import dev.pairbench.Model
+import dev.pairbench.Rewrite
 import dev.pairbench.Row
 import dev.pairbench.Sources
 import dev.pairbench.Store
+import dev.pairbench.Ticket
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -21,14 +24,18 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import okhttp3.OkHttpClient
 
-data class Insert(val session: String, val text: String, val images: List<String> = emptyList(), val files: List<String> = emptyList())
-data class Target(val path: String, val line: Int? = null)
+data class Insert(
+    val session: String, val text: String, val images: List<String> = emptyList(), val files: List<String> = emptyList(),
+    val rewrite: Rewrite? = null,
+)
+data class Target(val path: String, val line: Int? = null, val artifact: Boolean = false)
 data class Plan(val what: Pair<Long, String>?, val problem: String? = null)
 
 /** What a message box holds that is not text: it stays when the box is not on screen. */
 class Box {
     val files = mutableStateListOf<Upload>()
     var sending by mutableStateOf(false)
+    var aside: List<Upload> = emptyList()
     var begun = false
 }
 
@@ -38,6 +45,8 @@ class State(val link: Link, val api: Api, val store: Store, val client: OkHttpCl
         private set
     var background by mutableStateOf(store.get("background") == "true")
         private set
+    /** The host wakes this app, so it needs no link of its own while it is closed. */
+    var woken by mutableStateOf(false)
     var onBackground: (Boolean) -> Unit = {}
     var creating by mutableStateOf(false)
     var settings by mutableStateOf<String?>(null)
@@ -59,10 +68,27 @@ class State(val link: Link, val api: Api, val store: Store, val client: OkHttpCl
     var folder by mutableStateOf<String?>(null)
     val planned = mutableStateMapOf<String, Plan>()
     val models = mutableStateMapOf<String, List<Model>>()
+    val unanswered = mutableStateListOf<String>()
 
     suspend fun models(worker: String, agent: String) {
-        attempt { api.worker<List<Model>>(worker, "models", agent) }.onSuccess { models["$worker\n$agent"] = it }
+        val key = "$worker\n$agent"
+        unanswered.remove(key)
+        attempt { api.worker<List<Model>>(worker, "models", agent) }.onSuccess { models[key] = it }.onFailure { unanswered.add(key) }
     }
+
+    private var handed by mutableStateOf<Pair<String, List<Artifact>>?>(null)
+
+    /** Null as long as nothing is known. */
+    fun artifacts(session: String) = handed?.takeIf { it.first == session }?.second
+
+    suspend fun loadArtifacts(session: String) {
+        // An older host has none.
+        attempt { api.host<List<Artifact>>("artifacts", session) }.onSuccess { handed = session to it }
+    }
+
+    suspend fun address(row: Row, path: String, shared: Boolean) =
+        link.host + api.host<Ticket>("ticket", mapOf("worker" to row.worker, "session" to row.id, "path" to path, "shared" to shared)).path
+
     private val asked = HashMap<String, Int>()
     private val boxes = HashMap<String, Box>()
 
@@ -108,6 +134,12 @@ class State(val link: Link, val api: Api, val store: Store, val client: OkHttpCl
         onBackground(value)
     }
 
+    fun place(screen: String?) {
+        val row = link.current?.let { link.rows[it] }
+        if (screen != null && row != null) spot("${row.worker}\n${row.project}")
+        this.screen = screen
+    }
+
     fun open(session: String?) {
         link.open(session)
         creating = false
@@ -124,10 +156,10 @@ class State(val link: Link, val api: Api, val store: Store, val client: OkHttpCl
         work = false
     }
 
-    fun show(path: String, line: Int? = null, dir: String? = null) {
+    fun show(path: String, line: Int? = null, dir: String? = null, artifact: Boolean = false) {
         folder = dir
         screen = null
-        file = Target(path, line)
+        file = Target(path, line, artifact)
         tab = "files"
         work = true
     }

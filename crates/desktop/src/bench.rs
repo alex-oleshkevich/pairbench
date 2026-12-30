@@ -7,12 +7,13 @@ use crate::hub::{Hub, Screen, Told, Want};
 use crate::issues::Issues;
 use crate::new_session::NewSession;
 use crate::pairing;
+use crate::pull;
 use crate::request::Requests;
 use crate::reviews::Reviews;
-use crate::settings::Settings;
+use crate::settings::{Settings, add_project};
 use crate::sidebar::Sidebar;
 use crate::theme::palette;
-use crate::ui::{self, folder_name, icon, muted, quiet};
+use crate::ui::{self, icon, muted, quiet};
 use crate::words::{fill, many, t};
 use crate::work::Work;
 use crate::{palette as commands, session_menu, usage};
@@ -20,7 +21,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::resizable::{h_resizable, resizable_panel};
-use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{Disableable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::PathBuf;
@@ -112,6 +113,7 @@ pub struct Bench {
     has_work: bool,
     split: f32,
     focus: FocusHandle,
+    _panel: Option<Subscription>,
     _told: Subscription,
     _active: Subscription,
     _lost: Subscription,
@@ -142,6 +144,7 @@ impl Bench {
                 .and_then(|width| width.as_f64())
                 .map_or(440., |width| width as f32),
             focus,
+            _panel: None,
             hub,
             _told,
             _active,
@@ -169,7 +172,7 @@ impl Bench {
                 pairing::replace(self.hub.read(cx).api.clone(), window, cx);
             }
             Told::List | Told::Head(_) => cx.notify(),
-            Told::Items { .. } | Told::Back(_) => {}
+            Told::Items { .. } | Told::Artifacts | Told::Back(_) => {}
         }
     }
 
@@ -216,6 +219,7 @@ impl Bench {
                     composer.update(cx, |composer, cx| composer.send(true, window, cx));
                 }
             }
+            Want::Rewrite { .. } => {}
             Want::Item { session, item } => {
                 if self.shown.as_ref() != Some(&session) || self.screen.is_some() {
                     self.hub.update(cx, |hub, cx| hub.open(Some(session), cx));
@@ -301,6 +305,17 @@ impl Bench {
             let work = work.clone();
             work.update(cx, |work, cx| work.beside(window, cx));
         }
+        let row = self
+            .shown
+            .as_ref()
+            .and_then(|id| self.hub.read(cx).rows.get(id));
+        if let Some(row) = row {
+            self.place = Some((row.worker.clone(), row.project.clone()));
+        }
+        self._panel = self.shown.clone().map(|id| {
+            let panel = pull::panel(&id, &self.hub, cx);
+            cx.observe(&panel, |_, _, cx| cx.notify())
+        });
         cx.notify();
     }
 
@@ -312,7 +327,8 @@ impl Bench {
         cx: &mut Context<Self>,
     ) -> AnyView {
         let Some((worker, dir)) = place else {
-            return cx.new(|_| NoProjects).into();
+            let hub = self.hub.clone();
+            return cx.new(|_| NoProjects(hub)).into();
         };
         let hub = self.hub.clone();
         match screen {
@@ -342,11 +358,28 @@ impl Bench {
             (_, Some(row)) => ui::session_name(row),
             _ => "Pairbench".into(),
         };
+        let named = |worker: &str, dir: &PathBuf| {
+            ui::project_name(dir, worker, self.hub.read(cx).workers.values())
+        };
         let project = match (&self.page, &row) {
-            (Page::Screen(..), _) => self.place.as_ref().map(|(_, dir)| folder_name(dir)),
-            (_, Some(row)) => Some(folder_name(&row.project)),
+            (Page::Screen(..), _) => {
+                let place = self.place.as_ref();
+                place.map(|(worker, dir)| named(worker, dir))
+            }
+            (_, Some(row)) => Some(named(&row.worker, &row.project)),
             _ => None,
         };
+        let branch = row.as_ref().and_then(|row| {
+            let head = self.hub.read(cx).head(&row.id)?;
+            if head.meta.worktree.is_some() {
+                return row.branch.clone();
+            }
+            let info = pull::known(&row.id, cx);
+            let branch = row.branch.clone().or_else(|| info?.branch.clone());
+            let words = branch.into_iter().chain([t("папка проекта").to_owned()]);
+            Some(words.collect::<Vec<_>>().join(", "))
+        });
+        let full = row.as_ref().map(ui::session_name);
         let hub = self.hub.clone();
         let title = div()
             .font_weight(FontWeight::MEDIUM)
@@ -362,6 +395,7 @@ impl Bench {
                 Some(row) => this.child(
                     quiet("session-menu", cx)
                         .label(name)
+                        .when_some(full, |this, full| this.tooltip(full))
                         .min_w_0()
                         .flex_shrink_1()
                         .text_color(palette(cx).ink)
@@ -371,7 +405,7 @@ impl Bench {
                         }),
                 ),
             })
-            .when_some(row.and_then(|row| row.branch), |this, branch| {
+            .when_some(branch, |this, branch| {
                 this.child(ui::symbol(IconName::GitBranch, cx))
                     .child(muted(branch, cx).min_w_0().truncate())
             })
@@ -379,8 +413,8 @@ impl Bench {
             .child(
                 quiet("palette", cx)
                     .icon(IconName::Search)
-                    .label(t("Команды"))
-                    .tooltip_with_action(t("Команды"), &ShowPalette, None)
+                    .label(t("Поиск и команды"))
+                    .tooltip_with_action(t("Поиск и команды"), &ShowPalette, None)
                     .on_click(
                         cx.listener(|this, _, window, cx| this.want(Want::Palette, window, cx)),
                     ),
@@ -438,13 +472,26 @@ impl Bench {
             )
             .children(screens().map(|(screen, name, symbol)| {
                 let on = self.screen == Some(screen);
+                let count = if screen == Screen::Flows { runs } else { 0 };
                 icon(name, symbol, name, cx)
+                    .when(count > 0, |this| {
+                        this.label(count.to_string())
+                            .accessibility_label(fill("{0}, ждут вас: {1}", &[&name, &count]))
+                    })
                     .when(on, |this| this.text_color(p.accent))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.want(Want::Screen(Some(screen)), window, cx)
                     }))
             }))
-            .child(div().px(px(6.)).truncate().child(words))
+            .child(
+                div()
+                    .px(px(6.))
+                    .truncate()
+                    .when(!hub.online || away, |this| {
+                        this.text_color(p.warning).font_weight(FontWeight::SEMIBOLD)
+                    })
+                    .child(words),
+            )
             .when(asking > 0, |this| {
                 this.child(
                     quiet("waiting", cx)
@@ -475,6 +522,7 @@ impl Bench {
     fn sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.screen.is_some() || self.settings.is_some() {
             (self.screen, self.settings) = (None, None);
+            self.has_sidebar = true;
             self.turn(window, cx);
         } else {
             self.has_sidebar = !self.has_sidebar;
@@ -529,14 +577,28 @@ impl Bench {
     }
 }
 
-struct NoProjects;
+struct NoProjects(Entity<Hub>);
 
 impl Render for NoProjects {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        ui::blank(
-            t("Проектов пока нет. Они появятся после первой сессии."),
-            cx,
-        )
+        let hub = self.0.clone();
+        let workers = self.0.read(cx).workers.values();
+        let online = workers.into_iter().find(|w| w.online);
+        let online = online.map(|w| w.name.clone());
+        let add = ui::solid("add-project", t("Добавить проект"))
+            .disabled(online.is_none())
+            .on_click(move |_, window, cx| {
+                if let Some(worker) = online.clone() {
+                    add_project::open(worker, hub.clone(), window, cx);
+                }
+            });
+        v_flex()
+            .size_full()
+            .items_center()
+            .justify_center()
+            .gap(px(10.))
+            .child(muted(t("Проектов пока нет"), cx))
+            .child(add)
     }
 }
 

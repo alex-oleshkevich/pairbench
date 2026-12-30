@@ -34,7 +34,7 @@ Options:
 
 const ALONE: &str = "\
 Only this computer reaches the host now. To let others in, for example over Tailscale:
-  tailscale serve --bg 4100
+  tailscale serve --bg {port}
 and start the host with --name-as <this machine>.<your net>.ts.net";
 
 struct Options {
@@ -168,8 +168,12 @@ fn pair(options: &Options, kind: &str) -> Result<()> {
     let url = format!("http://{}/api/host", options.listen);
     let offer = post(&url, Some(&key), &json!({ "offer": kind }))?;
     let text = |name: &str| offer[name].as_str().unwrap_or_default().to_owned();
-    if options.listen.ip().is_loopback() && options.names.is_empty() {
-        println!("{ALONE}\n");
+    let own = ["//127.0.0.1", "//localhost", "//[::1]"];
+    if own.iter().any(|own| text("url").contains(own)) {
+        println!(
+            "{}\n",
+            ALONE.replace("{port}", &options.listen.port().to_string())
+        );
     }
     if kind == "worker" {
         println!("On the other machine, within 5 minutes:\n");

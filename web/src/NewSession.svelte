@@ -98,12 +98,17 @@
     localStorage.setItem(`pairbench.${name}.${agent?.id}`, value);
   }
 
+  function pick(id: string, efforts: string[] = []) {
+    tune("model", id);
+    if (!efforts.includes(kept("effort"))) tune("effort", "");
+  }
+
   const model = $derived(offer?.list?.find((m) => m.id === kept("model")));
   const modelId = $derived((offer?.list ? model?.id : kept("model")) || null);
   const usual = $derived(offer?.list?.find((m) => m.id === "default"));
   const shownModel = $derived(model ?? (modelId ? undefined : usual));
   const modelLabel = $derived(shownModel ? modelName(shownModel) : (modelId ?? t("Как у агента")));
-  const effort = $derived((!offer?.list || model?.efforts.includes(kept("effort")) ? kept("effort") : "") || null);
+  const effort = $derived((!offer?.list || shownModel?.efforts.includes(kept("effort")) ? kept("effort") : "") || null);
 
   function keep() {
     if (text) localStorage.setItem(DRAFT, text);
@@ -203,20 +208,20 @@
         <Menu label={t("Модель: {0}", modelLabel)} title={t("Модель")} class="acc">
           {#snippet button()}<span class="el">{modelLabel}</span><Icon name="chevd" size={12} />{/snippet}
           {#snippet children(close)}
-            {#if !usual}<button type="button" class={["mi", { on: !modelId }]} onclick={() => { tune("model", ""); close(); }}>{t("Как у агента")}</button>{/if}
+            {#if !usual}<button type="button" class={["mi", { on: !modelId }]} onclick={() => { pick(""); close(); }}>{t("Как у агента")}</button>{/if}
             {#each offer?.list ?? [] as m (m.id)}
-              <button type="button" class={["mi two", { on: m === shownModel }]} onclick={() => { tune("model", m.id); close(); }}>
+              <button type="button" class={["mi two", { on: m === shownModel }]} onclick={() => { pick(m.id, m.efforts); close(); }}>
                 <span>{modelName(m)}</span><span class="mu sm">{m.description}</span>
               </button>
             {/each}
             {#if offer?.problem}<p class="er sm also">{offer.problem}</p>{:else if !offer && worker?.online}<p class="mu sm also">{t("Загружаю…")}</p>{/if}
           {/snippet}
         </Menu>
-        {#if model?.efforts.length}
+        {#if shownModel?.efforts.length}
           <Menu label={t("Рассуждения: {0}", effort ? (EFFORTS[effort] ?? effort) : t("как обычно"))} title={t("Рассуждения")} class="acc">
-            {#snippet button()}<span>{effort ? (EFFORTS[effort] ?? effort) : t("Рассуждения")}</span><Icon name="chevd" size={12} />{/snippet}
+            {#snippet button()}<span>{effort ? t("Рассуждения: {0}", EFFORTS[effort] ?? effort) : t("Рассуждения")}</span><Icon name="chevd" size={12} />{/snippet}
             {#snippet children(close)}
-              {#each ["", ...model!.efforts] as value (value)}
+              {#each ["", ...shownModel!.efforts] as value (value)}
                 <button type="button" class={["mi", { on: value === (effort ?? "") }]} onclick={() => { tune("effort", value); close(); }}>{value ? (EFFORTS[value] ?? value) : t("как обычно")}</button>
               {/each}
             {/snippet}

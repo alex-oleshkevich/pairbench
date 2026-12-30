@@ -115,7 +115,20 @@ fn command(dir: &Path, args: &[&str]) -> Result<String> {
 
 /// The files that are not committed, and how many of them are not as they were in `base`.
 fn loose(path: &Path, base: Option<&str>) -> Result<(Vec<String>, usize)> {
-    let args = ["status", "--porcelain", "-z", "--no-renames", "-uall"];
+    let index = command(path, &["ls-files", "-s", "-z"])?;
+    let modules = index.split('\0').filter(|line| line.starts_with("160000 "));
+    let mut modules = modules.filter_map(|line| Some(line.split_once('\t')?.1));
+    if modules.any(|name| path.join(name).join(".git").exists()) {
+        bail!("It has submodules.");
+    }
+    let args = [
+        "status",
+        "--porcelain",
+        "-z",
+        "--no-renames",
+        "-uall",
+        "--ignore-submodules=all",
+    ];
     let mut git = Command::new("git");
     git::guard(&mut git, path, false)?;
     let done = git.current_dir(path).args(args).output()?;
@@ -623,7 +636,18 @@ mod tests {
         let path = locked.cwd.to_string_lossy();
         command(&place.origin, &["worktree", "lock", &path]).unwrap();
         let foreign = git::create_worktree(&place.origin, &place.tidy.folder, "foreign").unwrap();
-        let all = [dirty, nested, locked];
+        let modules = place.session("modules", 30, true);
+        let head = command(&modules.cwd, &["rev-parse", "HEAD"]).unwrap();
+        let link = format!("160000,{head},mod");
+        std::fs::create_dir(modules.cwd.join("mod")).unwrap();
+        command(&modules.cwd.join("mod"), &["init", "-q"]).unwrap();
+        command(
+            &modules.cwd,
+            &["update-index", "--add", "--cacheinfo", &link],
+        )
+        .unwrap();
+        command(&modules.cwd, &["commit", "-qm", "module"]).unwrap();
+        let all = [dirty, nested, locked, modules];
         let said = place.run(&all, false);
         assert_eq!(said.len(), 1, "{said:?}");
         assert!(all.iter().all(|meta| meta.cwd.exists()) && foreign.path.exists());

@@ -14,7 +14,7 @@
   const RELAY = `<script>onmessage = (e) => e.source === frames[0] && parent.postMessage(e.data, "*")${END}`;
 
   /** The page sits in a frame of a frame: only the policy around a frame keeps it from going to another address. */
-  function around(html: string, scheme: string) {
+  export function around(html: string, scheme: string) {
     const head = `<!doctype html><meta charset="utf-8">${CSP}<style>:root{color-scheme:${scheme}}body{margin:0}`;
     const inner = `${head}body{display:flow-root;padding:8px 10px;color:CanvasText;font:13px/1.5 system-ui,sans-serif}</style>${TALL}${html}`;
     const quoted = inner.replaceAll("&", "&amp;").replaceAll('"', "&quot;");

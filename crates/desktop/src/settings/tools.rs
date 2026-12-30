@@ -6,7 +6,6 @@ use crate::words::{fill, t};
 use gpui_kit::component::{Disableable as _, h_flex, v_flex};
 use gpui_kit::*;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 
 pub struct Tools {
     listing: Listing,
@@ -77,7 +76,15 @@ impl Tools {
         let Some(vault) = self.listing.vault.clone() else {
             return;
         };
-        let form = tool_form::show(kind, name, vault, self.listing.hub.clone(), window, cx);
+        let form = tool_form::show(
+            kind,
+            name,
+            None,
+            vault,
+            self.listing.hub.clone(),
+            window,
+            cx,
+        );
         cx.observe_release(&form, |this, _, cx| Listing::load(this, cx))
             .detach();
     }
@@ -87,10 +94,10 @@ impl Tools {
         kind: &'static str,
         name: &str,
         about: String,
-        projects: &[PathBuf],
+        projects: String,
         cx: &Context<Self>,
     ) -> Div {
-        let about = format!("{about}. {}", secret_form::in_projects(projects));
+        let about = format!("{about}. {projects}");
         line()
             .flex_nowrap()
             .child(
@@ -128,7 +135,11 @@ impl Render for Tools {
                 } else {
                     &tool.headers
                 };
-                self.row("tool", name, about(&tool.url, values), &tool.projects, cx)
+                let projects = match tool.unassigned {
+                    true => t("Ни в одном проекте").to_owned(),
+                    false => secret_form::in_projects(&tool.projects),
+                };
+                self.row("tool", name, about(&tool.url, values), projects, cx)
             })
             .collect();
         let skills: Vec<_> = vault
@@ -140,7 +151,8 @@ impl Render for Tools {
                     .strip_suffix('.')
                     .unwrap_or(&skill.about)
                     .to_owned();
-                self.row("skill", name, about, &skill.projects, cx)
+                let projects = secret_form::in_projects(&skill.projects);
+                self.row("skill", name, about, projects, cx)
             })
             .collect();
         let tools = match tools.is_empty() {

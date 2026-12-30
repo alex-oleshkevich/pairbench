@@ -1,3 +1,5 @@
+use crate::host::artifacts::Artifact;
+use crate::look::{MAX_UPLOAD, file_name};
 use crate::vault::{Catalog, Fetch, Part, Target, is_for};
 use crate::wire::{Answer, FromWorker, What};
 use crate::worker::Desk;
@@ -11,14 +13,18 @@ use axum::routing::{any, post};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use debil_core::bridge::HOST;
 use debil_core::customize::{McpConfig, McpServer, Scope};
-use debil_core::event::{self, Mode, Prompt, Request, RequestKind};
+use debil_core::event::{self, Channel, Event, Mode, Prompt, Request, RequestKind, TurnEnd};
 use debil_core::provider::supported_modes;
 use debil_core::server::{Ask, Do, NewSession, Own, Place};
 use debil_core::session::When;
-use debil_core::store::SessionMeta;
+use debil_core::store::{SessionMeta, write_json};
 use futures_util::{StreamExt as _, stream};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs::Permissions;
+use std::io::ErrorKind;
+use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -29,7 +35,10 @@ use tokio::sync::oneshot;
 
 const PING: Duration = Duration::from_secs(10);
 const LONGEST: Duration = Duration::from_secs(50 * 60);
+const SHORTEST: usize = 4;
 const ASKED: &str = "pairbench-";
+const HOLDS: &str =
+    "The task holds a secret. Name the secret instead, the other agent asks for it itself.";
 
 #[derive(Default)]
 struct Shared {
@@ -39,15 +48,175 @@ struct Shared {
     parts: HashMap<u64, UnboundedSender<Part>>,
     values: HashMap<u64, oneshot::Sender<Answer>>,
     asked: HashMap<String, oneshot::Sender<event::Answer>>,
+    granted: HashSet<(String, String)>,
+    /// The values that agents were given, the longest first, because one may begin with another.
+    hidden: Vec<String>,
+    /// The ends of texts that may be the start of a secret, by session and item.
+    held: HashMap<String, BTreeMap<String, (Channel, String)>>,
+}
+
+fn cover_text(text: &mut String, hidden: &[String]) -> bool {
+    let mut found = false;
+    for secret in hidden {
+        if text.contains(secret.as_str()) {
+            *text = text.replace(secret.as_str(), "••••");
+            found = true;
+        }
+    }
+    found
+}
+
+/// Covers what is sure and leaves in `text` the end that may go on as a secret.
+fn cover_start(text: &mut String, hidden: &[String]) -> String {
+    let mut done = String::with_capacity(text.len());
+    let mut rest = text.as_str();
+    while let Some(next) = rest.chars().next() {
+        let goes_on = |secret: &String| secret.len() > rest.len() && secret.starts_with(rest);
+        if hidden.iter().any(goes_on) {
+            break;
+        }
+        match hidden.iter().find(|secret| rest.starts_with(*secret)) {
+            Some(secret) => {
+                done.push_str("••••");
+                rest = &rest[secret.len()..];
+            }
+            None => {
+                done.push(next);
+                rest = &rest[next.len_utf8()..];
+            }
+        }
+    }
+    *text = rest.to_owned();
+    done
+}
+
+fn cover_value(value: &mut Value, hidden: &[String]) {
+    match value {
+        Value::String(text) => {
+            cover_text(text, hidden);
+        }
+        Value::Array(list) => list.iter_mut().for_each(|one| cover_value(one, hidden)),
+        Value::Object(map) => map.values_mut().for_each(|one| cover_value(one, hidden)),
+        _ => {}
+    }
+}
+
+/// Ids, folders and paths stay, because the core and the agent go by them.
+fn covered(mut event: Event, hidden: &[String]) -> Event {
+    let hide = |text: &mut String| {
+        cover_text(text, hidden);
+    };
+    match &mut event {
+        Event::Item(item) => match &mut item.body {
+            event::Body::User(prompt) => {
+                hide(&mut prompt.text);
+                hide(&mut prompt.context);
+                prompt.goal.iter_mut().for_each(hide);
+            }
+            event::Body::Assistant { text }
+            | event::Body::Thought { text }
+            | event::Body::Notice { text, .. } => hide(text),
+            event::Body::Tool(tool) => {
+                hide(&mut tool.title);
+                hide(&mut tool.output);
+                hide(&mut tool.diff);
+                cover_value(&mut tool.input, hidden);
+            }
+        },
+        Event::Plan { entries } => entries.iter_mut().for_each(|entry| hide(&mut entry.text)),
+        Event::Request(request) => {
+            hide(&mut request.title);
+            hide(&mut request.reason);
+            let options = request.options.iter_mut();
+            options.for_each(|option| hide(&mut option.label));
+            match &mut request.kind {
+                RequestKind::Command { command: text, .. }
+                | RequestKind::Outside { command: text, .. }
+                | RequestKind::Edit { diff: text, .. }
+                | RequestKind::Plan { text }
+                | RequestKind::Link { url: text }
+                | RequestKind::Other { detail: text, .. } => hide(text),
+                RequestKind::Questions { questions } => {
+                    for question in questions {
+                        hide(&mut question.header);
+                        hide(&mut question.text);
+                        for (label, about) in &mut question.options {
+                            hide(label);
+                            hide(about);
+                        }
+                    }
+                }
+                RequestKind::Read { .. } => {}
+            }
+        }
+        Event::Tasks { tasks } => tasks.iter_mut().for_each(|task| hide(&mut task.title)),
+        Event::Servers { servers } => {
+            for server in servers {
+                hide(&mut server.error);
+                hide(&mut server.log);
+            }
+        }
+        Event::Delta { text, .. } | Event::Title { text } | Event::Status { text } => hide(text),
+        Event::TurnEnded {
+            end: TurnEnd::Failed(text),
+        }
+        | Event::Stopped { error: Some(text) } => hide(text),
+        Event::TurnStarted
+        | Event::Snapshot { .. }
+        | Event::Cut { .. }
+        | Event::Limits { .. }
+        | Event::RequestClosed { .. }
+        | Event::Usage(_)
+        | Event::TurnEnded { .. }
+        | Event::ProviderSession { .. }
+        | Event::Models { .. }
+        | Event::AgentModes { .. }
+        | Event::AgentOptions { .. }
+        | Event::ModelRefused { .. }
+        | Event::Commands { .. }
+        | Event::ModeChanged { .. }
+        | Event::Stopped { .. } => {}
+    }
+    event
 }
 
 #[derive(Default)]
 pub struct Tools {
+    /// The values as well, as the conversation of the agent on this disk has them anyway.
+    kept: PathBuf,
     shared: Mutex<Shared>,
     next: AtomicU64,
 }
 
 impl Tools {
+    pub fn open(kept: PathBuf) -> Result<Self> {
+        let mut hidden: Vec<String> = match std::fs::read(&kept) {
+            Err(error) if error.kind() == ErrorKind::NotFound => vec![],
+            // It is made empty before the first value is written.
+            Ok(bytes) if bytes.is_empty() => vec![],
+            bytes => bytes
+                .map_err(anyhow::Error::from)
+                .and_then(|bytes| Ok(serde_json::from_slice(&bytes)?))
+                .with_context(|| {
+                    format!(
+                        "{} tells which secrets to cover in conversations, and it cannot be read",
+                        kept.display()
+                    )
+                })?,
+        };
+        hidden.retain(|secret| secret.len() >= SHORTEST);
+        hidden.sort_by_key(|secret| Reverse(secret.len()));
+        let shared = Shared {
+            hidden,
+            ..Shared::default()
+        };
+        Ok(Self {
+            kept,
+            shared: Mutex::new(shared),
+            next: AtomicU64::new(0),
+        })
+    }
+
     fn shared(&self) -> MutexGuard<'_, Shared> {
         self.shared
             .lock()
@@ -60,6 +229,72 @@ impl Tools {
 
     pub fn learn(&self, catalog: Catalog) {
         self.shared().catalog = catalog;
+    }
+
+    /// Covers the secrets that agents were given. A text comes in pieces, so an end that may be the
+    /// start of a secret waits for the next piece.
+    pub fn hide(&self, session: &str, events: Vec<Event>) -> Vec<Event> {
+        let mut shared = self.shared();
+        let Shared { hidden, held, .. } = &mut *shared;
+        if hidden.is_empty() {
+            return events;
+        }
+        let mut ends = held.remove(session).unwrap_or_default();
+        let mut all = Vec::with_capacity(events.len());
+        for event in events {
+            match event {
+                Event::Delta { id, channel, text } => {
+                    let end = ends.remove(&id).map(|(_, end)| end);
+                    let mut text = end.unwrap_or_default() + &text;
+                    let sure = cover_start(&mut text, hidden);
+                    if !text.is_empty() {
+                        ends.insert(id.clone(), (channel, text));
+                    }
+                    let text = sure;
+                    all.push(Event::Delta { id, channel, text });
+                    continue;
+                }
+                Event::Item(ref item) => drop(ends.remove(&item.id)),
+                Event::Cut { .. } => ends.clear(),
+                Event::TurnEnded { .. } => {
+                    let ends = std::mem::take(&mut ends).into_iter();
+                    let ends = ends.map(|(id, (channel, text))| Event::Delta { id, channel, text });
+                    all.extend(ends.map(|end| covered(end, hidden)));
+                }
+                _ => {}
+            }
+            all.push(covered(event, hidden));
+        }
+        if !ends.is_empty() {
+            held.insert(session.into(), ends);
+        }
+        all
+    }
+
+    /// Has to work before an agent gets the value.
+    fn conceal(&self, value: &str) -> Result<()> {
+        let whole = value.trim();
+        ensure!(
+            whole.len() >= SHORTEST,
+            "The value is too short to be covered in the conversation, so it is not given."
+        );
+        let mut shared = self.shared();
+        if !shared.hidden.iter().any(|known| known == whole) {
+            let mut hidden = shared.hidden.clone();
+            hidden.push(whole.into());
+            hidden.sort_by_key(|secret| Reverse(secret.len()));
+            // A file that is replaced keeps who may read it.
+            let mut own = std::fs::OpenOptions::new();
+            let file = own.create(true).append(true).mode(0o600).open(&self.kept)?;
+            file.set_permissions(Permissions::from_mode(0o600))?;
+            write_json(&self.kept, &hidden)?;
+            shared.hidden = hidden;
+        }
+        Ok(())
+    }
+
+    fn hides(&self, text: &str) -> bool {
+        cover_text(&mut text.to_owned(), &self.shared().hidden)
     }
 
     pub fn fetched(&self, number: u64, what: Part) {
@@ -302,7 +537,10 @@ async fn own(
         "initialize" => axum::Json(say(json!({
             "protocolVersion": params["protocolVersion"].as_str().unwrap_or("2025-06-18"),
             "capabilities": { "tools": {} },
-            "serverInfo": { "name": HOST, "version": env!("CARGO_PKG_VERSION") }
+            "serverInfo": { "name": HOST, "version": env!("CARGO_PKG_VERSION") },
+            "instructions": "The user may be on another device, often a phone, and cannot open paths or \
+                links to files on this machine. When they ask for a file, hand it over with the tool \
+                `artifact`, if you have it."
         })))
         .into_response(),
         "ping" => axum::Json(say(json!({}))).into_response(),
@@ -388,6 +626,23 @@ fn offered(desk: &Desk, session: &str) -> Vec<Value> {
     let Some(meta) = desk.meta(session) else {
         return tools;
     };
+    if !meta.side {
+        tools.push(tool(
+            "artifact",
+            "Hands the user a finished file: a build, a report, an export, a picture. The user may be on \
+             a phone and sees it in the conversation, opens it or downloads it. Use it for every file the \
+             user asked for that does not belong in the repository. “put” hands over the file at `path`; \
+             the same name replaces the older version, so keep the name. “delete” takes one away, “list” \
+             names them. Pack a folder into one file first. HTML has to be self-contained."
+                .into(),
+            json!({
+                "action": { "type": "string", "enum": ["put", "list", "delete"] },
+                "path": { "type": "string", "description": "For put." },
+                "name": { "type": "string", "description": "For delete, and for put if the user should see another name." }
+            }),
+            &["action"],
+        ));
+    }
     let shared = desk.tools.shared();
     let project = meta.project();
     let secrets = shared.catalog.secrets.iter();
@@ -463,6 +718,7 @@ async fn call(desk: &Desk, session: &str, key: &str, name: &str, args: &Value) -
             .await
         }
         "agent" => agent(desk, session, args).await,
+        "artifact" => artifact(desk, session, args).await,
         _ => bail!("There is no such tool."),
     }
 }
@@ -480,7 +736,12 @@ async fn secret_for(
         !name.is_empty() && name.chars().all(good),
         "This is not a name."
     );
+    ensure!(
+        ![name, why, site].iter().any(|text| desk.tools.hides(text)),
+        "Do not write a secret into `name`, `why` or `site`."
+    );
     let project = desk.meta(session).context("The session is gone.")?;
+    let grant = (session.to_owned(), name.to_owned());
     let known = || {
         let shared = desk.tools.shared();
         let known = shared.catalog.secrets.get(name).cloned();
@@ -507,7 +768,9 @@ async fn secret_for(
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-    } else if known().is_some_and(|known| known.give) {
+    } else if known().is_some_and(|known| known.give)
+        && !desk.tools.shared().granted.contains(&grant)
+    {
         let detail = json!({ "name": name, "why": why });
         if !ask(
             desk,
@@ -537,6 +800,12 @@ async fn secret_for(
             all.collect::<Vec<_>>().join("\n")
         ));
     }
+    let value = reveal(desk, session, name).await?;
+    desk.tools.shared().granted.insert(grant);
+    Ok(value)
+}
+
+async fn reveal(desk: &Desk, session: &str, name: &str) -> Result<String> {
     let number = desk.tools.number();
     let (tell, value) = oneshot::channel();
     desk.tools.shared().values.insert(number, tell);
@@ -547,7 +816,10 @@ async fn secret_for(
     });
     ensure!(sent, "The host is not connected.");
     match value.await {
-        Ok(Ok(value)) => Ok(value),
+        Ok(Ok(value)) => {
+            desk.tools.conceal(&value)?;
+            Ok(value)
+        }
         Ok(Err(error)) => bail!("{error}"),
         Err(_) => bail!("The connection to the host was lost."),
     }
@@ -597,6 +869,66 @@ impl Drop for Lower<'_> {
     }
 }
 
+async fn artifact(desk: &Desk, session: &str, args: &Value) -> Result<String> {
+    let text = |key: &str| args[key].as_str().unwrap_or_default().trim().to_owned();
+    let meta = desk.meta(session).context("The session is gone.")?;
+    ensure!(!meta.side, "A side chat has no artifacts.");
+    match text("action").as_str() {
+        "put" => {
+            let path = PathBuf::from(text("path"));
+            ensure!(!path.as_os_str().is_empty(), "Say which file with `path`.");
+            let place = path.display();
+            let file = meta.cwd.join(&path);
+            let about = tokio::fs::metadata(&file).await;
+            let about = about.with_context(|| place.to_string())?;
+            ensure!(
+                !about.is_dir(),
+                "{place} is a folder. Pack it into one file first."
+            );
+            // Others may never end.
+            ensure!(about.is_file(), "{place} is not a file.");
+            ensure!(
+                about.len() <= MAX_UPLOAD,
+                "{place} is too large. The limit is 1 GiB."
+            );
+            let own = path.file_name().unwrap_or_default().to_string_lossy();
+            let name = match text("name") {
+                name if name.is_empty() => own.into_owned(),
+                name => name,
+            };
+            file_name(&name)?;
+            ensure!(
+                !desk.tools.hides(&name),
+                "The name holds a secret. Choose another `name`."
+            );
+            let file = tokio::fs::File::open(&file).await;
+            let file = file.with_context(|| place.to_string())?;
+            desk.hand(Method::PUT, &[session, &name], Some(file))
+                .await?;
+            Ok(format!("The user sees {name}."))
+        }
+        "delete" => {
+            let name = text("name");
+            file_name(&name)?;
+            desk.hand(Method::DELETE, &[session, &name], None).await?;
+            Ok(format!("The user no longer sees {name}."))
+        }
+        "list" => {
+            let all = desk.hand(Method::GET, &[session], None).await?;
+            let all: Vec<Artifact> = serde_json::from_value(all)?;
+            let all = all
+                .iter()
+                .map(|one| format!("{} ({} bytes)", one.name, one.size));
+            let all: Vec<_> = all.collect();
+            Ok(match all.is_empty() {
+                true => "There are none yet.".into(),
+                false => all.join("\n"),
+            })
+        }
+        _ => bail!("`action` is put, list or delete."),
+    }
+}
+
 async fn agent(desk: &Desk, session: &str, args: &Value) -> Result<String> {
     let text = |key: &str| args[key].as_str().unwrap_or_default().trim().to_owned();
     let own = |id: &str| {
@@ -608,6 +940,7 @@ async fn agent(desk: &Desk, session: &str, args: &Value) -> Result<String> {
         "start" => {
             let task = text("task");
             ensure!(!task.is_empty(), "Say what the task is.");
+            ensure!(!desk.tools.hides(&task), "{}", HOLDS);
             let meta = desk.meta(session).context("The session is gone.")?;
             ensure!(
                 meta.parent.is_none() || meta.side,
@@ -632,10 +965,12 @@ async fn agent(desk: &Desk, session: &str, args: &Value) -> Result<String> {
                     "{agent} cannot work in the mode of this session."
                 );
             }
+            let model = Some(text("model")).filter(|model| !model.is_empty());
+            let own_model = meta.model.clone().filter(|_| agent == meta.agent);
             let new = NewSession {
                 dir: meta.cwd.clone(),
                 extra: meta.folders().into_iter().skip(1).collect(),
-                model: Some(text("model")).filter(|model| !model.is_empty()),
+                model: model.or(own_model),
                 mode: meta.mode,
                 parent: Some(session.into()),
                 place: match args["worktree"] == true {
@@ -662,6 +997,7 @@ async fn agent(desk: &Desk, session: &str, args: &Value) -> Result<String> {
             );
             let prompt = Prompt::from(text("task").as_str());
             ensure!(!prompt.is_empty(), "Say what to send.");
+            ensure!(!desk.tools.hides(&prompt.text), "{}", HOLDS);
             let submit = Do::Submit {
                 prompt,
                 when: When::Next,
@@ -711,4 +1047,112 @@ async fn answer_of(desk: &Desk, id: &str, args: &Value) -> Result<String> {
         Ok(()) => format!("Session {id}:\n\n{answer}"),
         Err(_) => format!("Session {id} still works. Ask again with “read”.\n\n{answer}"),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use debil_core::event::{Body, Item};
+
+    #[test]
+    fn a_given_secret_is_covered_wherever_it_stands() {
+        let dir = tempfile::tempdir().unwrap();
+        let tools = Tools::open(dir.path().join("given.json")).unwrap();
+        let event = |text: &str| {
+            let text = text.into();
+            Event::Item(Item::new("a", None, Body::Assistant { text }))
+        };
+        let hide = |event: Event| tools.hide("s", vec![event]).remove(0);
+        let said = event("DB=p\"ss wörd and p\"ss wörd");
+        assert_eq!(hide(said.clone()), said);
+        tools.conceal(" p\"ss wörd\n").unwrap();
+        assert_eq!(hide(said), event("DB=•••• and ••••"));
+        assert_eq!(hide(event("nothing")), event("nothing"));
+    }
+
+    #[test]
+    fn a_secret_in_pieces_is_covered() {
+        let dir = tempfile::tempdir().unwrap();
+        let tools = Tools::open(dir.path().join("given.json")).unwrap();
+        tools.conceal("pässword-1").unwrap();
+        let said = |pieces: &[(&str, &str)]| {
+            let pieces = pieces.iter().map(|(id, text)| Event::Delta {
+                id: (*id).into(),
+                channel: Channel::Assistant,
+                text: (*text).into(),
+            });
+            let end = Event::TurnEnded {
+                end: event::TurnEnd::Completed,
+            };
+            let mut text = HashMap::<String, String>::new();
+            for event in pieces.chain([end]) {
+                for event in tools.hide("s", vec![event]) {
+                    if let Event::Delta { id, text: more, .. } = event {
+                        *text.entry(id).or_default() += &more;
+                    }
+                }
+                assert!(text.values().all(|text| !text.contains("pä")), "{text:?}");
+            }
+            text
+        };
+        let all = said(&[("a", "it is p"), ("b", "p"), ("a", "ässwo"), ("a", "rd-1!")]);
+        assert_eq!(all["a"], "it is ••••!");
+        assert_eq!(all["b"], "p");
+        assert_eq!(said(&[("a", "a cap")])["a"], "a cap");
+        tools.conceal("pässword-1-more").unwrap();
+        let all = said(&[
+            ("a", "pässword-1"),
+            ("a", "-more"),
+            ("b", "pässword-1"),
+            ("b", "-m"),
+        ]);
+        assert_eq!(all["a"], "••••");
+        assert_eq!(all["b"], "••••-m");
+    }
+
+    #[test]
+    fn what_was_given_is_covered_after_a_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("given.json");
+        let tools = Tools::open(file.clone()).unwrap();
+        assert!(tools.conceal("abc").is_err());
+        for value in ["first-1", "first-1-and-more", "done"] {
+            tools.conceal(value).unwrap();
+        }
+        let tool = |status: &str, output: &str| {
+            let tool = json!({ "name": "Bash", "status": status, "output": output });
+            let tool = serde_json::from_value(tool).unwrap();
+            Event::Item(Item::new("a", None, Body::Tool(tool)))
+        };
+        let mode = file.metadata().unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        let again = Tools::open(file.clone()).unwrap();
+        let said = tool("done", "first-1-and-more first-1 done");
+        assert_eq!(
+            again.hide("s", vec![said]),
+            [tool("done", "•••• •••• ••••")]
+        );
+        assert!(again.hides("it is first-1"));
+        for event in [
+            Event::Snapshot {
+                dir: "/work/done".into(),
+                tree: "first-1".into(),
+            },
+            Event::RequestClosed {
+                id: "first-1".into(),
+            },
+        ] {
+            assert_eq!(again.hide("s", vec![event.clone()]), [event]);
+        }
+        std::fs::write(&file, r#"["", "first-1"]"#).unwrap();
+        let odd = Tools::open(file.clone()).unwrap();
+        let said = |text: &str| Event::Delta {
+            id: "a".into(),
+            channel: Channel::Assistant,
+            text: text.into(),
+        };
+        assert_eq!(odd.hide("s", vec![said("a first-1.")]), [said("a ••••.")]);
+        std::fs::write(&file, "[").unwrap();
+        assert!(Tools::open(file).is_err());
+    }
 }

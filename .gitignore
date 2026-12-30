@@ -4,4 +4,4 @@ node_modules
 /.pi
 /.agents/skills/
 /.claude/skills/
-/apm_modules/
+apm_modules/

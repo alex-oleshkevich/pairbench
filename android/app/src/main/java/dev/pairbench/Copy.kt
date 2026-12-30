@@ -19,6 +19,7 @@ class Entry(item: Item) {
     val agent by derivedStateOf { this.item.kind == "tool" && this.item.tool == "agent" }
     /** Read instead of the item, so that a word more does not arrange the whole conversation anew. */
     val page by derivedStateOf { shownPage(this.item) != null }
+    val handed: Pair<Boolean, String>? by derivedStateOf { handed(this.item) }
 }
 
 class Copy {

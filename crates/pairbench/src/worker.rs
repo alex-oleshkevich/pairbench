@@ -10,7 +10,7 @@ use crate::watch::{Watch, submit};
 use crate::wire::{
     self, Answer, BEAT, Frame, FromWorker, Outbox, SILENCE, ToWorker, What, WorkerInfo,
 };
-use anyhow::{Context as _, Result, bail, ensure};
+use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use debil_core::config::{Agent, Backend};
 use debil_core::event::{Body, Item, Level, ModelInfo, TurnEnd};
 use debil_core::project;
@@ -23,12 +23,14 @@ use debil_core::store::{SessionMeta, Space, Store, WorktreeInfo, now, read_json,
 use futures_util::future::BoxFuture;
 use futures_util::stream::FuturesUnordered;
 use futures_util::{FutureExt as _, SinkExt as _, StreamExt as _};
+use reqwest::{Method, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
+use tokio::fs::File;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::sync::{broadcast, oneshot};
@@ -69,6 +71,7 @@ struct Last {
     number: u64,
 }
 
+type Answered = Result<Value, String>;
 type Order = (What, Option<oneshot::Sender<Answer>>);
 
 struct Work {
@@ -189,6 +192,9 @@ impl Desk {
             Some(step) => drop(self.happened.send(Happened::Step(Arc::new(step)))),
             None => log::error!("the copy of {id} has missed something"),
         }
+        if copy.head.as_ref().is_some_and(|head| head.meta.in_turn) {
+            state.told.remove(&id);
+        }
     }
 
     pub(crate) fn meta(&self, id: &str) -> Option<SessionMeta> {
@@ -223,6 +229,37 @@ impl Desk {
         let state = self.state();
         let found = state.found.as_ref();
         found.is_some_and(|found| found.send(message).is_ok())
+    }
+
+    /// Not over the link, so that a large file holds up nothing else.
+    pub(crate) async fn hand(
+        &self,
+        method: Method,
+        place: &[&str],
+        file: Option<File>,
+    ) -> Result<Value> {
+        let host = self.config.host.replacen("ws", "http", 1);
+        let mut url = Url::parse(&host).context("The address of the host is not right.")?;
+        if let Ok(mut path) = url.path_segments_mut() {
+            path.pop_if_empty()
+                .extend(["api", "artifacts"])
+                .extend(place);
+        }
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .connect_timeout(SILENCE);
+        let mut request = client.build()?.request(method, url);
+        request = request.bearer_auth(&self.config.token);
+        if let Some(file) = file {
+            request = request.body(file);
+        }
+        let answer = request.send().await;
+        let answer = answer.map_err(reqwest::Error::without_url);
+        let answer = answer.context("The host could not be reached")?;
+        let status = answer.status();
+        let said = answer.json::<Answered>().await;
+        let said = said.map_err(|_| anyhow!("The host answered {status}."))?;
+        said.map_err(anyhow::Error::msg)
     }
 
     pub(crate) fn tell_waiting(&self) {
@@ -302,7 +339,7 @@ impl Desk {
 
     fn deleted(&self, meta: &SessionMeta) {
         let Some(info) = &meta.worktree else { return };
-        let users = self.users();
+        let users = self.users(true);
         let left: Vec<_> = users.iter().map(|user| &user.meta).collect();
         let noted = self.tidy.note(&[meta]);
         if let Err(error) = noted.and_then(|()| self.tidy.session_deleted(info, &left)) {
@@ -310,12 +347,13 @@ impl Desk {
         }
     }
 
-    fn users(&self) -> Vec<User> {
+    /// With `resting`, an agent that only waits for the next message counts as busy too.
+    fn users(&self, resting: bool) -> Vec<User> {
         let state = self.state();
         let heads = state.copies.values().filter_map(|copy| copy.head.as_ref());
         heads
             .map(|head| User {
-                busy: head.live
+                busy: resting && head.live
                     || head.meta.in_turn
                     || head.meta.held
                     || (state.told.get(&head.meta.id)).is_some_and(|time| time.elapsed() < JUST)
@@ -331,12 +369,12 @@ impl Desk {
             .tidying
             .lock()
             .expect("nothing panics while it has this");
-        let users = self.users();
+        let users = self.users(true);
         let metas: Vec<_> = users.iter().map(|user| &user.meta).collect();
         if let Err(error) = self.tidy.note(&metas) {
             return log::error!("the worktrees were not noted: {error:#}");
         }
-        for text in self.tidy.run(&|| self.users()) {
+        for text in self.tidy.run(&|| self.users(true)) {
             self.hear(Told::News(News::Message(Level::Info, text)));
         }
     }
@@ -381,7 +419,7 @@ impl Desk {
             Query::Clone { address, into } => look::clone(&address, &into),
             Query::Models(agent) => self.models(&agent),
             Query::Trees => {
-                let users = self.users();
+                let users = self.users(false);
                 let metas: Vec<_> = users.iter().map(|user| &user.meta).collect();
                 self.tidy.note(&metas)?;
                 Ok(json!(self.tidy.list(&users)))
@@ -401,7 +439,10 @@ impl Desk {
                     .tidying
                     .lock()
                     .expect("nothing panics while it has this");
-                Ok(json!(self.tidy.remove(&path, files, &|| self.users())?))
+                let rest = self.order(What::Ask(Ask::CloseIdle));
+                tokio::runtime::Handle::current().block_on(rest)?;
+                let users = || self.users(false);
+                Ok(json!(self.tidy.remove(&path, files, &users)?))
             }
             Query::Rules(rules) => {
                 if let Some(rules) = rules {
@@ -440,7 +481,7 @@ impl Desk {
                 }))
             }
             Query::Talks(dir) => {
-                let known: HashSet<_> = (self.users().into_iter())
+                let known: HashSet<_> = (self.users(true).into_iter())
                     .filter_map(|user| user.meta.provider_session)
                     .collect();
                 let mut talks = debil_core::session::talks(&debil_core::config::home(), &dir);
@@ -530,22 +571,34 @@ impl Desk {
 
     /// Notes that the session was told to work, and says if its worktree was tidied away.
     fn missing_tree(&self, what: &What) -> Option<(String, WorktreeInfo)> {
-        let What::Ask(Ask::To(id, what)) = what else {
-            return None;
+        let works = match what {
+            What::Ask(Ask::To(_, what)) => matches!(
+                what,
+                Do::Submit { .. }
+                    | Do::SendNow(_)
+                    | Do::ResumeQueue
+                    | Do::Implement
+                    | Do::Review(_)
+            ),
+            What::Own(Own::Rewind { files, .. }) => *files,
+            _ => false,
         };
-        let works = matches!(
-            what,
-            Do::Submit { .. } | Do::SendNow(_) | Do::ResumeQueue | Do::Implement | Do::Review(_)
-        );
-        if !works {
-            return None;
-        }
+        let id = about(what).filter(|_| works)?;
         let meta = self.meta(id)?;
         let mut state = self.state();
         state.told.retain(|_, time| time.elapsed() < JUST);
         state.told.insert(id.clone(), Instant::now());
-        if !matches!(what, Do::Submit { prompt, .. } if prompt.text == COMPACT) {
+        if !matches!(what, What::Ask(Ask::To(_, Do::Submit { prompt, .. })) if prompt.text == COMPACT)
+        {
             state.compacted.remove(id);
+            // Who writes to a session that was put off wants it back now.
+            if meta
+                .folder
+                .as_ref()
+                .is_some_and(|name| name.starts_with("later:"))
+            {
+                self.send(What::Ask(Ask::To(id.clone(), Do::Folder(None))));
+            }
         }
         let tree = meta.worktree.filter(|tree| !tree.path.exists())?;
         Some((id.clone(), tree))
@@ -586,6 +639,19 @@ impl Desk {
     }
 }
 
+fn about(what: &What) -> Option<&String> {
+    match what {
+        What::Ask(Ask::To(id, _))
+        | What::Own(
+            Own::Switch { session: id, .. }
+            | Own::Rewind { session: id, .. }
+            | Own::Raise { session: id, .. }
+            | Own::Lower { session: id, .. },
+        ) => Some(id),
+        What::Ask(_) | What::Own(Own::Import { .. } | Own::Adopt { .. }) => None,
+    }
+}
+
 fn has_answer(ask: &Ask) -> bool {
     let inner = |what: &Do| {
         matches!(
@@ -603,9 +669,11 @@ pub async fn run(config: Config, stop: impl Future<Output = ()>) -> Result<()> {
     let mut runtime = Runtime::new();
     runtime.browser = Some(browser.clone());
     runtime.android = Some(android.clone());
-    let tools = Arc::new(Tools::default());
+    let tools = Arc::new(Tools::open(config.data.join("given.json"))?);
     let own = tools.clone();
     runtime.given = Some(Arc::new(move |meta| own.servers(meta)));
+    let own = tools.clone();
+    runtime.hide = Some(Arc::new(move |session, events| own.hide(session, events)));
     let runtime = Arc::new(runtime);
     let store = Arc::new(Store::open(config.data.clone())?);
     let rules = Arc::new(RuleStore::load(config.data.join("rules.json")));
@@ -717,6 +785,7 @@ pub async fn run(config: Config, stop: impl Future<Output = ()>) -> Result<()> {
                 client.tell(ask);
                 None
             }
+            What::Own(own @ Own::Rewind { .. }) => Some(client.ask_own(own)),
             What::Own(own) => {
                 client.own(own);
                 None
@@ -733,14 +802,24 @@ pub async fn run(config: Config, stop: impl Future<Output = ()>) -> Result<()> {
         .boxed()
     };
     let begin = |work: Work, held: &mut HashMap<String, Vec<Work>>| {
-        if let What::Ask(Ask::To(id, _)) = &work.what
-            && let Some(waiting) = held.get_mut(id)
-        {
+        if let Some(waiting) = about(&work.what).and_then(|id| held.get_mut(id)) {
             waiting.push(work);
             return None;
         }
         let Some((id, tree)) = desk.missing_tree(&work.what) else {
-            return Some(carry_out(work));
+            let What::Own(Own::Rewind { session, .. }) = &work.what else {
+                return Some(carry_out(work));
+            };
+            // An agent must not begin while git puts the files back.
+            let (id, back) = (session.clone(), back.clone());
+            held.insert(id.clone(), vec![]);
+            let done = carry_out(work);
+            let done = async move {
+                let done = done.await;
+                let _ = back.send((id, None));
+                done
+            };
+            return Some(done.boxed());
         };
         held.insert(id.clone(), vec![work]);
         let (desk, back) = (desk.clone(), back.clone());
@@ -797,7 +876,7 @@ pub async fn run(config: Config, stop: impl Future<Output = ()>) -> Result<()> {
             Some((id, failed)) = came_back.recv() => {
                 for work in held.remove(&id).unwrap_or_default() {
                     match &failed {
-                        None => answers.push(carry_out(work)),
+                        None => answers.extend(begin(work, &mut held)),
                         Some(why) => {
                             let why = format!("The worktree could not be made again: {why}");
                             end((work.number, work.tell, Err(why)), &mut running);
@@ -1025,17 +1104,10 @@ async fn connect(desk: &Desk, messages: &UnboundedSender<ToWorker>, met: &mut Me
         for message in everything(&mut follower).into_iter().chain(news) {
             waiting.add(message.about().as_deref(), &message);
         }
-        // Sessions that went on while a large message about them was on its way.
+        // Sessions that went on while something about them was still to be sent.
         let mut late = BTreeSet::new();
         let mut beat = tokio::time::interval(BEAT);
         loop {
-            if let Some(frame) = waiting.pop() {
-                let message = match frame {
-                    Frame::Text(text) => Message::text(text),
-                    Frame::Piece(piece) => Message::binary(piece),
-                };
-                out.send(message).await?;
-            }
             let caught_up = late.extract_if(.., |id: &String| !waiting.holds(id));
             let steps: Vec<_> = {
                 let state = desk.state();
@@ -1079,7 +1151,16 @@ async fn connect(desk: &Desk, messages: &UnboundedSender<ToWorker>, met: &mut Me
                     }
                     Err(broadcast::error::RecvError::Closed) => return anyhow::Ok(()),
                 },
-                () = std::future::ready(()), if !waiting.is_empty() => continue,
+                // Last, so that nothing that has happened stands behind the next piece.
+                () = std::future::ready(()), if !waiting.is_empty() => {
+                    let Some(frame) = waiting.pop() else { continue };
+                    let message = match frame {
+                        Frame::Text(text) => Message::text(text),
+                        Frame::Piece(piece) => Message::binary(piece),
+                    };
+                    out.send(message).await?;
+                    continue;
+                }
             };
             waiting.add(message.about().as_deref(), &message);
         }

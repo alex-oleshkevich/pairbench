@@ -9,14 +9,18 @@
     /** The notice that only repeats what the card below says. */
     readonly echo: string | null;
     readonly side: string | null;
+    /** The names of artifacts by the entry that shows each. */
+    readonly cards: Map<string, string>;
   }
 </script>
 
 <script lang="ts">
   import { setContext, tick, untrack } from "svelte";
+  import { artifacts } from "./artifacts.svelte";
   import { later, planned, unplan, waiting, when } from "./Composer.svelte";
   import Doing from "./Doing.svelte";
   import FeedPart from "./FeedPart.svelte";
+  import { cards as cardsOf } from "./handed";
   import { link } from "./link.svelte";
   import RequestCard from "./RequestCard.svelte";
   import { jump } from "./Search.svelte";
@@ -71,6 +75,19 @@
   });
 
   const sideAt = $derived(head && link.rows.get(session)?.beside ? sideStart(copy.entries, head.meta.created) : null);
+  // A side chat begins with a copy of the conversation, but has no artifacts.
+  const cards = $derived.by(() => {
+    if (link.rows.get(session)?.beside) return new Map<string, string>();
+    const all = copy.entries.map((entry) => ({ entry, handed: entry.handed }));
+    return untrack(() => cardsOf(all.map(({ entry, handed }) => ({ id: entry.item.id, handed }))));
+  });
+  const given = $derived([...cards].join("\n"));
+  const online = $derived(link.state === "open");
+  $effect(() => {
+    void [given, head?.meta.in_turn];
+    if (online && session === link.current) untrack(() => void artifacts.load(session));
+  });
+
   const side = $derived(sideAt === null ? null : (copy.entries[sideAt]?.item.id ?? null));
 
   // svelte-ignore state_referenced_locally
@@ -87,6 +104,9 @@
     },
     get side() {
       return side;
+    },
+    get cards() {
+      return cards;
     },
   });
 
@@ -185,7 +205,7 @@
       {#key JSON.stringify(request)}<RequestCard {request} {session} />{/key}
     {/each}
     {#if (head?.meta.in_turn || head?.meta.held) && !head.requests.length}
-      <p class="mu" role="status">{head.interrupting ? t("Останавливаю") : head.meta.held ? t("Ждёт свободного места на воркере") : head.status_line || t("Работает")}</p>
+      <p class="mu" role="status">{head.interrupting ? t("Останавливаю") : head.meta.held ? t("Ждёт свободного места на воркере") : said(head.status_line) || t("Работает")}</p>
     {/if}
     {#if failed !== null}
       <section class="ask" data-commands={t("Разговор")} aria-label={t("Ход не закончился")}>

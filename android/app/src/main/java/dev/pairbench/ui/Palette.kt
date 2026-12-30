@@ -76,18 +76,20 @@ fun Palette(state: State) {
             add(command(Glyph.Max, R.string.tab_terminal) { work("terminal") })
             add(command(Glyph.Chat, R.string.side_chat) { openSide(state, resources.getString(R.string.no_side_chat)) })
             add(command(Glyph.Pr, R.string.pull_request) { work("pull") })
-            add(command(Glyph.Stop, R.string.stop_agent) { link.to(row.id, Do.stop) })
-            add(command(Glyph.Stop, R.string.stop_all) { link.to(row.id, Do.stopAll) })
+            val working = row.state == "running" || row.state == "waiting"
+            if (working) add(command(Glyph.Stop, R.string.stop_agent) { link.to(row.id, Do.stop) })
+            if (working || row.commands > 0) add(command(Glyph.Stop, R.string.stop_all) { link.to(row.id, Do.stopAll) })
+            if (link.workers[row.worker]?.agents?.find { it.id == row.agent }?.ownModes == false) add(command(Glyph.Chat, R.string.compact) { link.to(row.id, Do.compact) })
             add(command(Glyph.Search, R.string.review_by_agent, resources.getString(R.string.review_by_agent_about)) { link.to(row.id, Do.review()) })
             val pinned = row.folder == "pinned"
             add(command(Glyph.Check, if (pinned) R.string.unpin_session else R.string.pin_session) { link.to(row.id, Do.folder(if (pinned) null else "pinned")) })
-            add(command(Glyph.Check, if (row.archived) R.string.undone_session else R.string.finish_session) { link.to(row.id, Do.done(!row.archived)) })
-            add(command(Glyph.Branch, R.string.duplicate_session) { state.duplicate(row.id) })
+            add(command(Glyph.Check, if (row.archived) R.string.undone_session else if (working || row.commands > 0) R.string.stop_finish else R.string.finish_session) { link.to(row.id, Do.done(!row.archived)) })
+            add(command(Glyph.Branch, R.string.duplicate, resources.getString(R.string.duplicate_about)) { state.duplicate(row.id) })
         }
-        add(command(Glyph.Pr, R.string.reviews, resources.getString(R.string.project_pulls)) { state.open(null); state.screen = "reviews" })
-        add(command(Glyph.Issue, R.string.issues) { state.open(null); state.screen = "issues" })
-        add(command(Glyph.Docs, R.string.docs) { state.open(null); state.screen = "docs" })
-        add(command(Glyph.Flow, R.string.flows) { state.open(null); state.screen = "flows" })
+        add(command(Glyph.Pr, R.string.reviews, resources.getString(R.string.project_pulls)) { state.place("reviews"); val kept = state.screen; state.open(null); state.screen = kept })
+        add(command(Glyph.Issue, R.string.issues) { state.place("issues"); val kept = state.screen; state.open(null); state.screen = kept })
+        add(command(Glyph.Docs, R.string.docs) { state.place("docs"); val kept = state.screen; state.open(null); state.screen = kept })
+        add(command(Glyph.Flow, R.string.flows) { state.place("flows"); val kept = state.screen; state.open(null); state.screen = kept })
     }
     val untitled = stringResource(R.string.new_session)
     fun place(screen: String, id: String) {
@@ -101,7 +103,7 @@ fun Palette(state: State) {
         docs.map { Offered(Glyph.Docs, folderName(it), it) { place("docs", it) } }
     val context = androidx.compose.ui.platform.LocalContext.current
     val sessions = link.rows.values.filter { it.beside == null }.sortedByDescending { it.updated }
-        .map { Offered(Glyph.Chat, context.titled(it.title).ifEmpty { untitled }, folderName(it.project)) { state.go(it.id) } }
+        .map { Offered(Glyph.Chat, context.titled(it.title).ifEmpty { untitled }, projectName(it.project, it.worker, link.workers.values)) { state.go(it.id) } }
     val names = files.map { path -> Offered(Glyph.File, folderName(path), path) { state.show(path) } }
     val hits = said.map { (session, hit) ->
         Offered(Glyph.Chat, hit.text, link.rows[session]?.title?.let(context::titled)?.ifEmpty { null } ?: untitled) {

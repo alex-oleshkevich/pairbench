@@ -158,7 +158,7 @@
     <div class="row">
       {#if request.options?.length}
         {#each request.options as option (option.id)}
-          <button class="btn2" onclick={() => answer({ option: option.id })}>{plain(option.label)}</button>
+          <button class="btn2" onclick={() => answer({ option: option.id })}>{plain(said(option.label))}</button>
         {/each}
       {:else}
         <button class={instead.trim() ? "btn2" : "btn"} onclick={() => answer({ allow: { command: null } })}>{kind.kind === "plan" ? t("Выполнить") : t("Разрешить")}</button>

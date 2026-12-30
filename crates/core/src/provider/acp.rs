@@ -47,18 +47,13 @@ fn launch(spec: &SessionSpec) -> Launch {
 fn mcp_servers(spec: &SessionSpec, capabilities: &Value) -> (Vec<McpServer>, Vec<String>) {
     let mut problems = Vec::new();
     let mut servers = Vec::new();
+    let (mut far, mut old, mut lost) = (Vec::new(), Vec::new(), Vec::new());
     for server in spec.servers().0 {
         let (c, name) = (&server.config, &server.name);
-        let mut left_out = |why: String| {
-            problems.push(format!("The MCP server {name} is left out: {why}"));
-        };
         if !c.url.is_empty() {
             let kind = if c.sse { "sse" } else { "http" };
             if capabilities["mcpCapabilities"][kind] != true {
-                left_out(match c.sse {
-                    true => "this agent cannot use servers of the old SSE kind.".into(),
-                    false => "this agent can only use servers that run on this computer.".into(),
-                });
+                if c.sse { &mut old } else { &mut far }.push(name.clone());
                 continue;
             }
             let headers = c.headers.iter().map(|(k, v)| HttpHeader::new(k, v));
@@ -72,7 +67,7 @@ fn mcp_servers(spec: &SessionSpec, capabilities: &Value) -> (Vec<McpServer>, Vec
             // The protocol wants a full path here.
             let found = crate::config::find_program(&c.command).is_some();
             let Some(program) = crate::config::find_program(&command).filter(|_| found) else {
-                left_out(format!("the program {} was not found.", c.command));
+                lost.push(name.clone());
                 continue;
             };
             let env = c.env.iter().map(|(k, v)| EnvVariable::new(k, v));
@@ -84,6 +79,15 @@ fn mcp_servers(spec: &SessionSpec, capabilities: &Value) -> (Vec<McpServer>, Vec
                 "The agent sees all tools of the MCP server {name}, also those in disabledTools. \
                  Only the agent itself could hide them."
             ));
+        }
+    }
+    for (names, why) in [
+        (far, "This agent only takes MCP servers that run as programs. Left out"),
+        (old, "This agent does not take MCP servers of the old SSE kind. Left out"),
+        (lost, "The programs of these MCP servers were not found"),
+    ] {
+        if !names.is_empty() {
+            problems.push(format!("{why}: {}", names.join(", ")));
         }
     }
     (servers, problems)
@@ -163,6 +167,14 @@ async fn connect(spec: &SessionSpec) -> Result<(Wire, Value)> {
         Err(error) => {
             let tail = wire.process.stderr_tail();
             wire.stop().await;
+            // The library refuses another version itself, in words of its own.
+            if let Some((_, theirs)) = error.to_string().split_once("peer negotiated ") {
+                let theirs = theirs.split(';').next().unwrap_or(theirs);
+                bail!(
+                    "{} speaks ACP version {theirs}, only version 1 is supported",
+                    spec.agent.name
+                )
+            }
             bail!("{} did not start: {error}\n{tail}", spec.agent.name)
         }
     }
@@ -473,7 +485,7 @@ impl Acp {
         let capabilities = &info["agentCapabilities"];
         let (servers, problems) = mcp_servers(&self.spec, capabilities);
         for text in problems {
-            self.io.send(Event::notice(Level::Warning, text));
+            self.io.send(Event::problem(text));
         }
         let mut extra = self.spec.extra.clone();
         if !extra.is_empty()

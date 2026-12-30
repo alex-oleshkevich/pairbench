@@ -405,10 +405,19 @@ impl Client {
 
     /// The answer comes after everything that led to it.
     pub fn ask(&self, ask: Ask) -> oneshot::Receiver<Result<String, String>> {
+        self.order(Order::Ask(ask))
+    }
+
+    /// Only a rewind has an answer.
+    pub fn ask_own(&self, own: Own) -> oneshot::Receiver<Result<String, String>> {
+        self.order(Order::Own(own))
+    }
+
+    fn order(&self, order: Order) -> oneshot::Receiver<Result<String, String>> {
         let (tx, rx) = oneshot::channel();
         let number = self.next.replace(self.next.get() + 1);
         self.waiting.borrow_mut().insert(number, tx);
-        let _ = self.asks.send((number, Order::Ask(ask)));
+        let _ = self.asks.send((number, order));
         rx
     }
 
@@ -529,7 +538,8 @@ async fn run(parts: Parts, mut asks: UnboundedReceiver<(u64, Order)>, out: Unbou
         let ask = match order {
             Order::Ask(ask) => ask,
             Order::Own(own) => {
-                server.hear_own(own);
+                let reply = Reply(number, server.out.clone());
+                server.hear_own(own, reply);
                 server.tell();
                 continue;
             }
@@ -615,7 +625,7 @@ impl Server {
         });
     }
 
-    fn hear_own(&mut self, own: Own) {
+    fn hear_own(&mut self, own: Own, reply: Reply) {
         match own {
             Own::Switch { session, to } => {
                 self.with(&session, |s, store| s.ask_switch(to, store));
@@ -624,7 +634,7 @@ impl Server {
                 session,
                 item,
                 files,
-            } => self.rewind(session, item, files),
+            } => self.rewind(session, item, files, reply),
             Own::Raise { session, request } => {
                 self.with(&session, |s, store| {
                     s.requests.push(request);
@@ -663,17 +673,35 @@ impl Server {
         }
     }
 
-    fn rewind(&mut self, id: String, item: String, files: bool) {
+    fn rewind(&mut self, id: String, item: String, files: bool, reply: Reply) {
         self.with(&id, |s, store| s.stop(store));
         self.once_idle(vec![id.clone()], move |this| {
             let Some(session) = this.sessions.find(&id).filter(|s| !s.is_running()) else {
-                return;
+                let text = "The agent did not stop, so nothing was changed.";
+                return reply.give(this, Err(text.into()));
             };
             let trees = session.meta.before(&item).into_iter();
             let trees: Vec<_> = trees.filter_map(|(dir, tree)| Some((dir, tree?))).collect();
-            this.with(&id, |s, store| s.rewind(&item, store));
-            if files && !trees.is_empty() {
-                this.put_back(&id, Back::Folders(trees));
+            let back = Back::Folders(trees);
+            if files && let Some(other) = this.sessions.beside(&id, &back.folders()) {
+                return reply.give(this, Err(format!("Nothing was put back. {other}")));
+            }
+            let of = id.clone();
+            // The conversation still knows how the files were, in case they cannot be put back.
+            let cut = move |this: &mut Self, done: Result<(), String>| {
+                let runs = this.sessions.find(&of).is_none_or(|s| s.is_running());
+                let done = done.and_then(|()| match runs {
+                    true => Err("The agent works again, so the conversation stays.".into()),
+                    false => Ok(String::new()),
+                });
+                if done.is_ok() {
+                    this.with(&of, |s, store| s.rewind(&item, store));
+                }
+                reply.give(this, done);
+            };
+            match files && !back.folders().is_empty() {
+                true => this.put_back_then(&id, back, cut),
+                false => cut(this, Ok(())),
             }
         });
     }

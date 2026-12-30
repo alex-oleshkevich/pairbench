@@ -1,11 +1,13 @@
 use crate::api::Api;
 use crate::composer;
+use crate::feed::handed;
 use debil_core::event::{Item, Level, ModelInfo, Prompt};
 use debil_core::server::{Ask, Do, News, Own};
 use debil_core::session::{Head, When};
 use gpui_kit::*;
 use pairbench::client::{self, Heard, Wish};
 use pairbench::feed::Copy;
+use pairbench::host::artifacts::Artifact;
 use pairbench::look::Query;
 use pairbench::wire::{Answer, Row, State, ToClient, What, WorkerInfo};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -47,6 +49,12 @@ pub enum Want {
     },
     /// Adds text to the message box of the open session.
     Insert(String),
+    Rewrite {
+        session: String,
+        item: String,
+        files: bool,
+        prompt: Prompt,
+    },
     /// Attaches a PNG to the message of the open session.
     Picture(Vec<u8>),
     Attach,
@@ -64,6 +72,7 @@ pub enum Told {
     List,
     Opened,
     Head(String),
+    Artifacts,
     Items {
         session: String,
         changed: Vec<usize>,
@@ -84,6 +93,7 @@ enum Offered {
 /// What the host says, for all parts of the window.
 pub struct Hub {
     pub online: bool,
+    pub version: String,
     /// Whether the person looks at the window.
     pub active: bool,
     /// The host does not know this device any more.
@@ -94,6 +104,9 @@ pub struct Hub {
     /// The side chat that is open next to the session.
     pub beside: Option<String>,
     pub api: Api,
+    /// Of the open session, or none as long as nothing is known.
+    artifacts: Option<Vec<Artifact>>,
+    artifacts_asked: u64,
     copies: HashMap<String, Copy>,
     /// What the agents of the workers offer, by worker and agent.
     offered: HashMap<(String, String), Offered>,
@@ -128,6 +141,7 @@ impl Hub {
         .detach();
         Self {
             online: false,
+            version: String::new(),
             active: true,
             refused: None,
             rows: BTreeMap::new(),
@@ -135,6 +149,8 @@ impl Hub {
             current: None,
             beside: None,
             api,
+            artifacts: None,
+            artifacts_asked: 0,
             copies: HashMap::new(),
             offered: HashMap::new(),
             sending: BTreeMap::new(),
@@ -149,14 +165,20 @@ impl Hub {
         let message = match heard {
             Heard::Online(online) => {
                 self.online = online;
+                if online {
+                    self.load_artifacts(cx);
+                }
                 return cx.emit(Told::List);
             }
             Heard::Message(message) => message,
         };
         match message {
             ToClient::List {
-                sessions, workers, ..
+                sessions,
+                workers,
+                version,
             } => {
+                self.version = version;
                 self.workers = workers;
                 let rows = sessions.into_iter();
                 self.rows = rows.map(|row| (row.id.clone(), row)).collect();
@@ -197,11 +219,21 @@ impl Hub {
             }
             ToClient::Step(step) => {
                 let session = step.update.session.clone();
-                let changed = step.update.items.iter().map(|(at, _)| *at).collect();
+                let changed: Vec<usize> = step.update.items.iter().map(|(at, _)| *at).collect();
                 let (all, head) = (step.update.all, step.update.head.is_some());
                 let copy = self.copies.entry(session.clone());
                 let copy = copy.or_insert_with(|| Copy::new("desktop"));
+                let works = |copy: &Copy| copy.head.as_ref().is_some_and(|head| head.meta.in_turn);
+                let worked = works(copy);
                 copy.apply(step.update);
+                let gives = |at: &usize| {
+                    let item = copy.items.get(*at);
+                    item.is_some_and(|(item, _)| handed(item).is_some())
+                };
+                let new = changed.iter().any(gives) || worked && !works(copy);
+                if new && self.current.as_ref() == Some(&session) {
+                    self.load_artifacts(cx);
+                }
                 if head {
                     cx.emit(Told::Head(session.clone()));
                 }
@@ -212,7 +244,11 @@ impl Hub {
                 });
             }
             ToClient::Accepted(id) => {
-                if let Some((session, _)) = self.sending.remove(&id) {
+                let session = self.sending.get(&id).map(|(session, _)| session.clone());
+                if let Some(session) = session {
+                    if self.worker_of(&session).is_some_and(|worker| worker.online) {
+                        self.sending.remove(&id);
+                    }
                     cx.emit(Told::Head(session));
                 }
             }
@@ -236,7 +272,7 @@ impl Hub {
                 ..
             } => self.problem(crate::ui::said(&text), cx),
             ToClient::News {
-                news: News::Unsent(session, prompt) | News::Refused(session, prompt),
+                news: News::Unsent(session, prompt),
                 ..
             } => self.give_back(session, prompt, cx),
             ToClient::News { .. } | ToClient::Beat => {}
@@ -257,6 +293,11 @@ impl Hub {
             Some(Offered::Here(models)) => models,
             _ => &[],
         }
+    }
+
+    pub fn failed_offered(&self, worker: &str, agent: &str) -> bool {
+        let key = (worker.to_owned(), agent.to_owned());
+        matches!(self.offered.get(&key), Some(Offered::Failed))
     }
 
     /// Called as a menu of models opens: asks again after a failure, and tells if it still waits.
@@ -312,6 +353,31 @@ impl Hub {
         self.copies.contains_key(session)
     }
 
+    /// None as long as nothing is known.
+    pub fn artifacts(&self, session: &str) -> Option<&[Artifact]> {
+        let own = self.artifacts.as_deref();
+        own.filter(|_| self.current.as_deref() == Some(session))
+    }
+
+    fn load_artifacts(&mut self, cx: &mut Context<Self>) {
+        self.artifacts_asked += 1;
+        let Some(session) = self.current.clone() else {
+            return;
+        };
+        let mine = self.artifacts_asked;
+        let what = serde_json::json!({ "artifacts": session });
+        let work = self.api.host::<Vec<Artifact>, _>(what);
+        when_done(work, cx, move |this, all, cx| match all {
+            Ok(all) if mine == this.artifacts_asked => {
+                this.artifacts = Some(all);
+                cx.emit(Told::Artifacts);
+            }
+            Ok(_) => {}
+            // An older host has none.
+            Err(error) => log::info!("no artifacts: {error:#}"),
+        });
+    }
+
     /// Messages the host has not taken yet.
     pub fn sending(&self, session: &str) -> impl Iterator<Item = &Prompt> {
         let own = self.sending.values().filter(move |(to, _)| to == session);
@@ -320,16 +386,17 @@ impl Hub {
 
     /// The sessions that wait for the person.
     pub fn waiting(&self) -> Vec<&Row> {
-        let waits = |row: &&Row| row.state == State::Waiting && !row.archived;
+        let waits = |row: &&Row| row.state == State::Waiting;
         self.rows.values().filter(waits).collect()
     }
 
     pub fn open(&mut self, id: Option<String>, cx: &mut Context<Self>) {
         if self.current != id {
-            self.beside = None;
+            (self.beside, self.artifacts) = (None, None);
         }
         self.current = id;
         self.watch();
+        self.load_artifacts(cx);
         self.look(self.current.clone(), cx);
         cx.emit(Told::Opened);
         cx.notify();

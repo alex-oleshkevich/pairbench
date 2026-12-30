@@ -84,6 +84,30 @@ class Memory : Store {
 }
 
 class LinkTest {
+    @Test fun `nothing reaches the host before the hello`() {
+        val sent = mutableListOf<String>()
+        val sockets = WebSocket.Factory { asked, _ ->
+            object : WebSocket {
+                override fun request() = asked
+                override fun queueSize() = 0L
+                override fun send(text: String) = sent.add(text)
+                override fun send(bytes: ByteString) = false
+                override fun close(code: Int, reason: String?) = true
+                override fun cancel() = Unit
+            }
+        }
+        val scope = CoroutineScope(Job())
+        val store = Memory().apply { put("key", "k"); put("host", "http://127.0.0.1:1") }
+        val link = Link(scope, sockets, store) { "" }.apply { start() }
+        assertEquals("""{"hello":{"token":"k"}}""", sent.firstOrNull())
+        sent.clear()
+        val side = Side(scope, sockets, link, "w", {}, { _, _ -> })
+        side.connect()
+        side.send(obj("size" to 1))
+        assertEquals("""{"token":"k","worker":"w"}""", sent.firstOrNull())
+        scope.cancel()
+    }
+
     private suspend fun until(what: String, check: () -> Boolean) {
         withTimeoutOrNull(20_000) { while (!check()) delay(20) } ?: fail("never: $what")
     }

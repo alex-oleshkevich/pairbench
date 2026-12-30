@@ -1,10 +1,11 @@
 pub mod add_project;
-mod connect;
+pub mod connect;
 mod devices;
 pub mod general;
 mod projects;
 pub mod secret_form;
 mod secrets;
+mod servers;
 mod sources;
 mod tool_form;
 mod tools;
@@ -14,7 +15,7 @@ mod workers;
 use crate::hub::{Hub, Want};
 use crate::theme::palette;
 use crate::ui::{self, icon, quiet};
-use crate::words::t;
+use crate::words::{fill, t};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::dialog::DialogId;
 use gpui_kit::component::{Selectable as _, WindowExt as _, h_flex, v_flex};
@@ -54,7 +55,7 @@ impl Settings {
             "projects" => cx.new(|cx| projects::Projects::new(own, window, cx)).into(),
             "tools" => cx.new(|cx| tools::Tools::new(own, cx)).into(),
             "secrets" => cx.new(|cx| secrets::Secrets::new(own, cx)).into(),
-            "about" => cx.new(|_| About).into(),
+            "about" => cx.new(|_| About(own)).into(),
             _ => cx.new(|_| general::General::new()).into(),
         };
         let focus = cx.focus_handle();
@@ -143,11 +144,16 @@ impl Render for Settings {
     }
 }
 
-struct About;
+struct About(Entity<Hub>);
 
 impl Render for About {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().child(t("Телеметрии нет, все данные на вашем хосте."))
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let version = self.0.read(cx).version.clone();
+        let version = (!version.is_empty()).then(|| fill("Версия {0}", &[&version]));
+        v_flex()
+            .gap(px(6.))
+            .children(version)
+            .child(t("Телеметрии нет, все данные на вашем хосте."))
     }
 }
 

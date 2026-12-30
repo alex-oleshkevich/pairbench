@@ -1,7 +1,7 @@
 use super::field;
 use super::secrets::Vault;
 use crate::hub::Hub;
-use crate::ui::{self, folder_name, muted};
+use crate::ui::{self, folder_name, muted, project_name};
 use crate::words::{fill, t};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::DialogId;
@@ -23,12 +23,7 @@ pub fn in_projects(projects: &[PathBuf]) -> String {
     }
 }
 
-pub fn project_boxes<V: 'static>(
-    chosen: &[PathBuf],
-    hub: &Entity<Hub>,
-    own: fn(&mut V) -> &mut Vec<PathBuf>,
-    cx: &Context<V>,
-) -> Div {
+fn known(chosen: &[PathBuf], hub: &Entity<Hub>, cx: &App) -> Vec<PathBuf> {
     let workers = hub.read(cx).workers.values();
     let mut all: Vec<PathBuf> = Vec::new();
     for dir in workers.flat_map(|w| &w.projects).chain(chosen) {
@@ -36,10 +31,23 @@ pub fn project_boxes<V: 'static>(
             all.push(dir.clone());
         }
     }
-    let boxes = all.into_iter().map(|dir| {
+    all
+}
+
+pub fn boxes<V: 'static>(
+    chosen: &[PathBuf],
+    hub: &Entity<Hub>,
+    own: fn(&mut V) -> &mut Vec<PathBuf>,
+    cx: &Context<V>,
+) -> Div {
+    let boxes = known(chosen, hub, cx).into_iter().map(|dir| {
         let full = dir.display().to_string();
+        let mut owners = hub.read(cx).workers.values();
+        let worker = owners.find(|w| w.projects.contains(&dir));
+        let worker = worker.map_or(String::new(), |w| w.name.clone());
+        let name = project_name(&dir, &worker, hub.read(cx).workers.values());
         Checkbox::new(SharedString::from(full.clone()))
-            .label(folder_name(&dir))
+            .label(name)
             .tooltip(full)
             .checked(chosen.contains(&dir))
             .on_click(cx.listener(move |view: &mut V, on: &bool, _, cx| {
@@ -51,15 +59,44 @@ pub fn project_boxes<V: 'static>(
                 cx.notify();
             }))
     });
+    h_flex().flex_wrap().gap(px(14.)).children(boxes)
+}
+
+pub fn project_boxes<V: 'static>(
+    chosen: &[PathBuf],
+    hub: &Entity<Hub>,
+    own: fn(&mut V) -> &mut Vec<PathBuf>,
+    cx: &Context<V>,
+) -> Div {
+    let only = !chosen.is_empty();
+    let first = known(chosen, hub, cx).into_iter().next();
     v_flex()
         .gap(px(4.))
+        .child(div().font_weight(FontWeight::MEDIUM).child(t("Проекты")))
         .child(
-            h_flex()
-                .gap(px(6.))
-                .child(div().font_weight(FontWeight::MEDIUM).child(t("Проекты")))
-                .child(muted(t("(ничего не отмечено — все)"), cx)),
+            Radio::new("everywhere")
+                .label(t("Во всех проектах"))
+                .checked(!only)
+                .on_change(cx.listener(move |view: &mut V, _: &bool, _, cx| {
+                    own(view).clear();
+                    cx.notify();
+                })),
         )
-        .child(h_flex().flex_wrap().gap(px(14.)).children(boxes))
+        .child(
+            Radio::new("only")
+                .label(t("Только в выбранных"))
+                .checked(only)
+                .on_change(cx.listener(move |view: &mut V, _: &bool, _, cx| {
+                    let chosen = own(view);
+                    if chosen.is_empty() {
+                        chosen.extend(first.clone());
+                    }
+                    cx.notify();
+                })),
+        )
+        .when(only, |this| {
+            this.child(boxes(chosen, hub, own, cx).pl(px(24.)))
+        })
 }
 
 /// `name` is of a secret to change, or of one to add under this name.

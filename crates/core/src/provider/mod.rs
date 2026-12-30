@@ -162,8 +162,8 @@ impl SessionSpec {
     /// “Customize”.
     fn concerns(&self, problem: &str) -> bool {
         let file = problem.split(": ").next().unwrap_or_default();
-        // Claude Code reads these itself and may know more than we do.
-        if self.agent.backend == Backend::Claude && file.contains(".claude/")
+        // Claude Code reads these itself and may know more than we do. Others do not read them.
+        if self.agent.backend != Backend::OpenAi && file.contains(".claude/")
             || self.reads_home() && file.starts_with('~')
         {
             return false;
@@ -185,7 +185,7 @@ impl SessionSpec {
             problems.extend(self.servers().1);
         }
         for text in problems {
-            io.send(Event::notice(Level::Warning, text));
+            io.send(Event::problem(text));
         }
     }
 

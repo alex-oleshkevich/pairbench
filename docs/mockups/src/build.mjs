@@ -1,4 +1,4 @@
-import fs from 'fs';import {S} from './web.mjs';import './more.mjs';import './phone.mjs';import {NAME} from './base.mjs';
+import fs from 'fs';import {S} from './web.mjs';import './more.mjs';import './phone.mjs';import './artifacts.mjs';import {NAME} from './base.mjs';
 const T={session:'Сессия',input:'Поле ввода',review:'Ревью, задачи, доки',flow:'Воркфлоу',states:'Состояния',start:'Начало работы',actions:'Действия',settings:'Настройки',tablet:'Планшет',android:'Телефон',desktop:'Десктоп (GPUI)'};
 const boards={},order=[],notes={};let y=0;fs.rmSync('project',{recursive:true,force:true});fs.mkdirSync('project');
 for(const r of ['session','input','actions','review','flow','states','start','settings','desktop','tablet','android']){const L=S.filter(s=>s.row===r);let x=0;for(const s of L){boards[s.file+'.dc.html']={x,y,w:s.w,h:s.h,title:s.title,is_interactive:true};order.push(s.file+'.dc.html');fs.writeFileSync(`project/${s.file}.dc.html`,s.html);x+=s.w+80}

@@ -7,6 +7,7 @@ use debil_core::store::{SessionMeta, Turn};
 use debil_core::{git, pull};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::ffi::OsStr;
 use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
@@ -14,7 +15,7 @@ use std::process::Command;
 pub const PART: u64 = 256 * 1024;
 const MAX_DIFF: usize = 1_000_000;
 const MAX_FILES: usize = 20_000;
-const MAX_UPLOAD: u64 = 1 << 30;
+pub(crate) const MAX_UPLOAD: u64 = 1 << 30;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -137,6 +138,8 @@ pub enum Of {
     },
     Commit(String),
     Push,
+    /// How many files are not committed.
+    Dirty,
     Pull,
     CreatePull(pull::New),
     MergePull {
@@ -265,7 +268,16 @@ fn changes(meta: &SessionMeta, span: &Span, spaces: bool) -> Result<Value> {
         Ok(json!({ "text": look.text, "generated": look.generated, "tree": look.tree }))
     };
     let between = |from: &str, to: &str| {
-        let mut args = vec!["diff", "--no-color", "--no-ext-diff", "-M", from, to];
+        let mut args = vec![
+            "diff",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--submodule=short",
+            "-M",
+            from,
+            to,
+        ];
         if !spaces {
             args.insert(1, "-w");
         }
@@ -333,7 +345,7 @@ fn files(meta: &SessionMeta) -> Result<Value> {
     Ok(json!(names))
 }
 
-fn read(path: &Path, from: u64) -> Result<Value> {
+pub(crate) fn read(path: &Path, from: u64) -> Result<Value> {
     let mut file = std::fs::File::open(path)?;
     let size = file.metadata()?.len();
     file.seek(SeekFrom::Start(from))?;
@@ -342,11 +354,16 @@ fn read(path: &Path, from: u64) -> Result<Value> {
     Ok(json!({ "size": size, "data": STANDARD.encode(part) }))
 }
 
-fn keep(own: &Path, name: &str, from: u64, data: &str) -> Result<Value> {
+pub fn file_name(name: &str) -> Result<&OsStr> {
     let mut parts = Path::new(name).components();
-    let (Some(Component::Normal(name)), None) = (parts.next(), parts.next()) else {
-        bail!("This is not the name of a file.")
-    };
+    match (parts.next(), parts.next()) {
+        (Some(Component::Normal(own)), None) if own == name => Ok(own),
+        _ => bail!("This is not the name of a file."),
+    }
+}
+
+fn keep(own: &Path, name: &str, from: u64, data: &str) -> Result<Value> {
+    let name = file_name(name)?;
     let data = STANDARD.decode(data)?;
     ensure!(
         from + data.len() as u64 <= MAX_UPLOAD,
@@ -425,6 +442,7 @@ pub fn of(meta: &SessionMeta, own: &Path, what: Of) -> Result<Value> {
         Of::Keep { name, from, data } => keep(own, &name, from, &data),
         Of::Commit(message) => Ok(json!(git::commit_all(dir, &message)?)),
         Of::Push => Ok(json!(git::push_on(dir)?)),
+        Of::Dirty => Ok(json!(git::dirty_files(dir)?)),
         Of::Pull => {
             let remote = !git::remotes(dir).is_empty();
             let found = if remote { pull::find(dir)? } else { None };
@@ -502,6 +520,14 @@ mod tests {
         std::fs::write(meta.cwd.join("AndroidManifest.xml"), "").unwrap();
         run(&meta.cwd, &["add", "."]).unwrap();
         assert!(is_android(&meta.cwd));
+        std::fs::write(meta.cwd.join(".gitattributes"), "*.txt diff=own\n").unwrap();
+        run(&meta.cwd, &["config", "diff.own.textconv", &program]).unwrap();
+        std::fs::write(meta.cwd.join("a.txt"), "two\n").unwrap();
+        run(&meta.cwd, &["add", "."]).unwrap();
+        run(&meta.cwd, &["commit", "-qm", "second"]).unwrap();
+        let head = run(&meta.cwd, &["rev-parse", "HEAD"]).unwrap();
+        let span = Span::Commit(head.trim().into());
+        assert!(changes(&meta, &span, false).is_ok());
         assert!(!mark.exists());
     }
 

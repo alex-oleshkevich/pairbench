@@ -417,7 +417,8 @@ impl Device {
                         )
                         .children(obstacle)
                         .when(failed, |this| {
-                            this.child(ui::plain("restart", t("Запустить снова")).on_click(
+                            let again = ui::plain("restart", t("Запустить снова"));
+                            this.child(again.disabled(about.obstacle.is_some()).on_click(
                                 cx.listener(move |this, _, _, cx| {
                                     this.send(Act::Start(id.clone()), cx)
                                 }),
@@ -452,6 +453,7 @@ impl Device {
                     )
                     .child(
                         ui::plain(("start", n), t("Запустить"))
+                            .disabled(about.obstacle.is_some())
                             .accessibility_label(fill("Запустить {0}", &[&one.name]))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.send(Act::Start(id.clone()), cx)
@@ -475,7 +477,7 @@ impl Device {
                     .map(|words| ui::problem(ui::said(words), cx)),
             )
             .when(rows.is_empty(), |this| {
-                this.child(ui::blank(t("Устройств нет"), cx))
+                this.child(ui::blank(t("Эмуляторов нет"), cx))
             })
             .children(rows)
     }

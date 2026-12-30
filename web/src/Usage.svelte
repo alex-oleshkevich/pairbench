@@ -25,8 +25,8 @@
   function limit(event: SubmitEvent, close: () => void) {
     event.preventDefault();
     const text = String(new FormData(event.currentTarget as HTMLFormElement).get("limit")).trim().replace(",", ".");
-    const value = text ? Number(text) : null;
-    wrong = value !== null && !(value > 0);
+    const value = text ? Math.round(Number(text) * 100) / 100 : null;
+    wrong = value !== null && !(value >= 0.01);
     if (wrong) return;
     link.to(session, { limit: value });
     close();
@@ -58,10 +58,10 @@
       {#if meta.last_turn?.seconds}<div class="line2"><span>{t("Последний ход")}</span><span>{time(meta.last_turn.seconds)}</span></div>{/if}
       <hr />
       <form class="row" onsubmit={(e) => limit(e, close)}>
-        <label class="row grow">{t("Остановить на сумме")} <input class="field" name="limit" aria-invalid={wrong} oninput={() => (wrong = false)} inputmode="decimal" autocomplete="off" placeholder={t("не задано")} value={meta.limit?.toLocaleString(language, { useGrouping: false }) ?? ""} /> $</label>
+        <label class="grow">{t("Остановить на сумме")}<span class="row"><input class="field" name="limit" aria-invalid={wrong} oninput={() => (wrong = false)} inputmode="decimal" autocomplete="off" placeholder={t("не задано")} value={meta.limit?.toLocaleString(language, { useGrouping: false }) ?? ""} /> $</span></label>
         <button class="btn2">{t("Задать")}</button>
       </form>
-      {#if wrong}<p class="er sm" role="alert">{t("Введите сумму больше нуля")}</p>{/if}
+      {#if wrong}<p class="er sm" role="alert">{t("Введите сумму не меньше {0}", money(0.01))}</p>{/if}
     </div>
   {/snippet}
 </Menu>
@@ -79,6 +79,8 @@
   .spent::-moz-progress-bar { background: var(--er); }
   hr { margin: 4px 0; border: 0; border-top: 1px solid var(--ln); }
   .field { height: 26px; min-width: 0; flex: 1; }
+  form { align-items: flex-end; }
+  label { display: grid; gap: 4px; }
   [aria-invalid="true"] { border-color: var(--er); }
   @media (pointer: coarse) {
     :global(.usage) { height: 44px; }

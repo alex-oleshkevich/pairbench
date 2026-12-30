@@ -1310,7 +1310,7 @@ impl Terminals {
                     .children(buttons),
             )
             .child(
-                ui::plain("hand", t("Отправить агенту"))
+                ui::plain("hand", t("Вставить в сообщение"))
                     .tooltip(t("Выделенное или последние 100 строк"))
                     .disabled(self.active.is_empty())
                     .on_click(cx.listener(|this, _, _, cx| this.hand(cx))),
@@ -1417,7 +1417,7 @@ impl Terminals {
                                 },
                             )))
                             .child(
-                                ui::solid("trust", t("Доверять проекту и запустить"))
+                                ui::solid("trust", t("Доверять и запустить"))
                                     .disabled(self.trusting)
                                     .on_click(cx.listener(|this, _, _, cx| this.trust(cx))),
                             ),

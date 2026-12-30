@@ -1,7 +1,7 @@
 use crate::hub::Hub;
 use crate::session_menu;
 use crate::theme::palette;
-use crate::ui::{self, ago, folder_name, icon, muted, session_name};
+use crate::ui::{self, ago, icon, muted, session_name};
 use crate::words::{fill, t};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _};
@@ -21,6 +21,11 @@ pub fn is_later(row: &Row) -> bool {
         .and_then(|folder| folder.strip_prefix(LATER));
     let until = until.and_then(|second| second.parse::<u64>().ok());
     row.state != State::Waiting && until.is_some_and(|until| until > debil_core::store::now())
+}
+
+fn until(row: &Row) -> Option<String> {
+    let second = row.folder.as_deref()?.strip_prefix(LATER)?.parse().ok()?;
+    is_later(row).then(|| fill("до {0}", &[&ui::moment(second)]))
 }
 
 /// A session that another one of the group started stands right below that one, one step in.
@@ -91,17 +96,24 @@ impl Sidebar {
     fn session(&self, row: &Row, child: bool, cx: &Context<Self>) -> impl IntoElement + use<> {
         let p = palette(cx);
         let on = self.hub.read(cx).current.as_ref() == Some(&row.id);
+        let background = row.state == State::Ready && row.commands > 0;
         let (colour, state) = match row.state {
             State::Running => (p.accent, t("Работает")),
             State::Waiting => (p.warning, t("Ждёт вас")),
             State::Failed => (p.danger, t("Ошибка")),
+            State::Ready if background => (p.accent, t("Работает в фоне")),
             State::Ready => (transparent_black(), t("Готово")),
         };
         let mark = div().size(px(7.)).flex_none().rounded_full();
         let mark = match row.state {
             State::Running => mark.border_2().border_color(colour),
+            _ if background => mark.border_1().border_color(colour),
             _ => mark.bg(colour),
         };
+        let mark = div()
+            .id("mark")
+            .child(mark)
+            .when(background, |this| this.tooltip(ui::tip(state)));
         let (id, hub, menu, own) = (
             row.id.clone(),
             self.hub.clone(),
@@ -126,7 +138,8 @@ impl Sidebar {
                     .child(session_name(row)),
             )
             .child(
-                muted(ago(row.updated), cx).group_hover(group.clone(), |style| style.invisible()),
+                muted(until(row).unwrap_or_else(|| ago(row.updated)), cx)
+                    .group_hover(group.clone(), |style| style.invisible()),
             )
             .child(
                 div()
@@ -193,24 +206,24 @@ impl Render for Sidebar {
         let mut all: Vec<&Row> = rows.values().filter(|row| row.beside.is_none()).collect();
         all.sort_by_key(|row| std::cmp::Reverse(row.updated));
         let is_pinned = |row: &&Row| row.folder.as_deref() == Some("pinned");
-        let open = || all.iter().copied().filter(|row| !row.archived);
+        let is_done = |row: &&Row| row.archived && row.state != State::Waiting;
+        let open = || all.iter().copied().filter(|row| !is_done(row));
         let pinned: Vec<&Row> = open().filter(is_pinned).collect();
         let later: Vec<&Row> = open().filter(|row| is_later(row)).collect();
-        let done: Vec<&Row> = all.iter().copied().filter(|row| row.archived).collect();
-        let mut projects: Vec<(&PathBuf, Vec<&Row>)> = Vec::new();
+        let done: Vec<&Row> = all.iter().copied().filter(is_done).collect();
+        let mut projects: Vec<((&str, &PathBuf), Vec<&Row>)> = Vec::new();
         for row in open().filter(|row| !is_pinned(row) && !is_later(row)) {
-            match projects
-                .iter_mut()
-                .find(|(project, _)| **project == row.project)
-            {
+            let key = (row.worker.as_str(), &row.project);
+            match projects.iter_mut().find(|(own, _)| *own == key) {
                 Some((_, own)) => own.push(row),
-                None => projects.push((&row.project, vec![row])),
+                None => projects.push((key, vec![row])),
             }
         }
         let pinned = (!pinned.is_empty()).then(|| (t("Закреплённые").to_owned(), pinned));
+        let workers = &self.hub.read(cx).workers;
         let projects = projects
             .into_iter()
-            .map(|(dir, own)| (folder_name(dir), own));
+            .map(|((worker, dir), own)| (ui::project_name(dir, worker, workers.values()), own));
         let groups: Vec<_> = pinned
             .into_iter()
             .chain(projects)

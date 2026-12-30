@@ -45,6 +45,17 @@ class CopyTest {
         val entries = listOf("user", "thought", "tool", "assistant", "tool").mapIndexed { i, k -> Entry(Item("$i", k)) }
         assertEquals(listOf(1, 2, 1, 1), parts(entries).map { it.entries.size })
     }
+
+    @Test fun `compaction is offered for a long conversation that has rested`() {
+        val worker = Worker("w", listOf(AgentInfo("claude", cools = true), AgentInfo("codex")), compact = "return")
+        val meta = Meta(updated = 0, usage = Usage(context = 200_000))
+        assertEquals(200_000L, cold(meta, "claude", worker, 4_201))
+        assertNull(cold(meta, "claude", worker, 4_200))
+        assertNull(cold(meta, "codex", worker, 4_201))
+        assertNull(cold(meta, "claude", worker.copy(compact = "never"), 4_201))
+        assertNull(cold(meta.copy(inTurn = true), "claude", worker, 4_201))
+        assertNull(cold(meta.copy(usage = Usage(context = 199_999)), "claude", worker, 4_201))
+    }
 }
 
 class AttachmentTest {
@@ -63,6 +74,27 @@ class AttachmentTest {
     }
 }
 
+class ArtifactTest {
+    private fun call(id: String, input: String, status: String = "done", parent: String? = null) =
+        Entry(Item(id, "tool", name = "pairbench · artifact", status = status, parent = parent, input = JSON.parseToJsonElement(input)))
+
+    @Test fun `only the last version of an artifact has a card`() {
+        val first = call("1", """{"action":"put","path":"out/app.apk"}""")
+        val other = call("2", """{"arguments":{"action":"put","path":"/tmp/x","name":"report.html"}}""")
+        assertEquals(mapOf("1" to "app.apk", "2" to "report.html"), cards(listOf(first, other)))
+        val next = listOf(first, other, call("3", """{"action":"put","path":"app.apk"}"""))
+        assertEquals(mapOf("2" to "report.html", "3" to "app.apk"), cards(next))
+        assertEquals(listOf(true, false, false), parts(next, cards = cards(next)).map { it.deeds })
+        assertEquals(mapOf("2" to "report.html"), cards(next + call("4", """{"action":"delete","name":"app.apk"}""")))
+    }
+
+    @Test fun `what was not handed over has no card`() {
+        val put = """{"action":"put","path":"a.txt"}"""
+        val all = listOf("running", "failed", "declined").map { call(it, put, it) } + call("p", put, parent = "9") + call("l", """{"action":"list"}""")
+        assertEquals(emptyMap<String, String>(), cards(all))
+    }
+}
+
 class WireTest {
     private fun same(expected: String, got: Any) = assertEquals(expected, got.toString())
 
@@ -70,8 +102,10 @@ class WireTest {
         same("""{"hello":{"token":"k"}}""", Out.hello("k"))
         same("""{"watch":{"s0":{"epoch":"e","number":3}}}""", Out.watch(mapOf("s0" to Place("e", 3))))
         same("""{"command":{"id":"1","worker":"w","what":{"ask":{"to":["s0","stop"]}}}}""", Out.command(Command("1", "w", Out.to("s0", Do.stop))))
+        same("""{"ask":{"add_space":"/p"}}""", Out.addProject("/p"))
         same("""{"submit":{"prompt":{"text":"a","images":["/i.png"]},"when":"now","terminal":null}}""", Do.submit(Out.prompt("a", listOf("/i.png")), true))
-        same("""{"own":{"switch":{"session":"s","to":{"agent":"codex","model":null}}}}""", Out.switch("s", "codex", null))
+        same("""{"own":{"switch":{"session":"s","to":{"agent":"codex","model":null,"effort":null}}}}""", Out.switch("s", "codex", null))
+        same("""{"own":{"switch":{"session":"s","to":{"agent":"codex","model":"m","effort":"high"}}}}""", Out.switch("s", "codex", "m", "high"))
         same("""{"own":{"rewind":{"session":"s","item":"i0","files":true}}}""", Out.rewind("s", "i0", true))
         same("""{"models":{"model":"opus","team":{"kind":"single"},"tuning":{"effort":null,"fast":true}}}""", Do.models("opus", Tuning(null, true)))
         same(
@@ -86,10 +120,16 @@ class WireTest {
     @Test fun `answers to an agent`() {
         same("""{"answer":{"request":"r","answer":{"allow":{"command":null}},"remember":"session"}}""", Do.answer("r", Answer.allow(), true))
         same("""{"deny":{"feedback":null}}""", Answer.deny())
+        same("""{"deny":{"feedback":"no"}}""", Answer.deny("no"))
+        same("""{"deny":{"feedback":"не так"}}""", Answer.deny("не так"))
         same("""{"option":"o"}""", Answer.option("o"))
         same("""{"questions":[["A","B"],["своё"],[]]}""", Answer.questions(answers(3, mapOf(0 to listOf("A", "B"), 1 to listOf("A")), mapOf(1 to "своё"))))
         same("""{"questions":[["A","своё"]]}""", Answer.questions(answers(1, mapOf(0 to listOf("A")), mapOf(0 to "своё"), setOf(0))))
         assertEquals("rm ⟨U+202E⟩a\nls", plain("rm \u202ea\r\nls"))
+    }
+
+    @Test fun `removing a worktree says whether its files go too`() {
+        same("""{"tidy":{"path":"/w","files":false}}""", named("tidy", json(tidy("/w", false))))
     }
 
     @Test fun `questions without anything to tell are only a name`() {
@@ -128,7 +168,7 @@ class WireTest {
         assertEquals(listOf("a"), groups.pinned.map { it.id })
         assertEquals(listOf("b"), groups.later.map { it.id })
         assertEquals(listOf("c"), groups.done.map { it.id })
-        assertEquals(listOf("/p" to listOf("d", "f")), groups.projects.map { it.first to it.second.map(Row::id) })
+        assertEquals(listOf("/p" to listOf("d", "f")), groups.projects.map { it.first.second to it.second.map(Row::id) })
     }
 }
 
@@ -299,7 +339,7 @@ class SidebarTest {
             Row("orphan", project = "/p", updated = 3, parent = "gone"),
         )
         val groups = groups(rows, 100)
-        assertEquals(listOf("/p", "/q"), groups.projects.map { it.first })
+        assertEquals(listOf("/p", "/q"), groups.projects.map { it.first.second })
         assertEquals(listOf("old", "child", "grand", "other", "orphan"), groups.projects[0].second.map { it.id })
         assertEquals(listOf("elsewhere"), groups.projects[1].second.map { it.id })
         assertEquals(listOf(0, 1, 2, 0, 0), groups.projects[0].second.map { groups.depth[it.id] })
@@ -339,5 +379,38 @@ class SaidTest {
     @Test fun `a long message is folded`() {
         assertEquals("short", folded("short"))
         assertEquals("x\n".repeat(19) + "x…", folded("x\n".repeat(50)))
+    }
+
+    @Test fun `review findings are read from their block`() {
+        val text = "Two:\n```findings\n{\"place\":\"a.py:3\",\"level\":\"high\",\"title\":\"divides by zero\",\"fix\":\"check\"}\n```\nDone."
+        val got = reviewed(text)!!
+        assertEquals(listOf(Finding("a.py:3", "high", "divides by zero", "check")), got.list)
+        assertEquals("\nDone.", got.after)
+        assertNull(reviewed("```findings\nnot json\n```"))
+        assertEquals(emptyList<Finding>(), reviewed("```findings\n{\"pla")!!.list)
+    }
+
+    @Test fun `a declined call keeps the answer of the person`() {
+        val tool = Item(id = "t", kind = "tool", status = "declined", output = "The user declined this and said: add a test")
+        assertEquals("add a test", reply(tool))
+        assertEquals("shorter", reply(tool.copy(output = "The user wants changes to the plan: shorter")))
+        assertTrue(refusal(tool.output!!))
+        assertTrue(stopped(tool.copy(status = "failed", output = "The user doesn't want to proceed with this tool use.")))
+    }
+
+    @Test fun `a skipped step is not a finished one`() {
+        assertEquals("skipped", stateOf(FlowRun("r", "p", "f", done = listOf(StepDone(skipped = true))), 0))
+    }
+
+    @Test fun `what Pairbench writes for the person is told apart`() {
+        assertEquals("Continue." to false, written("Continue."))
+        assertEquals("Pull request #3 needs work." to true, written("Pull request #3 needs work. It has conflicts."))
+        assertNull(written("Continue. And add a test."))
+    }
+
+    @Test fun `a word that a keyboard composes is typed once`() {
+        assertEquals(0 to "b", edited("  a", "  ab"))
+        assertEquals(1 to "d", edited("  ac", "  ad"))
+        assertEquals(1 to "", edited("  ", " "))
     }
 }

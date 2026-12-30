@@ -349,7 +349,11 @@ impl Bridge {
         detail: String,
         events: &UnboundedSender<Event>,
     ) {
-        self.put(call, title, String::new(), RequestKind::Other { subject, detail }, events)
+        let reason = match call.what {
+            Use::Android => android::REASON,
+            _ => "",
+        };
+        self.put(call, title, reason.into(), RequestKind::Other { subject, detail }, events)
     }
 
     fn put(

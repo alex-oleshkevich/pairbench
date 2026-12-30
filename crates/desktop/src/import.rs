@@ -108,7 +108,7 @@ impl ImportTalks {
             "Codex"
         };
         let (file, waiting) = (talk.file.clone(), self.waited.is_some());
-        ui::row(at, false, cx)
+        ui::reachable(ui::row(at, false, cx), cx)
             .w_full()
             .h(px(28.))
             .role(Role::Button)

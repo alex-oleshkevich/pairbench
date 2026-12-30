@@ -43,6 +43,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.pairbench.edited
 import dev.pairbench.*
 import dev.pairbench.R
 import kotlinx.serialization.json.JsonElement
@@ -246,11 +247,11 @@ private fun TermView(state: State, row: Row, id: String, command: String?, modif
             BasicTextField(
                 value,
                 { new ->
-                    val same = new.text.commonPrefixWith(SENTINEL).length
-                    repeat(SENTINEL.length - same) { send(byteArrayOf(127)) }
-                    val added = new.text.substring(same)
+                    val (erased, added) = edited(value.text, new.text)
+                    repeat(erased) { send(byteArrayOf(127)) }
                     if (added.isNotEmpty()) type(added)
-                    value = TextFieldValue(SENTINEL, TextRange(SENTINEL.length))
+                    // A keyboard that is composing a word repeats it whole if the field is emptied under it.
+                    value = if (new.composition == null) TextFieldValue(SENTINEL, TextRange(SENTINEL.length)) else new
                 },
                 Modifier.size(1.dp).focusRequester(focus).semantics { contentDescription = inputName }.onPreviewKeyEvent {
                     if (it.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -264,7 +265,10 @@ private fun TermView(state: State, row: Row, id: String, command: String?, modif
                         Key.DirectionDown -> arrow('B')
                         Key.DirectionRight -> arrow('C')
                         Key.DirectionLeft -> arrow('D')
-                        else -> if (it.isCtrlPressed && letter in 64..127) type(((letter.toChar().uppercaseChar().code) and 0x1f).toChar().toString()) else return@onPreviewKeyEvent false
+                        // The field is emptied only at the next frame, so keys that come faster would be sent again.
+                        else -> if (it.isCtrlPressed && letter in 64..127) type(((letter.toChar().uppercaseChar().code) and 0x1f).toChar().toString())
+                        else if (!it.isCtrlPressed && it.nativeKeyEvent.unicodeChar >= 32) type(String(Character.toChars(it.nativeKeyEvent.unicodeChar)))
+                        else return@onPreviewKeyEvent false
                     }
                     true
                 },

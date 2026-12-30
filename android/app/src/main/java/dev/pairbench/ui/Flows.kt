@@ -21,11 +21,12 @@ import kotlinx.serialization.json.JsonElement
 private val STATES = mapOf(
     "running" to R.string.state_running, "waiting" to R.string.state_waiting, "interrupted" to R.string.run_interrupted,
     "failed" to R.string.state_failed, "done" to R.string.state_ready, "stopped" to R.string.run_stopped,
+    "skipped" to R.string.step_skipped,
 )
 
 private val EXAMPLE = """name: Разбор новых задач
-when:
-  schedule: workdays 09:00
+# when:
+#   schedule: workdays 09:00
 steps:
   - agent: |
       Прочитай новые задачи. Для каждой найди причину в коде и напиши, что менять.
@@ -55,11 +56,18 @@ fun Flows(state: State, spot: Spot, phone: Boolean) {
         }
     }
 
-    val runs = online.flatMap { worker -> told[worker]?.runs.orEmpty().map { worker to it } }
-    val going = runs.filter { it.second.state in listOf("running", "waiting", "interrupted") }
+    val runs = told.keys.sorted().flatMap { worker -> told[worker]?.runs.orEmpty().map { worker to it } }
+    val going = runs.filter { it.second.state in listOf("running", "waiting", "interrupted") || it.second.state == "failed" && !it.second.seen }
     val files = told[spot.worker]?.flows?.filter { it.project == spot.dir }
     val run = if (kind == "run") runs.find { it.first == pick[1] && it.second.id == pick[3] }?.second else null
     val file = if (kind == "file") told[pick[1]]?.flows?.find { it.project == pick[2] && it.file == pick[3] } else null
+
+    LaunchedEffect(run?.id, run?.state) {
+        if (run?.state == "failed" && !run.seen) {
+            val worker = pick!![1]
+            attempt { state.api.worker<JsonElement>(worker, "seen_flow", run.id) }.onSuccess { read(worker) }
+        }
+    }
 
     val draft = "flow.${pick?.joinToString("\n")}"
     var edited by remember(draft) { mutableStateOf(state.store.get(draft)) }
@@ -250,6 +258,7 @@ private fun RunMark(state: String) = when (state) {
     "waiting", "interrupted" -> Dot(colors.wa)
     "failed" -> Dot(colors.er)
     "stopped" -> Dot(colors.mu)
+    "skipped" -> Unit
     else -> Mark(Glyph.Check, 14.dp, colors.ac)
 }
 
@@ -270,7 +279,7 @@ private fun RunStep(state: State, run: FlowRun, at: Int, step: FlowStep) {
         }
         Row(Modifier.padding(start = 24.dp), verticalAlignment = Alignment.CenterVertically) {
             if (now != "pending") {
-                val word = stringResource(STATES[now] ?: R.string.state_running) + (done?.let { ", " + took(it.from, it.to).text(context) } ?: "")
+                val word = stringResource(STATES[now] ?: R.string.state_running) + (done?.takeUnless { it.skipped }?.let { ", " + took(it.from, it.to).text(context) } ?: "")
                 Text(word, color = when (now) { "failed" -> colors.er; "waiting", "interrupted" -> colors.wa; else -> colors.mu }, style = MaterialTheme.typography.bodySmall)
             }
             Spacer(Modifier.weight(1f))

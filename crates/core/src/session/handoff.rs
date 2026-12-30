@@ -19,6 +19,20 @@ pub struct Past {
     pub model: Option<String>,
     pub tuning: Tuning,
     pub knows: usize,
+    /// What this agent has used itself, noted as it leaves.
+    pub own: Usage,
+    /// What the session had used when the present conversation of this agent began, without it.
+    pub before: Usage,
+}
+
+fn without(total: Usage, part: Usage) -> Usage {
+    Usage {
+        input: total.input.saturating_sub(part.input),
+        cached: total.cached.saturating_sub(part.cached),
+        output: total.output.saturating_sub(part.output),
+        cost: (total.cost).map(|cost| (cost - part.cost.unwrap_or(0.)).max(0.)),
+        ..total
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -26,6 +40,7 @@ pub struct Past {
 pub struct Switch {
     pub agent: String,
     pub model: Option<String>,
+    pub effort: Option<String>,
 }
 
 impl Session {
@@ -41,6 +56,19 @@ impl Session {
         self.save_meta(store);
     }
 
+    pub(super) fn used_before(&self) -> Usage {
+        let present = self.meta.past.get(&self.meta.agent);
+        present.map(|present| present.before).unwrap_or_default()
+    }
+
+    fn start_count(&mut self, agent: &str, before: Usage) {
+        let present = Past {
+            before,
+            ..Past::default()
+        };
+        self.meta.past.insert(agent.into(), present);
+    }
+
     pub(crate) fn switch(&mut self, names: (&str, &str), store: &Store) {
         let Some(to) = self.meta.switch.take() else {
             return;
@@ -49,11 +77,15 @@ impl Session {
         self.close();
         // The API agent reads this whoever wrote it, so it always hears the whole conversation.
         let _ = std::fs::remove_file(store.context_file(&self.meta.id));
+        let usage = self.meta.usage;
+        let before = self.used_before();
         let left = Past {
             provider_session: self.meta.provider_session.take(),
             model: self.meta.model.take(),
             tuning: std::mem::take(&mut self.meta.tuning),
             knows: self.meta.handoff.unwrap_or(self.items.len()),
+            own: without(usage, before),
+            before: Usage::default(),
         };
         self.meta.past.insert(self.meta.agent.clone(), left);
         let past = self.meta.past.remove(&to.agent).unwrap_or_default();
@@ -62,9 +94,14 @@ impl Session {
         let stale = since.iter().any(is_compaction);
         let known = past.provider_session.filter(|_| !stale);
         self.meta.handoff = Some(if known.is_some() { past.knows } else { 0 });
+        let own = known.as_ref().map(|_| past.own).unwrap_or_default();
+        self.start_count(&to.agent, without(usage, own));
         self.meta.provider_session = known;
-        self.meta.model = to.model.or(past.model);
         self.meta.tuning = past.tuning;
+        if to.model.is_some() {
+            self.meta.tuning.effort = to.effort;
+        }
+        self.meta.model = to.model.or(past.model);
         self.meta.agent = to.agent;
         self.meta.agent_mode = None;
         self.meta.agent_options.clear();
@@ -80,30 +117,36 @@ impl Session {
         self.servers.clear();
         self.limits.clear();
         self.tasks.clear();
-        let text = format!("{} handed over to {}", names.0, names.1);
-        self.push(Event::item(
-            format!("handoff-{}", uuid::Uuid::new_v4()),
-            Body::Notice {
-                level: Level::Info,
-                text,
-            },
-        ));
+        self.push(handed_over(names.0, names.1));
         self.flush(store);
     }
 
     pub(crate) fn rewind(&mut self, item: &str, store: &Store) {
         self.load(store);
-        let Some(from) = self.items.iter().position(|i| i.id == item) else {
+        let Some(mut from) = self.items.iter().position(|i| i.id == item) else {
             return;
         };
         self.close();
         self.flush(store);
+        if from > 0 && names_of(&self.items[from - 1]).is_some() {
+            from -= 1;
+        }
         let gone: Vec<String> = self.items[from..].iter().map(|i| i.id.clone()).collect();
-        let cut = Event::Cut { id: item.into() };
+        // Who wrote what is left, and who goes on with it.
+        let mut handoffs = self.items[from..].iter().filter_map(names_of);
+        let handoff = handoffs.next().map(|(left, to)| {
+            let to = handoffs.next_back().map_or(to, |(_, to)| to);
+            (left.to_owned(), to.to_owned())
+        });
+        let cut = Event::Cut { id: gone[0].clone() };
         if let Err(error) = store.append(&self.meta.id, std::slice::from_ref(&cut)) {
             log::error!("could not save the transcript: {error:#}");
         }
         self.reduce(cut);
+        if let Some((left, to)) = handoff.filter(|(left, to)| from > 0 && left != to) {
+            self.push(handed_over(&left, &to));
+            self.flush(store);
+        }
         self.meta.snapshots.retain(|id, _| !gone.contains(id));
         for extra in &mut self.meta.extra {
             extra.snapshots.retain(|id, _| !gone.contains(id));
@@ -112,6 +155,7 @@ impl Session {
         self.meta.provider_session = None;
         self.meta.fork = false;
         self.meta.past.clear();
+        self.start_count(&self.meta.agent.clone(), self.meta.usage);
         self.meta.handoff = (from > 0).then_some(0);
         self.meta.last_end = None;
         self.meta.last_turn = None;
@@ -336,6 +380,25 @@ fn changed_files(items: &[(usize, &Item)]) -> String {
     format!("Files that were changed: {}\n\n", files.join(", "))
 }
 
+fn handed_over(left: &str, to: &str) -> Event {
+    Event::item(
+        format!("handoff-{}", uuid::Uuid::new_v4()),
+        Body::Notice {
+            level: Level::Info,
+            text: format!("{left} handed over to {to}"),
+        },
+    )
+}
+
+fn names_of(item: &Item) -> Option<(&str, &str)> {
+    match &item.body {
+        Body::Notice { text, .. } if item.id.starts_with("handoff-") => {
+            text.split_once(" handed over to ")
+        }
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -362,6 +425,70 @@ mod tests {
             ..Tool::default()
         };
         Item::new(format!("t{id}"), None, Body::Tool(tool))
+    }
+
+    #[test]
+    fn what_each_agent_used_stays_apart() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path().join("data")).unwrap();
+        let mut session = Session::new(SessionMeta {
+            agent: "codex".into(),
+            provider_session: Some("one".into()),
+            ..SessionMeta::default()
+        });
+        let to = |session: &mut Session, agent: &str| {
+            let to = Switch {
+                agent: agent.into(),
+                ..Switch::default()
+            };
+            session.ask_switch(to, &store);
+            session.switch(("a", "b"), &store);
+        };
+        session.meta.usage.input = 100;
+        to(&mut session, "claude");
+        assert_eq!(session.used_before().input, 100);
+        session.meta.usage.input = 150;
+        // Codex goes on with a conversation of which it counts all 100 itself.
+        to(&mut session, "codex");
+        assert_eq!(session.used_before().input, 50);
+        session.meta.usage.input = 180;
+        to(&mut session, "claude");
+        assert_eq!(session.meta.past["codex"].own.input, 130);
+    }
+
+    #[test]
+    fn after_a_rewind_the_feed_names_who_goes_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path().join("data")).unwrap();
+        let start = || {
+            let mut session = Session::new(SessionMeta::default());
+            for (n, event) in [
+                None,
+                Some(handed_over("Claude", "Codex")),
+                Some(handed_over("Codex", "Claude")),
+                Some(handed_over("Claude", "Codex")),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                event.into_iter().for_each(|event| session.push(event));
+                session.push(Event::Item(user(n, "go on")));
+            }
+            session
+        };
+        let id = |n: usize| user(n, "").id;
+        let left = |session: &Session| -> Vec<(String, String)> {
+            let names = session.items.iter().filter_map(names_of);
+            names.map(|(a, b)| (a.into(), b.into())).collect()
+        };
+        let one = ("Claude".to_owned(), "Codex".to_owned());
+        for (to, handoffs, count) in [(2, 1, 3), (3, 3, 6), (0, 0, 0)] {
+            let mut session = start();
+            session.rewind(&id(to), &store);
+            assert_eq!(left(&session).len(), handoffs, "{to}");
+            assert_eq!(session.items.len(), count, "{to}");
+            assert!(left(&session).last().is_none_or(|last| *last == one));
+        }
     }
 
     #[test]

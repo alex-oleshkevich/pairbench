@@ -97,6 +97,18 @@ fn main() {
             claude_ask_mode_and_rules_cover_every_shell,
         ),
         (
+            "claude_shows_what_a_background_agent_said",
+            claude_shows_what_a_background_agent_said,
+        ),
+        (
+            "claude_shows_the_mode_it_fell_back_to",
+            claude_shows_the_mode_it_fell_back_to,
+        ),
+        (
+            "claude_shows_the_plan_that_was_asked_about",
+            claude_shows_the_plan_that_was_asked_about,
+        ),
+        (
             "claude_keeps_requests_of_background_agents",
             claude_keeps_requests_of_background_agents,
         ),
@@ -561,8 +573,8 @@ fn acp_says_which_servers_are_left_out() {
     assert_eq!(run.end(), TurnEnd::Completed);
     let seen = format!("{:?}", run.seen);
     for text in [
-        "server far is left out",
-        "server lost is left out",
+        "run as programs. Left out: far",
+        "were not found: lost",
         "NOT_SET_9",
     ] {
         assert!(seen.contains(text), "{text}: {seen}");
@@ -603,6 +615,50 @@ fn claude_ask_mode_and_rules_cover_every_shell() {
     run.prompt("shells");
     assert_eq!(run.end(), TurnEnd::Completed);
     assert!(run.text().contains("[deny][deny]"), "{}", run.text());
+}
+
+fn claude_shows_what_a_background_agent_said() {
+    let mut run = start(agent(Backend::Claude, "claude"), |_| {});
+    run.prompt("behind");
+    assert_eq!(run.end(), TurnEnd::Completed);
+    let again = run.next();
+    assert!(
+        matches!(&again, Event::Item(Item { body: Body::Tool(tool), .. }) if tool.status == ToolStatus::Running && tool.output.is_empty()),
+        "{again:?}"
+    );
+    while run.tools()[0].status == ToolStatus::Running {
+        run.next();
+    }
+    assert_eq!(run.tools()[0].output, "hello p2");
+}
+
+fn claude_shows_the_mode_it_fell_back_to() {
+    let mut run = start(agent(Backend::Claude, "claude"), |spec| {
+        spec.mode = Mode::Smart
+    });
+    run.prompt("no such mode");
+    assert_eq!(run.end(), TurnEnd::Completed);
+    let changed = |e: &Event| matches!(e, Event::ModeChanged { mode: Mode::Code });
+    assert!(run.seen.iter().any(changed));
+    assert!(run.text().contains("asked for acceptEdits"));
+
+    let mut run = start(agent(Backend::Claude, "claude"), |spec| {
+        spec.mode = Mode::Bypass
+    });
+    run.prompt("no bypass");
+    assert_eq!(run.end(), TurnEnd::Completed);
+    let changed = |e: &Event| matches!(e, Event::ModeChanged { mode: Mode::Smart });
+    let told = |e: &Event| matches!(e, Event::Item(Item { body: Body::Notice { text, .. }, .. }) if text.contains("looks risky"));
+    assert!(run.seen.iter().any(changed) && run.seen.iter().any(told));
+}
+
+fn claude_shows_the_plan_that_was_asked_about() {
+    let mut run = start(agent(Backend::Claude, "claude"), |spec| {
+        spec.mode = Mode::Plan
+    });
+    run.prompt("plan");
+    while !matches!(run.next(), Event::Request(_)) {}
+    assert_eq!(run.tools()[0].input["plan"], "new");
 }
 
 fn claude_keeps_requests_of_background_agents() {
@@ -3126,6 +3182,11 @@ fn fake_claude(lines: Lines) {
         if frame["type"] != "user" {
             continue;
         }
+        let mode = match frame["message"]["content"].as_str() {
+            Some("no such mode") => Some("default".to_owned()),
+            Some("no bypass") => Some("auto".to_owned()),
+            _ => mode.clone(),
+        };
         out(
             json!({ "type": "system", "subtype": "init", "session_id": "sess-1", "permissionMode": mode, "model": "x" }),
         );
@@ -3223,6 +3284,41 @@ fn fake_claude(lines: Lines) {
                     ));
                 }
                 delta(&text);
+            }
+            "behind" => {
+                out(
+                    json!({ "type": "system", "subtype": "task_started", "task_id": "b", "tool_use_id": "t2",
+                    "task_type": "local_agent", "description": "hi", "is_backgrounded": true }),
+                );
+                out(
+                    json!({ "type": "assistant", "parent_tool_use_id": null, "message": { "id": "m2", "content":
+                    [{ "type": "tool_use", "id": "t2", "name": "Agent", "input": { "prompt": "hi", "run_in_background": true } }] } }),
+                );
+                out(json!({ "type": "user", "tool_use_result": { "isAsync": true }, "message": { "content":
+                    [{ "type": "tool_result", "tool_use_id": "t2", "content": "launched" }] } }));
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(1));
+                    println!(
+                        "{}",
+                        json!({ "type": "system", "subtype": "task_notification", "task_id": "b", "tool_use_id": "t2",
+                        "status": "completed", "summary": "hello p2" })
+                    );
+                });
+            }
+            "plan" => {
+                out(
+                    json!({ "type": "assistant", "parent_tool_use_id": null, "message": { "id": "m4", "content":
+                    [{ "type": "tool_use", "id": "t4", "name": "ExitPlanMode", "input": { "plan": "old" } }] } }),
+                );
+                out(
+                    json!({ "type": "control_request", "request_id": "p", "request": { "subtype": "can_use_tool",
+                    "tool_name": "ExitPlanMode", "tool_use_id": "t4", "input": { "plan": "new" } } }),
+                );
+            }
+            "no such mode" => {
+                let asked = lines.next().unwrap();
+                let mode = asked["request"]["mode"].as_str().unwrap();
+                delta(&format!("asked for {mode}"));
             }
             "tuning" => {
                 let args: Vec<String> = std::env::args().collect();

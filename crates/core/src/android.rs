@@ -10,7 +10,7 @@ mod wire;
 
 pub use log::{Crash, Line};
 pub use sdk::{Avd, Sdk};
-pub use tools::{NAME, QUESTION, SUBJECT, card, definition, only_looks, told};
+pub use tools::{NAME, QUESTION, REASON, SUBJECT, card, definition, only_looks, told};
 pub use wire::Frame;
 
 use anyhow::{Context as _, Result, bail, ensure};
@@ -504,7 +504,14 @@ impl Hub {
     }
 
     pub fn rotate(self: &Arc<Self>, session: &str) {
+        let client = self.live(session).and_then(|live| live.client().ok());
         self.with_adb(session, |adb| async move {
+            let client = client.context("the emulator is still starting")?;
+            // Android shows nothing upside down, so the way back to upright may take three turns.
+            let turns = client.png(160).await?.rotation.max(1);
+            for _ in 1..turns {
+                adb.ask(&["emu", "rotate"], 20).await?;
+            }
             adb.ask(&["emu", "rotate"], 20).await
         });
     }

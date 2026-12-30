@@ -1,6 +1,6 @@
-use crate::hub::{Hub, when_done};
+use crate::hub::Hub;
 use crate::theme::palette;
-use crate::ui::{card, many, muted, plain, problem, solid};
+use crate::ui::{card, folder_name, many, muted, plain, problem, solid};
 use crate::words::{fill, t};
 use debil_core::server::Do;
 use gpui_kit::component::radio::Radio;
@@ -16,7 +16,6 @@ struct MoveSession {
     to: Option<String>,
     busy: bool,
     problem: Option<String>,
-    moved: Option<String>,
     _seen: Subscription,
 }
 
@@ -28,7 +27,6 @@ pub fn open(hub: Entity<Hub>, row: Row, window: &mut Window, cx: &mut App) {
         to: None,
         busy: false,
         problem: None,
-        moved: None,
     });
     window.open_dialog(cx, move |dialog, _, _| {
         let asked = view.clone();
@@ -44,21 +42,30 @@ pub fn open(hub: Entity<Hub>, row: Row, window: &mut Window, cx: &mut App) {
 }
 
 impl MoveSession {
-    fn send(&mut self, to: String, cx: &mut Context<Self>) {
+    fn send(&mut self, to: String, window: &mut Window, cx: &mut Context<Self>) {
         self.busy = true;
         self.problem = None;
         let question = json!({ "move": { "session": self.row.id, "to": to } });
-        let answer = self.hub.read(cx).api.host(question);
-        when_done(answer, cx, |this, id: anyhow::Result<String>, cx| {
-            this.busy = false;
-            match id {
-                Ok(id) => {
-                    this.moved = Some(to);
-                    this.hub.update(cx, |hub, cx| hub.open(Some(id), cx));
+        let answer = self.hub.read(cx).api.host::<String, _>(question);
+        cx.spawn_in(window, async move |this, cx| {
+            let answer = answer.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.busy = false;
+                match answer {
+                    Ok(id) => {
+                        let old = this.row.id.clone();
+                        this.hub.update(cx, |hub, cx| {
+                            hub.tell(&old, Do::Done(true), cx);
+                            hub.open(Some(id), cx);
+                        });
+                        window.close_dialog(cx);
+                    }
+                    Err(error) => this.problem = Some(error.to_string()),
                 }
-                Err(error) => this.problem = Some(error.to_string()),
-            }
-        });
+                cx.notify();
+            });
+        })
+        .detach();
         cx.notify();
     }
 }
@@ -68,44 +75,33 @@ impl Render for MoveSession {
         let p = palette(cx);
         let buttons = h_flex().w_full().flex_wrap().justify_end().gap(px(6.));
         let all = v_flex().w_full().gap(px(12.));
-        if let Some(moved) = &self.moved {
-            let words = fill(
-                "Сессия перенесена на {0}. Завершить старую на {1}?",
-                &[&moved, &self.row.worker],
-            );
-            return all.child(words).child(
-                buttons
-                    .child(
-                        plain("keep", t("Оставить"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(solid("finish", t("Завершить старую")).on_click(cx.listener(
-                        |this, _, window, cx| {
-                            let id = this.row.id.clone();
-                            this.hub
-                                .update(cx, |hub, cx| hub.tell(&id, Do::Done(true), cx));
-                            window.close_dialog(cx);
-                        },
-                    ))),
-            );
-        }
         let hub = self.hub.read(cx);
-        let others: Vec<(String, usize)> = (hub.workers.values())
+        let project = folder_name(&self.row.project);
+        let others: Vec<(String, usize, bool)> = (hub.workers.values())
             .filter(|worker| worker.online && worker.name != self.row.worker)
             .map(|worker| {
                 let runs = |row: &&Row| row.worker == worker.name && row.state == State::Running;
-                (worker.name.clone(), hub.rows.values().filter(runs).count())
+                let has = worker
+                    .projects
+                    .iter()
+                    .any(|dir| folder_name(dir) == project);
+                (
+                    worker.name.clone(),
+                    hub.rows.values().filter(runs).count(),
+                    has,
+                )
             })
             .collect();
         let state = hub.rows.get(&self.row.id).map(|row| row.state);
         let working = matches!(state, Some(State::Running | State::Waiting));
-        let chosen = others
-            .iter()
-            .find(|(name, _)| Some(name) == self.to.as_ref());
-        let chosen = chosen.or(others.first()).map(|(name, _)| name.clone());
+        let fits = || others.iter().filter(|(.., has)| *has);
+        let chosen = fits().find(|(name, ..)| Some(name) == self.to.as_ref());
+        let chosen = chosen.or_else(|| fits().next());
+        let chosen = chosen.map(|(name, ..)| name.clone());
         let busy = self.busy;
-        let choices = others.iter().enumerate().map(|(at, (name, runs))| {
+        let choices = others.iter().enumerate().map(|(at, (name, runs, has))| {
             let words = match *runs {
+                _ if !has => fill("Нет проекта {0}", &[&project]),
                 0 => t("Свободен").to_owned(),
                 runs => fill("Работает {0}", &[&many(runs, "сессия", "сессии", "сессий")]),
             };
@@ -120,7 +116,7 @@ impl Render for MoveSession {
                     Radio::new(SharedString::from(name.clone()))
                         .accessibility_label(format!("{name}, {words}"))
                         .checked(chosen.as_ref() == Some(name))
-                        .disabled(busy)
+                        .disabled(busy || !has)
                         .on_change(cx.listener(move |this, _: &bool, _, cx| {
                             this.to = Some(picked.clone());
                             cx.notify();
@@ -140,7 +136,7 @@ impl Render for MoveSession {
             false => card(cx).children(choices),
         })
         .child(muted(
-            t("Коммиты, незакоммиченные правки и разговор. Файлы, которых Git не видит, останутся."),
+            t("Коммиты, незакоммиченные правки, разговор и артефакты. Файлы, которых Git не видит, останутся."),
             cx,
         ))
         .when(working, |this| {
@@ -167,9 +163,9 @@ impl Render for MoveSession {
                 .child(
                     solid("move", label)
                         .disabled(busy || working || none)
-                        .on_click(cx.listener(move |this, _, _, cx| {
+                        .on_click(cx.listener(move |this, _, window, cx| {
                             if let Some(to) = chosen.clone() {
-                                this.send(to, cx);
+                                this.send(to, window, cx);
                             }
                         })),
                 ),

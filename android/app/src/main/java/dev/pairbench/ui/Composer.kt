@@ -1,5 +1,7 @@
 package dev.pairbench.ui
 
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalResources
 import dev.pairbench.R
 import android.net.Uri
@@ -17,17 +19,21 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
@@ -49,6 +55,7 @@ val MODES = listOf(
 private val EFFORTS = mapOf(
     "minimal" to R.string.effort_minimal, "low" to R.string.effort_low, "medium" to R.string.effort_medium,
     "high" to R.string.effort_high, "xhigh" to R.string.effort_xhigh, "max" to R.string.effort_max,
+    "ultra" to R.string.effort_ultra, "persistent" to R.string.effort_persistent,
 )
 private const val PART = 192 * 1024
 
@@ -69,6 +76,18 @@ fun typed(before: String): String {
 @Composable
 fun effortName(effort: String) = EFFORTS[effort]?.let { stringResource(it) } ?: effort
 
+@Composable
+fun tierName(tier: String) = when (tier) {
+    "fast" -> stringResource(R.string.tier_fast)
+    "priority" -> stringResource(R.string.tier_priority)
+    else -> tier
+}
+
+@Composable
+fun modelName(model: Model) =
+    if (model.id == "default" && '·' in model.description) stringResource(R.string.by_default, model.description.substringBefore('·').trim()) else model.name
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) {
     val link = state.link
@@ -94,13 +113,18 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
     val loading = files.any { it.path.isEmpty() && it.error == null }
     val ready = (field.text.isNotBlank() || files.any { it.path.isNotEmpty() }) && !loading && !sending
 
+    val rewound = "rewrite.${row.id}"
+    var rewriting by remember(row.id) {
+        mutableStateOf(runCatching { JSON.decodeFromString(Rewrite.serializer(), state.store.get(rewound)!!) }.getOrNull())
+    }
+    fun rewrite(next: Rewrite?) {
+        rewriting = next
+        state.store.put(rewound, next?.let { JSON.encodeToString(Rewrite.serializer(), it) })
+    }
+
     fun change(value: TextFieldValue) {
         field = value
         state.store.put(draft, value.text.ifEmpty { null })
-        if (value.text.isEmpty() && editing != null) {
-            link.to(row.id, Do.edited())
-            edit(null)
-        }
     }
 
     fun set(text: String, cursor: Int = text.length) = change(TextFieldValue(text, TextRange(cursor)))
@@ -109,6 +133,30 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
         for ((path, image) in images.map { it to true } + others.map { it to false }) {
             if (files.none { it.path == path }) files.add(Upload(fileName(path), image, 0, path))
         }
+    }
+
+    val focus = remember { FocusRequester() }
+
+    fun take(text: String, images: List<String>, others: List<String>): String {
+        focus.requestFocus()
+        val before = editing?.before ?: rewriting?.before ?: field.text
+        if (editing == null && rewriting == null) box.aside = files.toList()
+        files.clear()
+        set(text)
+        bring(images, others)
+        return before
+    }
+
+    fun giveUp() {
+        if (box.sending) return
+        val before = editing?.before ?: rewriting?.before.orEmpty()
+        if (editing != null) link.to(row.id, Do.edited())
+        edit(null)
+        rewrite(null)
+        files.clear()
+        files.addAll(box.aside)
+        box.aside = emptyList()
+        set(before)
     }
 
     // The files of a message that is being edited do not outlive the process by themselves.
@@ -120,8 +168,16 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
     LaunchedEffect(state.insert, row.id) {
         val wanted = state.insert?.takeIf { it.session == row.id } ?: return@LaunchedEffect
         val old = field.text
-        if (wanted.text.isNotEmpty()) set(if (old.isBlank()) wanted.text else "${old.trimEnd()}\n\n${wanted.text}")
-        bring(wanted.images, wanted.files)
+        val again = wanted.rewrite
+        if (again != null) {
+            if (editing != null) link.to(row.id, Do.edited())
+            val before = take(wanted.text, wanted.images, wanted.files)
+            edit(null)
+            rewrite(again.copy(before = before))
+        } else {
+            if (wanted.text.isNotEmpty()) set(if (old.isBlank()) wanted.text else "${old.trimEnd()}\n\n${wanted.text}")
+            bring(wanted.images, wanted.files)
+        }
         state.insert = null
     }
 
@@ -223,9 +279,11 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
         return (others + sessions + named).joinToString("\n\n")
     }
 
+    val past = stringResource(R.string.time_passed)
     fun defer(second: Long) {
         val sent = field.text
-        if (sent.isBlank() || files.isNotEmpty() || second * 1000 <= System.currentTimeMillis()) return
+        if (second * 1000 <= System.currentTimeMillis()) link.problem = past
+        if (sent.isBlank() || files.isNotEmpty() || rewriting != null || second * 1000 <= System.currentTimeMillis()) return
         state.run {
             val said = context(sent, emptyList())
             if (state.later(row, second to if (said.isEmpty()) sent.trim() else "${sent.trim()}\n\n$said") && state.store.get(draft) == sent) {
@@ -235,7 +293,10 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
         }
     }
 
-    LaunchedEffect(row.id) { state.later(row, null) }
+    LaunchedEffect(row.id, link.status) { state.later(row, null) }
+
+    var whole by rememberSaveable(row.id) { mutableStateOf(false) }
+    val cold = meta?.let { cold(it, row.agent, worker, now()) }
 
     fun send(now: Boolean) {
         if (!ready) return
@@ -247,6 +308,9 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
             try {
                 val goal = Regex("""^/goal\s+([\s\S]+)""").find(text)?.groupValues?.get(1)
                 val old = editing
+                val again = rewriting
+                // The conversation goes back only now; if it cannot, the text stays where it is.
+                if (again != null && copy.entries.any { it.id == again.item }) link.rewound(row.id, again.item, again.files)
                 val said = (goal ?: text).trim()
                 // A message taken out of the queue keeps what it had besides its text.
                 val asGoal = goal ?: old?.queued?.let { q -> said.takeIf { q.goal != null && q.goal == q.text } }
@@ -261,9 +325,16 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
                     }
                     edit(null)
                 }
+                if (cold != null && !whole && again == null && !said.startsWith("/")) link.to(row.id, Do.compact)
                 link.to(row.id, Do.submit(prompt, now, place))
-                if (state.store.get(draft) == written) state.store.put(draft, null)
+                val before = old?.before ?: again?.before
+                rewrite(null)
+                if (state.store.get(draft) == written) state.store.put(draft, before?.ifEmpty { null })
                 files.clear()
+                if (before != null) {
+                    files.addAll(box.aside)
+                    box.aside = emptyList()
+                }
                 link.reread(row.id)
             } finally {
                 box.sending = false
@@ -291,17 +362,17 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
         Column(Modifier.fillMaxWidth().clip(input).background(colors.sf).border(1.dp, colors.ln, input).padding(6.dp)) {
             for ((at, queued) in meta?.queue.orEmpty().withIndex()) {
                 Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Muted(queued.text, Modifier.weight(1f), MaterialTheme.typography.bodyMedium, 1)
-                    TextButton({ link.to(row.id, Do.sendNow(at, queued.text)) }) { Text(stringResource(R.string.send_now)) }
+                    Muted(mentioned(queued.text, link.rows), Modifier.weight(1f), MaterialTheme.typography.bodyMedium, 1)
+                    TextButton({ link.to(row.id, Do.sendNow(at, queued.text)) }, enabled = meta?.limitHit != true) { Text(stringResource(R.string.send_now)) }
                     var menu by remember { mutableStateOf(false) }
                     Box {
                         Tap(Glyph.More, stringResource(R.string.actions_of, queued.text.take(40))) { menu = true }
                         DropdownMenu(menu, { menu = false }) {
                             Choice(stringResource(R.string.change)) {
                                 menu = false
-                                edit(Editing(at, queued))
-                                set(queued.text)
-                                bring(queued.images, carried(queued.context).first)
+                                val before = take(queued.text, queued.images, carried(queued.context).first)
+                                rewrite(null)
+                                edit(Editing(at, queued, before))
                                 link.to(row.id, Do.edit(at, queued.text))
                             }
                             Choice(stringResource(R.string.unqueue), color = colors.er) { menu = false; link.to(row.id, Do.unqueue(at, queued.text)) }
@@ -310,16 +381,23 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
                 }
                 Rule()
             }
-            if (meta?.queuePaused == true && !meta.held && meta.queue.isNotEmpty()) TextButton({ link.to(row.id, Do.resumeQueue) }) { Text(stringResource(R.string.resume_queue)) }
+            if (meta?.limitHit == true && meta.queue.isNotEmpty()) Muted(stringResource(R.string.raise_limit), Modifier.padding(start = 8.dp))
+            if (meta?.queuePaused == true && !meta.held && meta.queue.isNotEmpty()) {
+                Note(pluralStringResource(R.plurals.queue_stopped, meta.queue.size, meta.queue.size), stringResource(R.string.resume_queue)) { link.to(row.id, Do.resumeQueue) }
+            }
+            if (editing != null) Note(stringResource(R.string.changing_queued), stringResource(R.string.undo), ::giveUp)
+            rewriting?.let { Note(stringResource(if (it.files) R.string.changing_files else R.string.changing), stringResource(R.string.undo), ::giveUp) }
             meta?.goal?.let { Note(stringResource(R.string.goal, it), stringResource(R.string.drop)) { link.to(row.id, Do.dropGoal) } }
             meta?.switch?.let { switch ->
                 val name = worker?.agents?.find { it.id == switch.agent }?.name ?: switch.agent
-                Note(stringResource(R.string.next_agent, name), stringResource(R.string.cancel)) { link.switchTo(row.id, row.agent) }
+                Note(stringResource(R.string.next_agent, name), stringResource(R.string.undo)) { link.switchTo(row.id, row.agent) }
             }
             val now = now()
             val plan = state.planned[row.id]
             plan?.what?.takeIf { it.first > now }?.let { (second, text) ->
-                Note(stringResource(R.string.planned, moment(second, now), text), stringResource(R.string.cancel)) { state.run { state.later(row, 0L to "") } }
+                Note(stringResource(R.string.planned, moment(second, now), mentioned(text, link.rows)), stringResource(R.string.undo)) {
+                    state.run { if (state.later(row, 0L to "")) set(if (field.text.isBlank()) text else "${field.text.trimEnd()}\n\n$text") }
+                }
             }
             plan?.problem?.let { Problem(it, Modifier.padding(start = 8.dp)) }
             for (file in files) {
@@ -335,11 +413,21 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
                 }
                 file.error?.let { Problem(it, Modifier.padding(start = 8.dp)) }
             }
+            if (cold != null && ready) Row(
+                Modifier.fillMaxWidth().toggleable(!whole, role = Role.Checkbox) { whole = !it }.heightIn(min = 48.dp).padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(!whole, null)
+                Column(Modifier.padding(start = 8.dp)) {
+                    Text(stringResource(R.string.compact_first, Math.round(cold / 1000.0)), style = MaterialTheme.typography.bodyMedium)
+                    Muted(stringResource(R.string.compact_cheaper))
+                }
+            }
             val style = MaterialTheme.typography.bodyLarge.copy(color = colors.ink)
             val placeholder = stringResource(R.string.write_agent)
             BasicTextField(
                 field, ::change,
-                Modifier.fillMaxWidth().heightIn(max = 160.dp).padding(horizontal = 8.dp, vertical = 8.dp).semantics { contentDescription = placeholder },
+                Modifier.fillMaxWidth().heightIn(max = 160.dp).padding(horizontal = 8.dp, vertical = 8.dp).focusRequester(focus).semantics { contentDescription = placeholder },
                 readOnly = sending,
                 textStyle = style,
                 cursorBrush = SolidColor(colors.ac),
@@ -351,25 +439,25 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
                     }
                 },
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                var attaching by remember { mutableStateOf(false) }
-                Box {
-                    Tap(Glyph.Clip, stringResource(R.string.attach)) { attaching = true }
-                    DropdownMenu(attaching, { attaching = false }) {
-                        Choice(stringResource(R.string.from_gallery)) {
-                            attaching = false
-                            gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+            FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    var attaching by remember { mutableStateOf(false) }
+                    Box {
+                        Tap(Glyph.Clip, stringResource(R.string.attach)) { attaching = true }
+                        DropdownMenu(attaching, { attaching = false }) {
+                            Choice(stringResource(R.string.from_gallery)) {
+                                attaching = false
+                                gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                            }
+                            Choice(stringResource(R.string.from_files)) { attaching = false; documents.launch(arrayOf("*/*")) }
                         }
-                        Choice(stringResource(R.string.from_files)) { attaching = false; documents.launch(arrayOf("*/*")) }
                     }
-                }
-                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     if (meta != null) {
                         val own = head.agentModes
                         if (own.isNotEmpty() || worker?.agents?.find { it.id == row.agent }?.ownModes != true) {
                             val label = if (own.isEmpty()) stringResource((MODES.find { it.first == meta.mode } ?: MODES[3]).second)
                             else own.find { it.id == meta.agentMode }?.name ?: stringResource(R.string.mode)
-                            Drop(label, Modifier.weight(1f, false)) { close ->
+                            Drop(label, Modifier.widthIn(max = 200.dp)) { close ->
                                 for (mode in own) Choice(mode.name, mode.description, mode.id == meta.agentMode) {
                                     close()
                                     link.to(row.id, Do.agentMode(mode.id))
@@ -380,20 +468,22 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
                                 }
                             }
                         }
-                        Agent(state, row, head, Modifier.weight(1f, false))
+                        Agent(state, row, head, Modifier)
                     }
                 }
-                if (meta?.inTurn == true) {
-                    Tap(Glyph.Stop, stringResource(R.string.stop), enabled = head.interrupting != true) { link.to(row.id, Do.stop) }
-                    if (ready) Tap(Glyph.Play, stringResource(R.string.send_now), tint = colors.ac) { send(true) }
+                Row(Modifier.weight(1f), Arrangement.End, Alignment.CenterVertically) {
+                    if (meta?.inTurn == true || meta?.held == true) {
+                        Tap(Glyph.Stop, stringResource(R.string.stop), enabled = head.interrupting != true) { link.to(row.id, Do.stop) }
+                        if (ready) Tap(Glyph.Play, stringResource(R.string.send_now), tint = colors.ac, enabled = meta?.limitHit != true) { send(true) }
+                    }
+                    val sendName = stringResource(if (meta?.inTurn == true) R.string.enqueue else R.string.send)
+                    FilledIconButton(
+                        { send(false) }, Modifier.size(44.dp).semantics { contentDescription = sendName },
+                        enabled = ready, shape = RoundedCornerShape(12.dp),
+                        colors = IconButtonDefaults.filledIconButtonColors(colors.ac, colors.on, colors.bg, colors.mu),
+                    ) { Mark(Glyph.Up) }
+                    SendLater(field.text.isNotBlank(), files.isEmpty() && rewriting == null, ::defer)
                 }
-                val sendName = stringResource(if (meta?.inTurn == true) R.string.enqueue else R.string.send)
-                FilledIconButton(
-                    { send(false) }, Modifier.size(44.dp).semantics { contentDescription = sendName },
-                    enabled = ready, shape = RoundedCornerShape(12.dp),
-                    colors = IconButtonDefaults.filledIconButtonColors(colors.ac, colors.on, colors.bg, colors.mu),
-                ) { Mark(Glyph.Up) }
-                SendLater(field.text.isNotBlank(), files.isEmpty(), ::defer)
             }
         }
     }
@@ -427,7 +517,7 @@ private fun SendLater(written: Boolean, plain: Boolean, defer: (Long) -> Unit) {
 @Composable
 private fun Note(text: String, action: String, onClick: () -> Unit) {
     Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, Modifier.weight(1f), colors.ac, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(text, Modifier.weight(1f), colors.ac, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
         TextButton(onClick) { Text(action) }
     }
 }
@@ -437,37 +527,47 @@ private fun Agent(state: State, row: Row, head: Head, modifier: Modifier) {
     val link = state.link
     val meta = head.meta
     val agents = link.workers[row.worker]?.agents.orEmpty()
-    val next = meta.switch?.agent ?: row.agent
-    val models = head.models.ifEmpty { state.models["${row.worker}\n$next"].orEmpty() }
-    val wanted = head.currentModel ?: meta.model
+    val switch = meta.switch
+    val next = switch?.agent ?: row.agent
+    val offered = state.models["${row.worker}\n$next"].orEmpty()
+    // What the conversation knows about models is of the agent that works now, not of the one that comes next.
+    val models = if (switch != null) offered else head.models.ifEmpty { offered }
+    val wanted = if (switch != null) switch.model else head.currentModel ?: meta.model
     val model = models.find { it.id == wanted }
-    if (head.models.isEmpty() && wanted != null) LaunchedEffect(row.worker, next) { state.models(row.worker, next) }
+    if (switch != null || head.models.isEmpty() && wanted != null) LaunchedEffect(row.worker, next) { state.models(row.worker, next) }
     fun tune(model: String?, tuning: Tuning) = link.to(row.id, Do.models(model, tuning))
-    Drop(model?.name ?: agents.find { it.id == next }?.name ?: next, modifier) { close ->
+    // Until the switch, the tuning is still of the agent that works now.
+    val chosen = if (switch != null) switch.effort else meta.tuning.effort
+    val name = model?.let { modelName(it) } ?: agents.find { it.id == next }?.name ?: next
+    Drop(chosen?.let { "$name · ${effortName(it)}" } ?: name, modifier) { close ->
         if (head.models.isEmpty()) LaunchedEffect(next) { state.models(row.worker, next) }
         for (agent in agents) Choice(agent.name, if (agent.installed) null else stringResource(R.string.not_installed), agent.id == next, enabled = agent.installed) {
-            close()
-            link.switchTo(row.id, agent.id)
+            if (agent.id != next) link.switchTo(row.id, agent.id)
         }
-        if (models.isNotEmpty()) Rule()
-        for (m in models) Choice(m.name, m.description, m.id == model?.id) {
+        fun think(effort: String?) {
             close()
-            tune(m.id, meta.tuning)
+            if (switch != null) link.switchTo(row.id, next, switch.model, effort) else tune(meta.model, meta.tuning.copy(effort = effort))
         }
         if (!model?.efforts.isNullOrEmpty()) {
             Rule()
             Muted(stringResource(R.string.reasoning), Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
-            Choice(stringResource(R.string.effort_usual), on = meta.tuning.effort == null) { close(); tune(meta.model, meta.tuning.copy(effort = null)) }
-            for (effort in model.efforts) Choice(effortName(effort), on = meta.tuning.effort == effort) {
-                close()
-                tune(meta.model, meta.tuning.copy(effort = effort))
-            }
+            Choice(stringResource(R.string.effort_usual), on = chosen == null) { think(null) }
+            for (effort in model.efforts) Choice(effortName(effort), on = chosen == effort) { think(effort) }
         }
-        model?.fast?.let { fast ->
+        if (models.isNotEmpty()) Rule()
+        for (m in models) Choice(modelName(m), m.description, m.id == model?.id) {
+            close()
+            if (switch != null) link.switchTo(row.id, next, m.id, chosen?.takeIf { it in m.efforts }) else tune(m.id, meta.tuning)
+        }
+        if (switch != null && models.isEmpty()) {
+            if ("${row.worker}\n$next" in state.unanswered) Choice(stringResource(R.string.no_models), stringResource(R.string.retry)) { state.run { state.models(row.worker, next) } }
+            else Muted(stringResource(R.string.loading), Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+        }
+        model?.fast?.takeIf { switch == null }?.let { fast ->
             Rule()
-            Choice(fast, on = meta.tuning.fast) { close(); tune(meta.model, meta.tuning.copy(fast = !meta.tuning.fast)) }
+            Choice(tierName(fast), on = meta.tuning.fast) { close(); tune(meta.model, meta.tuning.copy(fast = !meta.tuning.fast)) }
         }
-        for (option in head.agentOptions) {
+        for (option in head.agentOptions.takeIf { switch == null }.orEmpty()) {
             fun choose(value: String) {
                 close()
                 link.to(row.id, Do.agentOption(option.id, value))

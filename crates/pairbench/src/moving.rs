@@ -3,7 +3,8 @@ use crate::tidy;
 use crate::worker::Desk;
 use anyhow::{Context as _, Result, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use debil_core::event::Item;
+use debil_core::event::{Item, Usage};
+use debil_core::session::Past;
 use debil_core::store::{SessionMeta, write_json};
 use debil_core::{customize, git};
 use serde::{Deserialize, Serialize};
@@ -133,14 +134,14 @@ fn unpack(
 ) -> Result<(SessionMeta, Vec<Item>)> {
     let text = std::fs::read(files.join(format!("{name}.json")))?;
     let packed: Packed = serde_json::from_slice(&text)?;
-    let same = |dir: &&PathBuf| packed.remote.is_some() && remote(dir) == packed.remote;
-    let project = projects.iter().find(same).with_context(|| {
-        let place = packed
-            .remote
-            .as_deref()
-            .unwrap_or("this repository without a remote");
-        format!("There is no project of {place} on this worker. Add it first.")
-    })?;
+    let place = packed.remote.as_deref().context(
+        "This repository has no remote, so the other worker cannot tell it is the same.",
+    )?;
+    let same = |dir: &&PathBuf| remote(dir).as_deref() == Some(place);
+    let project = projects
+        .iter()
+        .find(same)
+        .with_context(|| format!("There is no project of {place} on this worker. Add it first."))?;
     let bundle = files.join(format!("{name}.bundle"));
     if bundle.exists() {
         let known = run(
@@ -181,11 +182,15 @@ fn unpack(
     let base = old
         .base
         .filter(|base| run(project, &["cat-file", "-e", base]).is_ok());
+    let used = Past {
+        before: old.usage,
+        ..Past::default()
+    };
     let meta = SessionMeta {
         id: uuid::Uuid::new_v4().to_string(),
         title: old.title,
         renamed: old.renamed,
-        agent: old.agent,
+        agent: old.agent.clone(),
         cwd: tree.path.clone(),
         head: old.head.or(Some(packed.commit.clone())),
         base: base.or(Some(packed.commit)),
@@ -198,6 +203,12 @@ fn unpack(
         mode: old.mode,
         tuning: old.tuning,
         limit: old.limit,
+        usage: Usage {
+            context: 0,
+            window: 0,
+            ..old.usage
+        },
+        past: [(old.agent.clone(), used)].into(),
         // The agent here does not know the conversation, so it is told.
         handoff: Some(0),
         ..SessionMeta::default()
@@ -313,6 +324,13 @@ mod tests {
         let meta = SessionMeta {
             title: "Mend it".into(),
             cwd: one.clone(),
+            agent: "codex".into(),
+            usage: Usage {
+                input: 7,
+                context: 5,
+                cost: Some(0.5),
+                ..Usage::default()
+            },
             ..SessionMeta::default()
         };
         let files = pack(&one, &at("moves"), meta.clone(), vec![]).unwrap();
@@ -327,8 +345,15 @@ mod tests {
         assert_eq!(log, "second\nfirst\n");
         let status = git(&moved.cwd, &["status", "--short"]);
         assert_eq!(status, " M a.txt\n?? new.txt\n");
+        let used = (moved.usage.input, moved.usage.context, moved.usage.cost);
+        assert_eq!(used, (7, 0, Some(0.5)));
+        assert_eq!(moved.past["codex"].before.input, 7);
         assert!(moved.handoff == Some(0) && moved.worktree.is_some());
         assert_eq!(git(&one, &["status", "--short"]), " M a.txt\n?? new.txt\n");
         assert!(unpack(&at("moves"), &meta.id, &[], &at("trees")).is_err());
+        git(&one, &["remote", "remove", "origin"]);
+        pack(&one, &at("moves"), meta.clone(), vec![]).unwrap();
+        let error = unpack(&at("moves"), &meta.id, &[at("two")], &at("trees")).unwrap_err();
+        assert!(error.to_string().contains("has no remote"), "{error}");
     }
 }
