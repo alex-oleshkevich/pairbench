@@ -263,7 +263,10 @@ impl Flows {
     }
 
     pub fn seen(&self, id: &str) {
-        self.change(id, |run| run.seen = true);
+        self.change(id, |run| {
+            // It stays among the last ones, or it would go while somebody reads it.
+            (run.seen, run.since) = (true, now());
+        });
     }
 
     pub fn list(&self, projects: &[PathBuf], trusted: impl Fn(&Path) -> bool) -> Value {
@@ -291,7 +294,10 @@ impl Flows {
         let mut runs: Vec<Run> = inner.runs.values().cloned().collect();
         runs.sort_by_key(|run| {
             let over = !run.goes_on() && !run.unseen();
-            (over, std::cmp::Reverse(run.started))
+            let last = run.done.last().map_or(0, |done| done.to).max(run.since);
+            // One that goes on keeps its place with each step.
+            let at = if over { last } else { run.started };
+            (over, std::cmp::Reverse(at))
         });
         runs.truncate(TOLD_RUNS);
         for done in runs.iter_mut().flat_map(|run| &mut run.done) {
@@ -810,14 +816,18 @@ mod tests {
             let run = Run {
                 id: started.to_string(),
                 state: State::Done,
-                started,
+                since: started,
                 ..Run::default()
             };
             flows.inner().runs.insert(run.id.clone(), run);
         }
-        let told = flows.list(&[], |_| true)["runs"].to_string();
-        assert!(told.contains(r#""id":"a""#) && told.contains(r#""id":"c""#));
+        let told = |id: &str| {
+            let told = flows.list(&[], |_| true)["runs"].to_string();
+            told.contains(&format!(r#""id":"{id}""#))
+        };
+        assert!(told("a") && told("c"));
         flows.seen("c");
         assert_eq!(flows.failed(), 0);
+        assert!(told("a") && told("c"));
     }
 }
