@@ -17,6 +17,8 @@
   let socket: WebSocket | null = null;
   let ended = $state<{ why: string | null } | null>(null);
   let lost = $state(false);
+  let ready = false;
+  let asked: Element | null = null;
 
   function send(message: Term | null) {
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
@@ -41,8 +43,10 @@
     ctrl = false;
   }
 
+  /** What is typed without a link would be lost, so the focus waits for it. */
   export function focus() {
-    term.focus();
+    if (ready) term.focus();
+    else asked = document.activeElement;
   }
 
   /** False if the worker cannot be told now. */
@@ -144,6 +148,7 @@
     }
 
     function drop() {
+      ready = false;
       clearTimeout(silence);
       socket?.close();
       socket = null;
@@ -207,7 +212,13 @@
           shown = true;
           // Not term.reset(), which would let writes still queued land after it. Replayed queries must not be answered.
           term.write("\x1bc", () => (replaying = true));
-          draw(decoded(said.again), () => (replaying = false));
+          draw(decoded(said.again), () => {
+            replaying = false;
+            if (own !== socket) return;
+            ready = true;
+            if (asked && asked === document.activeElement) term.focus();
+            asked = null;
+          });
           sizeSoon();
         }
       };
