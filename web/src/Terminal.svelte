@@ -29,6 +29,7 @@
   let trusting = $state(false);
   let ctrl = $state(false);
   let tries = $state(0);
+  let typing = false;
   const views: Record<string, TerminalView> = $state({});
 
   const KEYS = [["left", "←", t("Влево")], ["up", "↑", t("Вверх")], ["down", "↓", t("Вниз")], ["right", "→", t("Вправо")]] as const;
@@ -52,6 +53,8 @@
         if (!tabs.length && view.run?.session !== of) add(null);
         else active = tabs.find((t) => t.id === before?.active)?.id ?? tabs[0]?.id ?? "";
         loaded = true;
+        if (typing && document.activeElement?.id === "work-tab-terminal") void choose(active);
+        typing = false;
       },
       (error: Error) => {
         if (!stale) failed = error.message;
@@ -91,6 +94,11 @@
     const id = crypto.randomUUID();
     tabs.push({ id, command, name: command ?? shell() });
     active = id;
+  }
+
+  export function focus() {
+    if (loaded) void choose(active);
+    else typing = true;
   }
 
   async function choose(id: string) {
