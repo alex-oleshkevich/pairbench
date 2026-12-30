@@ -36,7 +36,7 @@ export class Screen<About extends BrowserAbout | DeviceAbout> {
   /** Waits for the worker if it cannot hear now. */
   open(act: Act) {
     this.problem = null;
-    this.opening = true;
+    this.opening = this.lost || !(this.about && "tabs" in this.about && this.about.tabs.length);
     if (this.lost || !this.about) this.#held = act;
     else this.send(act);
   }

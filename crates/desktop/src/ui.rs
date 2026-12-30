@@ -630,14 +630,15 @@ pub fn said(text: &str) -> String {
 /// A title is the words of a person, unless the server made it.
 pub fn said_title(title: &str) -> String {
     if let Some(name) = title.strip_suffix(" (copy)") {
-        return match is_english() {
-            true => format!("Copy: {name}"),
-            false => said(title),
+        let added = match is_english() {
+            true => "Copy: ".to_owned(),
+            false => said(" (copy)"),
         };
+        return added + &said_title(name);
     }
-    match title.starts_with("Side chat: ") {
-        true => said(title),
-        false => title.to_owned(),
+    match title.strip_prefix("Side chat: ") {
+        Some(name) => said("Side chat: ") + name,
+        None => title.to_owned(),
     }
 }
 

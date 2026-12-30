@@ -51,6 +51,7 @@ pub struct Screen {
     pub lost: bool,
     heard: bool,
     opening: bool,
+    has_page: bool,
     held: Option<Act>,
     pub problem: Option<SharedString>,
     pub focus: FocusHandle,
@@ -101,6 +102,7 @@ impl Screen {
             lost: false,
             heard: false,
             opening: false,
+            has_page: false,
             held: None,
             problem: None,
             focus: cx.focus_handle(),
@@ -177,7 +179,7 @@ impl Screen {
 
     /// Waits for the worker if it cannot hear now.
     fn open(&mut self, act: Act) {
-        (self.problem, self.opening) = (None, true);
+        (self.problem, self.opening) = (None, !self.heard || !self.has_page);
         if self.heard {
             self.send(act);
         } else {
@@ -211,8 +213,10 @@ impl Screen {
             Shown::View(view) => {
                 if let View::About(about) = &view {
                     self.heard = true;
-                    let empty = about["tabs"].as_array().is_none_or(Vec::is_empty);
-                    self.opening &= empty;
+                    self.has_page = about["tabs"]
+                        .as_array()
+                        .is_some_and(|tabs| !tabs.is_empty());
+                    self.opening &= !self.has_page;
                     if let Some(act) = self.held.take() {
                         self.send(act);
                     }

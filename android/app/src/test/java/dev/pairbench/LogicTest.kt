@@ -362,6 +362,14 @@ class SaidTest {
         assertTrue(said.tr("Not done. ".repeat(999) + "Stopped").startsWith("Не сделано. ".repeat(4) + "Not done. "))
         assertEquals("Остановлено\nBox занят", said.tr("Stopped\nBox is busy"))
         assertEquals("«ls» упал:\nStopped\nx", said.tr("“ls” failed:\nStopped\nx"))
+        assertEquals("Не сделано. {0}", said.tr("Not done. {0}"))
+    }
+
+    @Test fun `a title keeps the words of the person`() {
+        val said = Said(listOf("Side chat: {0}" to "Боковой чат: {0}", "{0} (copy)" to "Копия: {0}", "{0} is not a git repository" to "{0} не git-репозиторий"))
+        assertEquals("Боковой чат: a is not a git repository", titled("Side chat: a is not a git repository", said::tr))
+        assertEquals("Копия: Боковой чат: a", titled("Side chat: a (copy)", said::tr))
+        assertEquals("a is not a git repository", titled("a is not a git repository", said::tr))
     }
 
     @Test fun `mentions and money`() {

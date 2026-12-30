@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { plain, translator } from "../src/said.ts";
 
@@ -27,6 +28,12 @@ test("server texts are said in Russian, others stay", () => {
   assert.equal(said("Side chat: Stopped"), "Боковой чат: Stopped");
   assert.equal(said("Not done. no start of sh in /a: Stopped"), "Не сделано. sh не запущен в /a: Остановлено");
   assert.equal(said("Not done. ".repeat(9999) + "Stopped").slice(0, 60), "Не сделано. ".repeat(4) + "Not done. No");
+});
+
+test("what the server adds to a title is said without the title", () => {
+  const all = translator(JSON.parse(readFileSync(new URL("../../words/said.ru.json", import.meta.url), "utf8")));
+  assert.equal(all("Side chat: "), "Боковой чат: ");
+  assert.equal(all(" (copy)"), "Копия: ");
 });
 
 test("marks that reorder a command are shown", () => {

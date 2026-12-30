@@ -20,9 +20,10 @@ export const language: Language = (() => {
 /** A text of the server, which is English. */
 export const said = language === "ru" ? translator(server as [string, string][]) : (text: string) => text;
 
-export const titled = (title: string) => {
-  if (title.endsWith(" (copy)")) return language === "ru" ? said(title) : `Copy: ${title.slice(0, -7)}`;
-  return title.startsWith("Side chat: ") ? said(title) : title;
+/** Only what the server added is translated: the rest are the words of a person. */
+export const titled = (title: string): string => {
+  if (title.endsWith(" (copy)")) return (language === "ru" ? said(" (copy)") : "Copy: ") + titled(title.slice(0, -7));
+  return title.startsWith("Side chat: ") ? said("Side chat: ") + title.slice(11) : title;
 };
 
 export function speak(next: Language) {

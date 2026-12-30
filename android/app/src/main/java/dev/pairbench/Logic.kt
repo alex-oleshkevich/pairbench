@@ -34,7 +34,7 @@ private val HOLE = Regex("""\{(\d+)(!?)\}""")
 
 /** `{0}` in a text stands for any words, and `{0!}` in the translation for one more text of the server. */
 class Said(pairs: List<Pair<String, String>>) {
-    private val exact = pairs.toMap()
+    private val exact = pairs.filterNot { HOLE.containsMatchIn(it.first) }.toMap()
     private val patterns = pairs.filter { HOLE.containsMatchIn(it.first) }.map { (english, russian) ->
         val pattern = Regex(english.split(HOLE).joinToString("(.*?)") { Regex.escape(it) }, RegexOption.DOT_MATCHES_ALL)
         Triple(pattern, HOLE.findAll(english).map { it.groupValues[1] }.toList(), russian) to english.replace(HOLE, "").length
@@ -66,7 +66,14 @@ fun Context.said(text: String): String {
     return known.tr(text)
 }
 
-fun Context.titled(title: String) = if (title.endsWith(" (copy)") || title.startsWith("Side chat: ")) said(title) else title
+fun Context.titled(title: String): String = if (getString(R.string.lang) == "ru") titled(title) { said(it) } else title
+
+/** Only what the server added is translated: the rest are the words of a person. */
+fun titled(title: String, said: (String) -> String): String = when {
+    title.endsWith(" (copy)") -> said(" (copy)") + titled(title.removeSuffix(" (copy)"), said)
+    title.startsWith("Side chat: ") -> said("Side chat: ") + title.removePrefix("Side chat: ")
+    else -> title
+}
 
 private val MENTION = Regex("""(?<!\S)@(terminal|pr(?::(\d+))?)(?![\w/:-]|\.\w)""")
 
