@@ -82,8 +82,9 @@ impl Prompt {
     /// As the agent gets it.
     pub fn full(&self) -> Self {
         let mut text = format!("{}{}", self.text, self.context);
+        // Only what the person wrote: the context may hold an issue of a stranger.
         // Codex does not show the descriptions of tools to the model before it searches for them.
-        if text.contains("@secret:") {
+        if self.text.contains("@secret:") {
             text.push_str(SECRETS);
         }
         Self {
@@ -655,7 +656,9 @@ mod tests {
         assert_eq!(full, format!("KEY=@secret:KEY\n\nfile.txt{SECRETS}"));
         assert!(SECRETS.contains("tool `secret` of the MCP server `pairbench`"));
         assert_eq!(named.context, "\n\nfile.txt");
-        assert!(prompt("Go", "\n\nA=@secret:A B=@secret:B").full().text.ends_with(SECRETS));
-        assert_eq!(prompt("Go", "\n\nfile.txt").full().text, "Go\n\nfile.txt");
+        let two = "A=@secret:A B=@secret:B";
+        assert_eq!(prompt(two, "").full().text, format!("{two}{SECRETS}"));
+        let strange = prompt("Go", "\n\nAn issue names @secret:KEY");
+        assert_eq!(strange.full().text, "Go\n\nAn issue names @secret:KEY");
     }
 }
