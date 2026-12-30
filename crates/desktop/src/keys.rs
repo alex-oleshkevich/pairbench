@@ -181,10 +181,11 @@ fn take(text: &str, known: &[(String, String)]) -> (String, Vec<Key>) {
         let (name, value) = (&all[1], value.expect("one of them in every match"));
         let own = value.as_str();
         let says = rules.secret.is_match(name)
+            && !rules.public.is_match(name)
             && own.contains(|c: char| c.is_ascii_alphabetic())
             && own.contains(|c: char| c.is_ascii_digit())
             && !rules.sample.is_match(own);
-        if !rules.public.is_match(name) && (says || rules.address.is_match(own)) {
+        if says || rules.address.is_match(own) {
             let key = Key {
                 name: name.into(),
                 value: own.into(),

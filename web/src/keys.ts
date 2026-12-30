@@ -46,8 +46,8 @@ export function takeKeys(text: string, known: ReadonlyMap<string, string> = new 
   for (const match of text.matchAll(line)) {
     const [whole, name, ...quoted] = match as unknown as [string, string, ...(string | undefined)[]];
     const value = quoted.find((own) => own !== undefined)!;
-    const says = secret.test(name) && /[A-Za-z]/.test(value) && /\d/.test(value) && !sample.test(value);
-    if (common.test(name) || !(says || address.test(value))) continue;
+    const says = secret.test(name) && !common.test(name) && /[A-Za-z]/.test(value) && /\d/.test(value) && !sample.test(value);
+    if (!says && !address.test(value)) continue;
     add({ at: match.index + whole.indexOf(value, whole.indexOf("=")), name, value, site: "", header: "" });
   }
   found.sort((a, b) => a.at - b.at);

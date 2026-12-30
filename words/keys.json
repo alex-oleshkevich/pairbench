@@ -26,5 +26,5 @@
   "secret": "(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD)$",
   "address": "^[a-z][a-z0-9+.-]*://[^\\s:/@]*:[^\\s/@]+@",
   "sample": "^[@/$<\\{%]|^(?:sk-)?(?:ssh|ecdsa)-|^https?://|example|your|change|xxx|\\.\\.\\.|\\*\\*\\*",
-  "public": "^(?:VITE|REACT_APP|VUE_APP|GATSBY|STORYBOOK)_|(?:^|_)(?:PUB|PUBLIC|PUBLISHABLE)(?:_|KEY$)"
+  "public": "^(?:(?:NEXT_|NUXT_|EXPO_)?PUBLIC_|(?:VITE|REACT_APP|VUE_APP|GATSBY|STORYBOOK)_)|(?:^|_)PUB(?:LIC|LISHABLE)?_?KEY$"
 }

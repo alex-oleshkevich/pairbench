@@ -72,8 +72,8 @@ class Keys(private val shapes: List<Shape>, private val line: String, private va
             val name = match.groupValues[1]
             val quoted = (2..4).firstNotNullOf { match.groups[it] }
             val value = quoted.value
-            val says = rules.secret.containsMatchIn(name) && value.any { it in 'a'..'z' || it in 'A'..'Z' } && value.any { it in '0'..'9' } && !rules.sample.containsMatchIn(value)
-            if (rules.public.containsMatchIn(name) || !says && !rules.address.containsMatchIn(value)) continue
+            val says = rules.secret.containsMatchIn(name) && !rules.public.containsMatchIn(name) && value.any { it in 'a'..'z' || it in 'A'..'Z' } && value.any { it in '0'..'9' } && !rules.sample.containsMatchIn(value)
+            if (!says && !rules.address.containsMatchIn(value)) continue
             add(match.range.first + match.value.indexOf(value, match.value.indexOf('=')), Key(name, value))
         }
         val all = LinkedHashMap(known)

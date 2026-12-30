@@ -6,11 +6,12 @@
   { "text": "curl -H 'Authorization: Bearer {github}'", "out": "curl -H 'Authorization: Bearer @secret:GITHUB_TOKEN'", "keys": ["GITHUB_TOKEN api.github.com"] },
   { "text": "DB_PASSWORD=longpass1\nDATABASE_URL=postgres://me:pw@db.host/x\nexport OWN_API_KEY='0123456789abcdef'", "out": "DB_PASSWORD=@secret:DB_PASSWORD\nDATABASE_URL=@secret:DATABASE_URL\nexport OWN_API_KEY='@secret:OWN_API_KEY'", "keys": ["DB_PASSWORD ", "DATABASE_URL ", "OWN_API_KEY "] },
   { "text": "A_PASSWORD=longpass1#tail\nB_PASSWORD=\"with space#1 'x'\" # note\nC_PASSWORD='longpass1#\"x' \nD_PASSWORD=longpass1 #note", "out": "A_PASSWORD=@secret:A_PASSWORD\nB_PASSWORD=\"@secret:B_PASSWORD\" # note\nC_PASSWORD='@secret:C_PASSWORD' \nD_PASSWORD=@secret:D_PASSWORD #note", "keys": ["A_PASSWORD ", "B_PASSWORD ", "C_PASSWORD ", "D_PASSWORD "] },
+  { "text": "DATABASE_PUBLIC_URL=postgres://me:pw@db.host/x\nREDIS_PUB_SUB_PASSWORD=longpass1", "out": "DATABASE_PUBLIC_URL=@secret:DATABASE_PUBLIC_URL\nREDIS_PUB_SUB_PASSWORD=@secret:REDIS_PUB_SUB_PASSWORD", "keys": ["DATABASE_PUBLIC_URL ", "REDIS_PUB_SUB_PASSWORD "] },
   { "text": "-----BEGIN PRIVATE KEY-----\nabc+/=\n-----END PRIVATE KEY-----", "out": "@secret:PRIVATE_KEY", "keys": ["PRIVATE_KEY "] },
   { "text": "NEXT_PUBLIC_KEY={google}\nVITE_API_KEY=abcdef0123456789" },
   { "text": "API_KEY=your-key-here-1\nAPI_KEY=${OTHER_KEY_1}\nTOKEN_FILE=/run/secrets/token1\nMAX_TOKEN=200000000\nAPI_KEY=@secret:API_KEY_2" },
   { "text": "a7f3c9e1b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2 3f2b8c1e-9d4a-4b7e-8f6c-2a1d0e9b7c5f https://openrouter.ai/keys" },
-  { "text": "SSH_PUBLIC_KEY=\"ssh-ed25519 AAAAC3NzaC1lZDI1 me@home\"\nDEPLOY_KEY=\"ssh-ed25519 AAAAC3NzaC1lZDI1 me@home\"\nNEXT_PUBLIC_KEY=                                                                                                              {google}" },
+  { "text": "STRIPE_PUBLISHABLE_KEY=abcdef0123456789\nSSH_PUBLIC_KEY=\"ssh-ed25519 AAAAC3NzaC1lZDI1 me@home\"\nDEPLOY_KEY=\"ssh-ed25519 AAAAC3NzaC1lZDI1 me@home\"\nNEXT_PUBLIC_KEY=                                                                                                              {google}" },
   { "text": "const key = process.env.OPENROUTER_API_KEY;" },
   { "text": "ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx sk-proj-this-is-the-name-of-a-very-long-project-slug" },
   { "text": "x{github} {github}x" }
