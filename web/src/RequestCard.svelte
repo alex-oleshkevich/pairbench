@@ -28,6 +28,7 @@
   let value = $state("");
   let instead = $state("");
   let busy = $state(false);
+  let card: HTMLElement;
   let error = $state("");
 
   const secret = $derived.by(() => {
@@ -87,6 +88,7 @@
 
   function answer(answer: Answer, remember: "once" | "session" = "once") {
     link.to(session, { answer: { request: request.id, answer, remember } }, hidden);
+    if (!matchMedia("(pointer: coarse)").matches) card.closest(".agent, .side-chat")?.querySelector("textarea")?.focus();
   }
 
   function choose(question: number, value: string, multiple: boolean) {
@@ -109,7 +111,7 @@
   }
 </script>
 
-<section class="ask" aria-label={t("Агент ждёт ответа")}>
+<section class="ask" bind:this={card} aria-label={t("Агент ждёт ответа")}>
   <strong>{plain(said(request.title))}</strong>
   {#if request.reason}<p>{plain(said(request.reason))}</p>{/if}
   {#if answered}<p class="mu" role="status">{t("Отправляется")}</p>{/if}
