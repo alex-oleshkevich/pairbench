@@ -2,7 +2,7 @@
 //! these names in a folder like that of the SDK are enough to try the tab, too.
 
 use anyhow::{Context as _, Result};
-use debil_core::android::{Avd, Hub, Input, Phase};
+use debil_core::android::{Avd, Hub, Input, Line, Phase};
 use h2::server;
 use serde_json::{Value, json};
 use std::io::Write as _;
@@ -515,6 +515,8 @@ async fn an_agent_and_a_person_share_a_device(dir: &Path) {
     );
     let crash = until("the crash", || hub.crashes("s").pop()).await;
     assert_eq!((crash.app.as_str(), crash.mine), ("com.parcels", true));
+    let whole = |line: &Arc<Line>| line.text.contains("ParcelForm.kt:48");
+    until("the rest", || hub.log("s").iter().any(whole).then_some(())).await;
     let (text, _) = act(json!({ "action": "logs", "level": "E" }))
         .await
         .unwrap();
