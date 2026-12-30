@@ -401,7 +401,7 @@
     <string name="empty_file">Файл пуст.</string>
     <string name="new_flow">Новый воркфлоу</string>
     <string name="new_flow_in">Новый воркфлоу в %1$s</string>
-    <string name="going">Идут</string>
+    <string name="going">Запуски</string>
     <string name="flow_files">Файлы</string>
     <string name="no_flows">В проекте нет воркфлоу. Они лежат в .pairbench/workflows.</string>
     <string name="flow_error">ошибка</string>
