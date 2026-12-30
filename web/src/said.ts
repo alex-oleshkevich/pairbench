@@ -1,20 +1,22 @@
-/** `{0}`, `{1}` in the English text stand for any text. */
+/** `{0}`, `{1}` in the English text stand for any text, which may be a text of the server too. */
 export function translator(list: [string, string][]): (text: string) => string {
   const exact = new Map(list.filter(([en]) => !/\{\d\}/.test(en)));
   const patterns = list.filter(([en]) => !exact.has(en)).map(([en, ours]) => {
     const parts = en.split(/\{(\d)\}/);
     const source = parts.map((part, at) => (at % 2 ? "([\\s\\S]*?)" : part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))).join("");
-    return { pattern: new RegExp(`^${source}$`), places: parts.filter((_, at) => at % 2), ours };
+    return { pattern: new RegExp(`^${source}$`), places: parts.filter((_, at) => at % 2), ours, lines: en.includes("\n") };
   });
-  return (text) => {
+  const say = (text: string): string => {
     const known = exact.get(text);
     if (known !== undefined) return known;
-    for (const { pattern, places, ours } of patterns) {
-      const found = pattern.exec(text);
-      if (found) return ours.replace(/\{(\d)\}/g, (all, place) => found[places.indexOf(place) + 1] ?? all);
+    const long = text.includes("\n");
+    for (const { pattern, places, ours, lines } of patterns) {
+      const found = !long || lines ? pattern.exec(text) : null;
+      if (found) return ours.replace(/\{(\d)\}/g, (all, place) => say(found[places.indexOf(place) + 1] ?? all));
     }
-    return text;
+    return long ? text.split("\n").map(say).join("\n") : text;
   };
+  return say;
 }
 
 /** Marks that reorder or hide characters are shown as their numbers, so that a command reads as it runs. */

@@ -40,8 +40,9 @@ class Said(pairs: List<Pair<String, String>>) {
     }
 
     fun tr(text: String): String = exact[text] ?: patterns.firstNotNullOfOrNull { (pattern, holes, russian) ->
-        pattern.matchEntire(text)?.let { found -> HOLE.replace(russian) { found.groupValues[holes.indexOf(it.value) + 1] } }
-    } ?: text
+        val found = if ('\n' in text && '\n' !in pattern.pattern) null else pattern.matchEntire(text)
+        found?.let { HOLE.replace(russian) { hole -> tr(found.groupValues[holes.indexOf(hole.value) + 1]) } }
+    } ?: if ('\n' in text) text.split('\n').joinToString("\n", transform = ::tr) else text
 }
 
 private var dictionary: Said? = null

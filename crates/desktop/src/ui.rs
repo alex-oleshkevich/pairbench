@@ -536,8 +536,11 @@ struct Shaped {
 }
 
 impl Shaped {
-    fn say(&self, text: &str) -> Option<String> {
+    fn say(&self, text: &str, all: &Dictionary) -> Option<String> {
         let (pieces, places) = &self.english;
+        if text.contains('\n') && !pieces.iter().any(|piece| piece.contains('\n')) {
+            return None;
+        }
         let (first, rest) = pieces.split_first()?;
         let (last, middle) = rest.split_last()?;
         let mut rest = text.strip_prefix(first.as_str())?;
@@ -553,7 +556,8 @@ impl Shaped {
         let mut out = around[0].clone();
         for (n, piece) in order.iter().zip(&around[1..]) {
             let at = places.iter().position(|own| own == n);
-            out.push_str(at.and_then(|at| found.get(at)).copied().unwrap_or(""));
+            let own = at.and_then(|at| found.get(at));
+            out.push_str(&own.map_or_else(String::new, |own| all.say(own)));
             out.push_str(piece);
         }
         Some(out)
@@ -586,8 +590,14 @@ impl Dictionary {
 
     fn say(&self, text: &str) -> String {
         let exact = self.exact.get(text).cloned();
-        let found = exact.or_else(|| self.shaped.iter().find_map(|one| one.say(text)));
-        found.unwrap_or_else(|| text.to_owned())
+        let found = exact.or_else(|| self.shaped.iter().find_map(|one| one.say(text, self)));
+        found.unwrap_or_else(|| match text.contains('\n') {
+            true => {
+                let lines: Vec<_> = text.split('\n').map(|line| self.say(line)).collect();
+                lines.join("\n")
+            }
+            false => text.to_owned(),
+        })
     }
 }
 
@@ -628,6 +638,9 @@ mod tests {
             ("Stopped", "Остановлено"),
             ("{0} (copy)", "{0} (копия)"),
             ("{0} took {1}.", "{1} взял {0}."),
+            ("Not done. {0}", "Не сделано. {0}"),
+            ("{0} is busy", "{0} занят"),
+            ("“{0}” failed:\n{1}", "«{0}» упал:\n{1}"),
         ];
         let words = words.map(|(a, b)| (a.to_owned(), b.to_owned()));
         let dictionary = Dictionary::new(words.into());
@@ -635,6 +648,18 @@ mod tests {
         assert_eq!(dictionary.say("Вход (copy)"), "Вход (копия)");
         assert_eq!(dictionary.say("Box took 2 {x}."), "2 {x} взял Box.");
         assert_eq!(dictionary.say("Stopped now"), "Stopped now");
+        assert_eq!(
+            dictionary.say("Not done. Box is busy"),
+            "Не сделано. Box занят"
+        );
+        assert_eq!(
+            dictionary.say("Stopped\nBox is busy"),
+            "Остановлено\nBox занят"
+        );
+        assert_eq!(
+            dictionary.say("“ls” failed:\nStopped\nx"),
+            "«ls» упал:\nОстановлено\nx"
+        );
     }
 
     #[::core::prelude::v1::test]
