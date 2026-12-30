@@ -30,18 +30,29 @@ fun money(dollars: Double, language: Locale): String {
     return (if (dollars < 0.01) "< " + format.format(0.01) else format.format(dollars)) + " $"
 }
 
-private val HOLE = Regex("""\{(\d+)\}""")
+private val HOLE = Regex("""\{(\d+)(!?)\}""")
 
+/** `{0}` in a text stands for any words, and `{0!}` in the translation for one more text of the server. */
 class Said(pairs: List<Pair<String, String>>) {
-    private val exact = pairs.toMap()
+    private val exact = pairs.filterNot { HOLE.containsMatchIn(it.first) }.toMap()
     private val patterns = pairs.filter { HOLE.containsMatchIn(it.first) }.map { (english, russian) ->
         val pattern = Regex(english.split(HOLE).joinToString("(.*?)") { Regex.escape(it) }, RegexOption.DOT_MATCHES_ALL)
-        Triple(pattern, HOLE.findAll(english).map { it.value }.toList(), russian)
+        Triple(pattern, HOLE.findAll(english).map { it.groupValues[1] }.toList(), russian) to english.replace(HOLE, "").length
     }
+        // The one that says the most itself is tried first.
+        .sortedByDescending { it.second }.map { it.first }
 
-    fun tr(text: String): String = exact[text] ?: patterns.firstNotNullOfOrNull { (pattern, holes, russian) ->
-        pattern.matchEntire(text)?.let { found -> HOLE.replace(russian) { found.groupValues[holes.indexOf(it.value) + 1] } }
-    } ?: text
+    fun tr(text: String): String = tr(text, 3)
+
+    private fun tr(text: String, deeper: Int): String = exact[text] ?: patterns.firstNotNullOfOrNull { (pattern, holes, russian) ->
+        val found = if ('\n' in text && '\n' !in pattern.pattern) null else pattern.matchEntire(text)
+        found?.let {
+            HOLE.replace(russian) { hole ->
+                val own = found.groupValues[holes.indexOf(hole.groupValues[1]) + 1]
+                if (hole.groupValues[2].isEmpty() || deeper == 0) own else tr(own, deeper - 1)
+            }
+        }
+    } ?: if ('\n' in text) text.split('\n').joinToString("\n") { tr(it, deeper) } else text
 }
 
 private var dictionary: Said? = null
@@ -55,7 +66,14 @@ fun Context.said(text: String): String {
     return known.tr(text)
 }
 
-fun Context.titled(title: String) = if (title.endsWith(" (copy)") || title.startsWith("Side chat: ")) said(title) else title
+fun Context.titled(title: String): String = if (getString(R.string.lang) == "ru") titled(title) { said(it) } else title
+
+/** Only what the server added is translated: the rest are the words of a person. */
+fun titled(title: String, said: (String) -> String): String {
+    val name = title.removeSuffix(" (copy)")
+    val own = if (name.startsWith("Side chat: ")) said("Side chat: ") + name.removePrefix("Side chat: ") else name
+    return if (name == title) own else said(" (copy)") + own
+}
 
 private val MENTION = Regex("""(?<!\S)@(terminal|pr(?::(\d+))?)(?![\w/:-]|\.\w)""")
 

@@ -311,7 +311,7 @@ impl Device {
             .child(off)
     }
 
-    fn stage(&self, about: Option<&About>, cx: &mut Context<Self>) -> Div {
+    fn stage(&self, about: Option<&About>, window: &Window, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
         let device = about.and_then(|about| about.screen.as_ref());
         let state = self.screen.read(cx);
@@ -326,7 +326,7 @@ impl Device {
             .overflow_hidden()
             .bg(p.bg)
             .track_focus(&focus)
-            .key_context("Screen")
+            .when(focus.is_focused(window), |this| this.key_context("Screen"))
             .on_key_down(move |event, window, cx| {
                 screen.update(cx, |screen, cx| screen.key(event, window, cx))
             })
@@ -529,7 +529,7 @@ impl Device {
 }
 
 impl Render for Device {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         let about = self.about.clone();
         let about = about.as_deref();
@@ -563,7 +563,7 @@ impl Render for Device {
             .children(tools)
             .children(notes(&self.screen, cx))
             .children(waiting)
-            .child(self.stage(about, cx))
+            .child(self.stage(about, window, cx))
             .when(self.logged && device.is_some(), |this| {
                 this.child(self.log_panel(cx))
             })

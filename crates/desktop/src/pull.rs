@@ -571,8 +571,9 @@ impl Pull {
         let name: AnyElement = match pull {
             Some(pull) => {
                 let url = pull.url.clone();
-                h_flex()
-                    .id("pull-link")
+                ui::reachable(h_flex().id("pull-link"), cx)
+                    .role(Role::Link)
+                    .aria_label(pull.title.clone())
                     .flex_1()
                     .min_w_0()
                     .gap(px(6.))

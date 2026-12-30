@@ -3,7 +3,7 @@
   import { askSession, askWorker } from "./api";
   import { clock, many } from "./text.svelte";
   import { view } from "./view.svelte";
-  import { language, said, t } from "./words";
+  import { plain, language, said, t } from "./words";
   import type { Mode, Row } from "./wire";
 
   export const MODES: Record<Mode, [string, string]> = {
@@ -103,7 +103,7 @@
   const next = $derived(meta?.switch?.agent ?? row.agent);
   const offer = $derived(meta?.switch ? offered(row.worker, next) : undefined);
   const models = $derived(!copy.head ? [] : meta?.switch ? (offer?.list ?? []) : modelsOf(copy.head, row.worker, row.agent));
-  const model = $derived(models.find((m) => m.id === (meta?.switch ? meta.switch.model : (copy.head?.current_model ?? meta?.model))));
+  const model = $derived(models.find((m) => m.id === ((meta?.switch ? meta.switch.model : (copy.head?.current_model ?? meta?.model)) ?? "default")));
   const effort = $derived((meta?.switch ? meta.switch.effort : meta?.tuning.effort) ?? null);
   const options = $derived(meta?.switch ? [] : (copy.head?.agent_options ?? []));
   const switching = $derived(meta?.switch && worker?.online ? `${row.worker}\n${meta.switch.agent}` : "");
@@ -526,10 +526,10 @@
   {#if files.length}
     <div class="files">
       {#each files as file, n (n)}
-        <span class={["file sm", { er: file.error }]} title={file.error ?? file.path}>
-          <span class="el">{file.name}</span>
+        <span class={["file sm", { er: file.error }]} title={plain(file.error ?? file.path)}>
+          <span class="el">{plain(file.name)}</span>
           <span class="mu size">{file.error ? t("не загружен") : file.path ? (file.size ? bytes(file.size) : "") : `${Math.round((file.done / file.size) * 100)} %`}</span>
-          <button aria-label={t("Убрать {0}", file.name)} onclick={() => files.splice(n, 1)}><Icon name="x" size={12} /></button>
+          <button aria-label={t("Убрать {0}", plain(file.name))} onclick={() => files.splice(n, 1)}><Icon name="x" size={12} /></button>
         </span>
       {/each}
     </div>

@@ -394,6 +394,7 @@ async fn what_goes_wrong_is_told(dir: &Path) {
     assert!(overview.obstacle.is_some());
     hub.open("s", small());
     assert!(failure(&hub).await.contains("an emulator cannot start"));
+    assert!(hub.sessions().is_empty());
     std::fs::remove_file(place("no-kvm")).unwrap();
 
     std::fs::write(place("broken"), "").unwrap();
@@ -582,7 +583,9 @@ async fn an_agent_and_a_person_share_a_device(dir: &Path) {
     act(json!({ "action": "press", "element": 3 }))
         .await
         .unwrap();
+    assert_eq!(hub.sessions().len(), 2);
     hub.leave("other");
+    assert_eq!(hub.sessions(), ["s"]);
 
     // While a finger of the person is down, the agent waits.
     hub.input(

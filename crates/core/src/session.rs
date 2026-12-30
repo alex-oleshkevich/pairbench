@@ -1055,6 +1055,7 @@ impl Session {
             turns: self.meta.turns.clone(),
             model: self.meta.model.clone(),
             team: self.meta.team.clone(),
+            tuning: self.meta.tuning.clone(),
             mode: self.meta.mode,
             agent_mode: self.meta.agent_mode.clone(),
             agent_options: self.meta.agent_options.clone(),
@@ -2424,7 +2425,9 @@ mod tests {
     fn a_copy_of_a_working_session_does_not_work_forever() {
         let mut f = fixture();
         f.apply(Event::item("t", Body::Tool(Tool::default())));
+        f.session.meta.tuning.effort = Some("low".into());
         let copy = f.session.duplicate(&f.store).unwrap();
+        assert_eq!(copy.meta.tuning.effort.as_deref(), Some("low"));
         let mut copy = Session::restore(copy.meta, &f.store);
         copy.load(&f.store);
         assert!(matches!(&copy.items[0].body, Body::Tool(t) if t.status == ToolStatus::Stopped));

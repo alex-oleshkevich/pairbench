@@ -61,7 +61,7 @@
 
 {#snippet session(row: Row, depth: number)}
   <div class={["session", { on: row.id === link.current }]} data-id={row.id}>
-    <button class="open" style:margin-left="{depth * 14}px" aria-current={row.id === link.current} onclick={() => link.open(row.id)}>
+    <button class="open" style:margin-left="{depth * 14}px" aria-current={row.id === link.current} onclick={(e) => (e.currentTarget.blur(), link.open(row.id))}>
       {const behind = $derived(row.state === "ready" && !ready(row))}
       {const state = $derived(behind ? t("Работает в фоне") : STATES[row.state])}
       <span class="dot {behind ? "behind" : row.state}" role="img" aria-label={state} title={state}></span>

@@ -49,6 +49,10 @@ pub struct Screen {
     /// The size of the last frame.
     pub frame: (u32, u32),
     pub lost: bool,
+    heard: bool,
+    opening: bool,
+    has_page: bool,
+    held: Option<Act>,
     pub problem: Option<SharedString>,
     pub focus: FocusHandle,
     marked: String,
@@ -96,6 +100,10 @@ impl Screen {
             image: None,
             frame: (0, 0),
             lost: false,
+            heard: false,
+            opening: false,
+            has_page: false,
+            held: None,
             problem: None,
             focus: cx.focus_handle(),
             marked: String::new(),
@@ -106,6 +114,7 @@ impl Screen {
     pub fn show(&mut self, shown: bool, cx: &mut Context<Self>) {
         if !shown {
             (self.link, self.say, self.sizing, self.lost) = (None, None, None, false);
+            self.unheard();
         } else if self.link.is_none() {
             self.pause = FIRST_PAUSE;
             self.connect(cx);
@@ -147,6 +156,7 @@ impl Screen {
             }
             let Ok(pause) = this.update(cx, |this, cx| {
                 (this.say, this.lost) = (None, true);
+                this.unheard();
                 let pause = this.pause;
                 this.pause = (pause * 2).min(Duration::from_secs(10));
                 cx.notify();
@@ -161,6 +171,20 @@ impl Screen {
 
     fn heard(&mut self) {
         (self.lost, self.pause) = (false, FIRST_PAUSE);
+    }
+
+    fn unheard(&mut self) {
+        (self.heard, self.opening) = (false, self.held.is_some());
+    }
+
+    /// Waits for the worker if it cannot hear now.
+    fn open(&mut self, act: Act) {
+        (self.problem, self.opening) = (None, !self.heard || !self.has_page);
+        if self.heard {
+            self.send(act);
+        } else {
+            self.held = Some(act);
+        }
     }
 
     fn draw(&mut self, image: Option<Arc<RenderImage>>, frame: (u32, u32), cx: &mut Context<Self>) {
@@ -184,8 +208,21 @@ impl Screen {
             }
             Shown::View(View::Problem(why)) => {
                 self.problem = Some(crate::ui::said(&why).into());
+                self.opening = self.held.is_some();
             }
-            Shown::View(view) => cx.emit(view),
+            Shown::View(view) => {
+                if let View::About(about) = &view {
+                    self.heard = true;
+                    self.has_page = about["tabs"]
+                        .as_array()
+                        .is_some_and(|tabs| !tabs.is_empty());
+                    self.opening &= !self.has_page;
+                    if let Some(act) = self.held.take() {
+                        self.send(act);
+                    }
+                }
+                cx.emit(view);
+            }
             Shown::Again(_) | Shown::More(_) => {}
         }
         cx.notify();
@@ -231,6 +268,9 @@ impl Screen {
 
     /// Keys that are not text. Text comes through the input method.
     pub fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.focus.is_focused(window) {
+            return;
+        }
         let stroke = &event.keystroke;
         let m = stroke.modifiers;
         if stroke.key == "escape" && m.shift {
@@ -880,15 +920,15 @@ impl Browser {
         } else {
             Act::Open(to)
         };
-        self.screen.update(cx, |screen, _| {
-            screen.problem = None;
-            screen.send(act);
-        });
+        self.screen.update(cx, |screen, _| screen.open(act));
+        cx.notify();
         self.screen.read(cx).focus.clone().focus(window, cx);
     }
 
     fn another(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.send(Act::Open("about:blank".into()), cx);
+        self.screen
+            .update(cx, |screen, _| screen.open(Act::Open("about:blank".into())));
+        cx.notify();
         self.address.update(cx, |state, cx| state.focus(window, cx));
     }
 
@@ -1286,16 +1326,18 @@ impl Browser {
             .child(picture)
             .when_some(here, |this, url| {
                 this.child(
-                    ui::plain("open-here", t("Открыть на этом устройстве"))
-                        .icon(IconName::ExternalLink)
-                        .on_click(
-                            cx.listener(move |this, _, _, cx| this.open_here(url.clone(), cx)),
-                        ),
+                    icon(
+                        "open-here",
+                        IconName::ExternalLink,
+                        t("Открыть на этом устройстве"),
+                        cx,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| this.open_here(url.clone(), cx))),
                 )
             })
     }
 
-    fn stage(&self, about: Option<&Rc<About>>, cx: &mut Context<Self>) -> Div {
+    fn stage(&self, about: Option<&Rc<About>>, window: &Window, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
         let page = about.and_then(|about| about.open());
         let image = self.screen.read(cx).image.clone();
@@ -1314,7 +1356,7 @@ impl Browser {
             .overflow_hidden()
             .bg(p.bg)
             .track_focus(&focus)
-            .key_context("Screen")
+            .when(focus.is_focused(window), |this| this.key_context("Screen"))
             .on_key_down(move |event, window, cx| {
                 screen.update(cx, |screen, cx| screen.key(event, window, cx))
             })
@@ -1384,6 +1426,9 @@ impl Browser {
             Some(about) if !about.available => Some(t(
                 "На воркере нет Chromium. Установите Chromium, Chrome, Brave или Edge.",
             )),
+            Some(_) if page.is_none() && self.screen.read(cx).opening => {
+                Some(t("Открываю страницу"))
+            }
             Some(_) if page.is_none() => Some(t("Откройте сайт или попросите агента.")),
             Some(_) => None,
         };
@@ -1634,7 +1679,9 @@ impl Browser {
                 .track_focus(&self.dialog_focus)
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                     if event.keystroke.key == "enter" {
-                        this.answer(true, window, cx);
+                        if this.dialog_focus.is_focused(window) {
+                            this.answer(true, window, cx);
+                        }
                         cx.stop_propagation();
                     }
                 }))
@@ -1796,7 +1843,7 @@ impl Browser {
 }
 
 impl Render for Browser {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let about = self.about.clone();
         let many = about.as_deref().filter(|about| about.tabs.len() > 1);
         v_flex()
@@ -1815,7 +1862,7 @@ impl Render for Browser {
             .children(many.map(|about| self.pages(about, cx)))
             .child(self.tools(about.as_deref(), cx))
             .children(notes(&self.screen, cx))
-            .child(self.stage(about.as_ref(), cx))
+            .child(self.stage(about.as_ref(), window, cx))
             .when(self.logged, |this| this.child(self.console(cx)))
     }
 }

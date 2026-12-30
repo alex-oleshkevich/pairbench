@@ -28,6 +28,7 @@
   let value = $state("");
   let instead = $state("");
   let busy = $state(false);
+  let card: HTMLElement | undefined;
   let error = $state("");
 
   const secret = $derived.by(() => {
@@ -53,6 +54,7 @@
       await askHost("set_secret", [name, { value, sites: site ? [site] : [], header: "", give: !site, projects: old ? old.projects : [project] }]);
       value = "";
       link.to(to, { answer: { request: id, answer: { allow: { command: null } }, remember: "once" } });
+      if (to === session) write();
     } catch (e) {
       error = (e as Error).message;
       busy = false;
@@ -87,6 +89,11 @@
 
   function answer(answer: Answer, remember: "once" | "session" = "once") {
     link.to(session, { answer: { request: request.id, answer, remember } }, hidden);
+    write();
+  }
+
+  function write() {
+    if (!matchMedia("(pointer: coarse)").matches) card?.closest(".agent, .side-chat")?.querySelector("textarea")?.focus();
   }
 
   function choose(question: number, value: string, multiple: boolean) {
@@ -109,7 +116,7 @@
   }
 </script>
 
-<section class="ask" aria-label={t("Агент ждёт ответа")}>
+<section class="ask" bind:this={card} aria-label={t("Агент ждёт ответа")}>
   <strong>{plain(said(request.title))}</strong>
   {#if request.reason}<p>{plain(said(request.reason))}</p>{/if}
   {#if answered}<p class="mu" role="status">{t("Отправляется")}</p>{/if}

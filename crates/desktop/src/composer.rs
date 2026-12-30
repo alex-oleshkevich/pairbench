@@ -197,6 +197,10 @@ fn kept_file(part: &str) -> Option<&str> {
     (ours && !part.contains('\n') && path.contains("/files/")).then_some(path)
 }
 
+pub fn carried_names(prompt: &Prompt) -> Vec<String> {
+    carried(prompt).into_iter().map(|file| file.name).collect()
+}
+
 /// The attachments of a message, as the box had them.
 fn carried(prompt: &Prompt) -> Vec<Attached> {
     let file = |path: &str, image| {
@@ -398,6 +402,12 @@ pub struct Composer {
     rewinding: bool,
     reached: bool,
     _subscriptions: Vec<Subscription>,
+}
+
+impl Focusable for Composer {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.input.focus_handle(cx)
+    }
 }
 
 impl Composer {
@@ -1254,13 +1264,13 @@ impl Composer {
                 })
                 .rounded(px(5.))
                 .text_size(ui::SMALL)
-                .tooltip(ui::tip(hover))
-                .child(div().min_w_0().truncate().child(file.name.clone()))
+                .tooltip(ui::tip(visible(&hover)))
+                .child(div().min_w_0().truncate().child(visible(&file.name)))
                 .child(muted(state, cx).flex_none())
                 .child(
                     quiet(("remove", id as usize), cx)
                         .icon(IconName::X)
-                        .accessibility_label(fill("Убрать {0}", &[&file.name]))
+                        .accessibility_label(fill("Убрать {0}", &[&visible(&file.name)]))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.files.retain(|file| file.id != id);
                             this.keep(cx);
@@ -1433,7 +1443,8 @@ impl Composer {
             Some(switch) => switch.model.as_ref(),
             None => current,
         };
-        let model = models.iter().find(|m| Some(&m.id) == current);
+        let id = current.map_or("default", String::as_str);
+        let model = models.iter().find(|m| m.id == id);
         let kept = switch.is_none().then(|| head.meta.model.clone()).flatten();
         let label = model.map_or_else(
             || kept.unwrap_or_else(|| agent_name(&agents, &next)),

@@ -122,7 +122,7 @@ impl Sidebar {
         );
         let (context, context_row) = (self.hub.clone(), row.clone());
         let group = SharedString::from(format!("row-{}", row.id));
-        ui::row(SharedString::from(row.id.clone()), on, cx)
+        ui::reachable(ui::row(SharedString::from(row.id.clone()), on, cx), cx)
             .group(group.clone())
             .relative()
             .when(child, |this| this.pl(px(22.)))
@@ -183,8 +183,11 @@ impl Sidebar {
         cx: &Context<Self>,
     ) -> Option<Div> {
         (!rows.is_empty()).then(|| {
-            let head = Self::name(format!("{name} {}", rows.len()), cx)
-                .id(name)
+            let head = Self::name(format!("{name} {}", rows.len()), cx).id(name);
+            let head = ui::reachable(head, cx)
+                .role(Role::Button)
+                .aria_label(name)
+                .aria_expanded(open)
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
                     toggle(this);

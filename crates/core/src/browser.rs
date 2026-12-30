@@ -1503,7 +1503,9 @@ impl Hub {
         let id = created["targetId"].as_str().context("no tab came back")?;
         self.adopt(&connection, id.into(), session, None).await?;
         self.update(id, |tab| tab.agent = agent);
-        if let Err(error) = self.navigate(id, url).await {
+        if url != "about:blank"
+            && let Err(error) = self.navigate(id, url).await
+        {
             // The browser has a page of its own for what it could not reach.
             if !error.to_string().contains("net::ERR_") {
                 let _ = self.close(id).await;
@@ -1528,9 +1530,6 @@ impl Hub {
 
     pub async fn navigate(&self, id: &str, url: &str) -> Result<()> {
         let url = address(url);
-        if url == "about:blank" {
-            return Ok(());
-        }
         if !is_page(&url) {
             bail!("only http and https addresses can be opened here");
         }

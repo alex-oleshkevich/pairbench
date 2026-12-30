@@ -404,7 +404,7 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
                 Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Mark(Glyph.File, 16.dp, colors.mu)
                     Spacer(Modifier.width(8.dp))
-                    Text(file.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(plain(file.name), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     when {
                         file.error != null -> Text(stringResource(R.string.not_uploaded), color = colors.er, style = MaterialTheme.typography.bodySmall)
                         file.path.isEmpty() -> Muted("${if (file.size > 0) file.done * 100 / file.size else 0} %")
@@ -482,7 +482,7 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
                         enabled = ready, shape = RoundedCornerShape(12.dp),
                         colors = IconButtonDefaults.filledIconButtonColors(colors.ac, colors.on, colors.bg, colors.mu),
                     ) { Mark(Glyph.Up) }
-                    SendLater(field.text.isNotBlank(), files.isEmpty() && rewriting == null, ::defer)
+                    SendLater(field.text.isNotBlank(), files.isNotEmpty(), rewriting == null, ::defer)
                 }
             }
         }
@@ -490,7 +490,8 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
 }
 
 @Composable
-private fun SendLater(written: Boolean, plain: Boolean, defer: (Long) -> Unit) {
+private fun SendLater(written: Boolean, files: Boolean, fresh: Boolean, defer: (Long) -> Unit) {
+    val can = written && fresh && !files
     var open by remember { mutableStateOf(false) }
     val context = LocalContext.current
     fun own() {
@@ -505,11 +506,11 @@ private fun SendLater(written: Boolean, plain: Boolean, defer: (Long) -> Unit) {
     Box {
         Tap(Glyph.Chevron, stringResource(R.string.send_later)) { open = true }
         DropdownMenu(open, { open = false }) {
-            val why = if (!plain) R.string.later_only_text else if (written) R.string.send_later else R.string.later_write_first
+            val why = if (files) R.string.later_only_text else if (written) R.string.send_later else R.string.later_write_first
             Muted(stringResource(why), Modifier.widthIn(max = 260.dp).padding(horizontal = 12.dp, vertical = 6.dp))
             val now = System.currentTimeMillis() / 1000
-            for ((label, second) in times(now)) Choice(stringResource(label), moment(second, now), enabled = written && plain) { open = false; defer(second) }
-            Choice(stringResource(R.string.own_time), enabled = written && plain) { open = false; own() }
+            for ((label, second) in times(now)) Choice(stringResource(label), moment(second, now), enabled = can) { open = false; defer(second) }
+            Choice(stringResource(R.string.own_time), enabled = can) { open = false; own() }
         }
     }
 }
@@ -533,7 +534,7 @@ private fun Agent(state: State, row: Row, head: Head, modifier: Modifier) {
     // What the conversation knows about models is of the agent that works now, not of the one that comes next.
     val models = if (switch != null) offered else head.models.ifEmpty { offered }
     val wanted = if (switch != null) switch.model else head.currentModel ?: meta.model
-    val model = models.find { it.id == wanted }
+    val model = models.find { it.id == (wanted ?: "default") }
     if (switch != null || head.models.isEmpty() && wanted != null) LaunchedEffect(row.worker, next) { state.models(row.worker, next) }
     fun tune(model: String?, tuning: Tuning) = link.to(row.id, Do.models(model, tuning))
     // Until the switch, the tuning is still of the agent that works now.
@@ -546,7 +547,7 @@ private fun Agent(state: State, row: Row, head: Head, modifier: Modifier) {
         }
         fun think(effort: String?) {
             close()
-            if (switch != null) link.switchTo(row.id, next, switch.model, effort) else tune(meta.model, meta.tuning.copy(effort = effort))
+            if (switch != null) link.switchTo(row.id, next, model?.id, effort) else tune(meta.model, meta.tuning.copy(effort = effort))
         }
         if (!model?.efforts.isNullOrEmpty()) {
             Rule()

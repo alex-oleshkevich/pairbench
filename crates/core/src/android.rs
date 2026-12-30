@@ -304,6 +304,17 @@ impl Hub {
         self.touch();
     }
 
+    /// The sessions that have a running device.
+    pub fn sessions(&self) -> Vec<String> {
+        let state = self.state();
+        let runs = |avd: &String| {
+            let live = state.live.get(avd);
+            live.is_some_and(|live| !matches!(live.now().phase, Phase::Failed(_)))
+        };
+        let shown = state.chosen.iter().filter(|(_, avd)| runs(avd));
+        shown.map(|(session, _)| session.clone()).collect()
+    }
+
     /// `None` until somebody has looked.
     pub fn overview(&self) -> Option<Overview> {
         let state = self.state();

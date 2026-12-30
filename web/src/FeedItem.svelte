@@ -81,7 +81,7 @@
   <p class="item mu sm" data-item={item.id}>{said(auto.line)}</p>
 {:else if item.kind === "user"}
   <div class="item me" data-item={item.id}>
-    <div class="text">{named(whole ? item.text : short, link.rows)}</div>{#if short !== item.text}<button class="acc sm" aria-expanded={whole} onclick={() => (whole = !whole)}>{whole ? t("Свернуть") : t("Показать полностью")}</button>{/if}{#if attached.length}<span class="attached mu sm">{#each attached as name, n (n)}<span><Icon name="clip" size={12} />{name}</span>{/each}</span>{/if}
+    <div class="text">{named(whole ? item.text : short, link.rows)}</div>{#if short !== item.text}<button class="acc sm" aria-expanded={whole} onclick={() => (whole = !whole)}>{whole ? t("Свернуть") : t("Показать полностью")}</button>{/if}{#if attached.length}<span class="attached mu sm">{#each attached as name, n (n)}<span><Icon name="clip" size={12} />{plain(name)}</span>{/each}</span>{/if}
     <span class="again">
       <Menu label={t("Изменить сообщение")} class="ib">
         {#snippet button()}<Icon name="edit" size={14} />{/snippet}

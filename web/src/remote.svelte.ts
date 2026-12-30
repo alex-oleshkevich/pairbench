@@ -10,6 +10,7 @@ export class Screen<About extends BrowserAbout | DeviceAbout> {
   frame = $state.raw<{ width: number; height: number } | null>(null);
   lost = $state(false);
   problem = $state<string | null>(null);
+  opening = $state(false);
   canvas: HTMLCanvasElement | undefined;
 
   #socket: WebSocket | null = null;
@@ -19,6 +20,7 @@ export class Screen<About extends BrowserAbout | DeviceAbout> {
   #sizing = 0;
   #sent = "";
   #room: Room | null = null;
+  #held: Act | null = null;
 
   constructor(
     private worker: string,
@@ -29,6 +31,14 @@ export class Screen<About extends BrowserAbout | DeviceAbout> {
 
   send(act: Act | null) {
     if (this.#socket?.readyState === WebSocket.OPEN) this.#socket.send(JSON.stringify(act === null ? null : { act }));
+  }
+
+  /** Waits for the worker if it cannot hear now. */
+  open(act: Act) {
+    this.problem = null;
+    this.opening = this.lost || !(this.about && "tabs" in this.about && this.about.tabs.length);
+    if (this.lost || !this.about) this.#held = act;
+    else this.send(act);
   }
 
   resize(room: Room) {
@@ -64,6 +74,7 @@ export class Screen<About extends BrowserAbout | DeviceAbout> {
   #broken() {
     this.#drop();
     this.lost = true;
+    this.opening = this.#held !== null;
     this.#retry = setTimeout(() => this.#connect(), this.#pause);
     this.#pause = Math.min(10_000, this.#pause * 2);
   }
@@ -95,8 +106,13 @@ export class Screen<About extends BrowserAbout | DeviceAbout> {
       if ("ended" in said) this.problem = said.ended && serverText(said.ended);
       if (!("view" in said)) return;
       const view = said.view;
-      if ("about" in view) this.about = view.about as About;
-      else if ("frame" in view) this.#paint(own, view.frame);
+      if ("problem" in view) this.opening = this.#held !== null;
+      if ("about" in view) {
+        this.about = view.about as About;
+        if ("tabs" in this.about && this.about.tabs.length) this.opening = false;
+        if (this.#held) this.send(this.#held);
+        this.#held = null;
+      } else if ("frame" in view) this.#paint(own, view.frame);
       else if ("problem" in view) this.problem = serverText(view.problem);
       else this.heard(view);
     };

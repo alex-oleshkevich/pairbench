@@ -1077,7 +1077,10 @@ impl Files {
             "" => "./".to_owned(),
             parent => format!("{parent}/"),
         };
-        ui::row(SharedString::from(format!("changed-{path}")), on, cx)
+        let row = ui::row(SharedString::from(format!("changed-{path}")), on, cx);
+        ui::reachable(row, cx)
+            .role(Role::Button)
+            .aria_label(ui::visible(&title))
             .h(ROW)
             .w_full()
             .tooltip(ui::tip(ui::visible(&title)))
@@ -2106,7 +2109,10 @@ impl AllFiles {
             (true, false) => IconName::Folder,
             (false, _) => IconName::File,
         };
-        ui::row(SharedString::from(format!("all-{path}")), on, cx)
+        let row = ui::row(SharedString::from(format!("all-{path}")), on, cx);
+        ui::reachable(row, cx)
+            .role(Role::Button)
+            .aria_label(ui::visible(&path))
             .h(ROW)
             .w_full()
             .pl(px(8. + 12. * node.depth as f32))
