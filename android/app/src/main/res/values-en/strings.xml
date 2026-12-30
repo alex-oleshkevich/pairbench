@@ -294,6 +294,7 @@
     <string name="bad_address">This does not look like an address.</string>
     <string name="refused">The host no longer lets this device in.</string>
     <string name="wrong_address">The host does not accept this address. Enter the one it knows itself by.</string>
+    <string name="old_host">The host is older than this app and did not understand it. Update the host.</string>
     <string name="bad_message">The host sent something unclear:</string>
     <string name="session_gone">The session is gone.</string>
     <string name="no_link_to_host">No connection to the host.</string>

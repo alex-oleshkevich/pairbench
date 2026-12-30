@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
@@ -185,7 +186,10 @@ fun NewSession(state: State, back: (() -> Unit)? = null, modifier: Modifier = Mo
                 text = next
                 state.store.put("new", next.ifEmpty { null })
             }
-            KeyChips(state, "", text, dir, ::write)
+            KeyChips(state, "", text, dir) {
+                write(it)
+                typed = TextFieldValue(it, TextRange(it.length))
+            }
             Field(typed.copy(text = text), { value ->
                 val next = state.keys.swap("", context.keys(), typed.copy(text = text), value)
                 typed = next ?: value

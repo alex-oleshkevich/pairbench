@@ -295,6 +295,7 @@
     <string name="bad_address">Это не похоже на адрес.</string>
     <string name="refused">Хост больше не пускает это устройство.</string>
     <string name="wrong_address">Хост не принимает этот адрес. Введите тот, под которым он себя знает.</string>
+    <string name="old_host">Хост старше этой программы и не понял её. Обновите хост.</string>
     <string name="bad_message">Хост прислал непонятное:</string>
     <string name="session_gone">Сессии больше нет.</string>
     <string name="no_link_to_host">Нет связи с хостом.</string>

@@ -309,13 +309,13 @@ impl SecretForm {
         };
         let what = match self.fixed {
             true => json!({ "set_secret": [name, secret] }),
-            false => json!({ "add_secret": [name, secret, false] }),
+            false => json!({ "add_secrets": [(name, secret, false)] }),
         };
         let work = self.hub.read(cx).api.host::<Value, _>(what);
         cx.spawn_in(window, async move |this, cx| {
             let said = work.await;
             let _ = this.update_in(cx, |this, window, cx| match said {
-                Ok(Value::Bool(false)) => {
+                Ok(Value::Array(taken)) if !taken.is_empty() => {
                     this.busy = false;
                     this.error = t("Такое имя уже есть.").into();
                     cx.notify();

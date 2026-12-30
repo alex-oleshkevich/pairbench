@@ -144,13 +144,11 @@
     localStorage.setItem("pairbench.dir", dir);
     localStorage.setItem("pairbench.worker", worker.name);
     try {
-      if (!(await store(DRAFT, task, dir))) return void (busy = false);
+      // The keys go to the project that was chosen when they were sent, and so does the session.
       const place = worktree && !noGit ? "new_worktree" : "local";
-      const id = await link.create(
-        worker.name,
-        { dir, extra, agent: agent.id, mode, model: modelId, team: { kind: "single" }, tuning: { effort, fast: false }, place },
-        { text: task },
-      );
+      const [to, order] = [worker.name, { dir, extra, agent: agent.id, mode, model: modelId, team: { kind: "single" as const }, tuning: { effort, fast: false }, place } as const];
+      if (!(await store(DRAFT, task, dir))) return void (busy = false);
+      const id = await link.create(to, order, { text: task });
       release(DRAFT);
       if (!gone) link.open(id);
     } catch (e) {

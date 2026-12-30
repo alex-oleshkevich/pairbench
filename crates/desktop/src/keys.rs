@@ -224,7 +224,6 @@ struct Held {
     secret: Secret,
     /// The vault had it already when it was pasted, or has it since.
     saved: bool,
-    stored: bool,
     /// It takes the place of the secret of this name when the message goes.
     replace: bool,
     /// The secret that has its name now.
@@ -238,7 +237,6 @@ impl Held {
             key,
             secret,
             saved: false,
-            stored: false,
             replace: false,
             taken: None,
         }
@@ -313,13 +311,8 @@ impl Keys {
             .collect()
     }
 
-    /// Whether the vault has just taken every key of the message. The next try asks again.
-    pub fn take_stored(&self, cx: &mut App) -> bool {
-        let shown = self.shown(cx);
-        for held in self.all(cx) {
-            held.stored = false;
-        }
-        shown.iter().all(|held| held.stored)
+    pub fn any(&self, cx: &App) -> bool {
+        !self.shown(cx).is_empty()
     }
 
     /// The text with names in place of the keys. Nothing if there is no key in it.
@@ -341,10 +334,13 @@ impl Keys {
         self.all(cx).retain(|held| held.key.name != name);
     }
 
-    /// The key if this is only the name of one.
+    /// The key if this is only the name of one that the box does not have yet.
     pub fn only(&self, text: &str, cx: &mut App) -> Option<Key> {
+        let there = self.input.read(cx).value();
         let all = self.all(cx).iter();
-        let mut found = all.filter(|held| mention(&held.key.name) == text.trim());
+        let mut found = all.filter(|held| {
+            mention(&held.key.name) == text.trim() && !names(&there, &held.key.name)
+        });
         found.next().map(|held| held.key.clone())
     }
 
@@ -409,42 +405,47 @@ impl Keys {
         let Some(project) = self.project.clone() else {
             return Task::ready(shown.is_empty());
         };
+        let all = shown.iter().map(|held| {
+            let secret = Secret {
+                value: held.key.value.clone(),
+                projects: vec![project.clone()],
+                ..held.secret.clone()
+            };
+            (&held.key.name, secret, held.replace)
+        });
+        let what = json!({ "add_secrets": all.collect::<Vec<_>>() });
+        let work = self.hub.read(cx).api.host::<Vec<String>, _>(what);
         cx.spawn(async move |this, cx| {
-            for held in shown {
-                let secret = Secret {
-                    value: held.key.value,
-                    projects: vec![project.clone()],
-                    ..held.secret
+            let said = work.await;
+            let look = this.update(cx, |this, cx| {
+                let taken = match said {
+                    Ok(taken) => taken,
+                    Err(error) => {
+                        this.error = Some(error.to_string());
+                        cx.notify();
+                        return None;
+                    }
                 };
-                let what = json!({ "add_secret": [held.key.name, secret, held.replace] });
-                let ask = |this: &Self, cx: &App| this.hub.read(cx).api.host::<bool, _>(what);
-                let Ok(work) = this.read_with(cx, ask) else {
-                    return false;
-                };
-                let kept = work.await;
+                for held in shown {
+                    let own = taken.contains(&held.key.name);
+                    if own || taken.is_empty() {
+                        this.change(&held.key.name, cx, |held| {
+                            (held.saved, held.replace, held.taken) = (!own, false, None);
+                        });
+                    }
+                }
+                Some((taken.is_empty(), this.look(cx)))
+            });
+            let Ok(Some((done, look))) = look else {
+                return false;
+            };
+            if !done && let Err(error) = look.await {
                 let _ = this.update(cx, |this, cx| {
-                    this.change(&held.key.name, cx, |held| {
-                        held.saved = matches!(kept, Ok(true));
-                        held.stored = held.saved;
-                        held.replace &= kept.is_err();
-                        held.taken = None;
-                    });
-                });
-                let problem = match kept {
-                    Ok(true) => continue,
-                    Ok(false) => match this.update(cx, |this, cx| this.look(cx)) {
-                        Ok(look) => look.await.err(),
-                        Err(_) => None,
-                    },
-                    Err(error) => Some(error.to_string()),
-                };
-                let _ = this.update(cx, |this, cx| {
-                    this.error = problem;
+                    this.error = Some(error);
                     cx.notify();
                 });
-                return false;
             }
-            true
+            done
         })
     }
 

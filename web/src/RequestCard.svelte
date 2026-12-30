@@ -56,7 +56,7 @@
     error = "";
     try {
       const saved = { value: takeKeys(value.trim()).keys[0]?.value ?? value, sites: site ? [site] : [], header: shape?.header ?? "", give: !site, projects: [project] };
-      if (!(await askHost("add_secret", [name, saved, false]))) {
+      if ((await askHost("add_secrets", [[name, saved, false]])).length) {
         throw new Error(t("Секрет {0} уже есть. Измените его в настройках секретов или отклоните запрос.", name));
       }
       value = "";

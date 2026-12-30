@@ -20,11 +20,12 @@ data class PastedKey(val key: Key, val secret: Secret, val saved: Boolean = fals
 
 private fun how(key: Key, give: Boolean) = Secret(if (give) emptyList() else listOf(key.site), if (give) "" else key.header, give)
 
-/** False if the name has another value. [replace] is for a secret of only this project. */
-suspend fun Api.add(name: String, value: String, secret: Secret, replace: Boolean): Boolean {
-    val saved = mapOf("value" to value, "sites" to secret.sites, "header" to secret.header, "give" to secret.give, "projects" to secret.projects)
-    return host("add_secret", listOf(name, saved, replace))
-}
+/** What [addSecrets] takes. [replace] is for a secret of only this project. */
+fun newSecret(name: String, value: String, secret: Secret, replace: Boolean = false) =
+    listOf(name, mapOf("value" to value, "sites" to secret.sites, "header" to secret.header, "give" to secret.give, "projects" to secret.projects), replace)
+
+/** All or none. Answers with the names that have another value. */
+suspend fun Api.addSecrets(all: List<List<Any>>): List<String> = host("add_secrets", all)
 
 /** By session, or under an empty name for a new one. Only in memory: a key must not get into the storage of the app. */
 class PastedKeys(private val state: State) {
@@ -78,16 +79,15 @@ class PastedKeys(private val state: State) {
 
     /** Puts the keys of a message into the vault. False if a name is taken and the person has to choose. */
     suspend fun store(owner: String, text: String, project: String): Boolean {
-        for ((key, secret, _, _, replace) in shown(owner, text)) {
-            if (state.api.add(key.name, key.value, secret.copy(projects = listOf(project)), replace)) {
-                change(owner, key.name) { it.copy(saved = true, taken = null, replace = false) }
-                continue
-            }
-            change(owner, key.name) { it.copy(saved = false, taken = null, replace = false) }
-            look(owner, text, project)
-            return false
+        val keys = shown(owner, text)
+        if (keys.isEmpty()) return true
+        val taken = state.api.addSecrets(keys.map { newSecret(it.key.name, it.key.value, it.secret.copy(projects = listOf(project)), it.replace) })
+        for ((key) in keys) when {
+            taken.isEmpty() -> change(owner, key.name) { it.copy(saved = true, taken = null, replace = false) }
+            key.name in taken -> change(owner, key.name) { it.copy(saved = false, replace = false) }
         }
-        return true
+        if (taken.isNotEmpty()) look(owner, text, project)
+        return taken.isEmpty()
     }
 
     suspend fun rename(owner: String, name: String): String {

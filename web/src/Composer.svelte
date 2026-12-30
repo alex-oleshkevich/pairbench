@@ -62,7 +62,7 @@
   import { change as changeKey, held, look, release, store, swap } from "./held.svelte";
   import Icon from "./Icon.svelte";
   import KeyChips from "./KeyChips.svelte";
-  import { mentioned } from "./keys";
+  import { mentioned, names as namesKey } from "./keys";
   import { link } from "./link.svelte";
   import { mentions } from "./mention";
   import { asksSecret } from "./rules";
@@ -369,7 +369,7 @@
       const next = asIs ? whole : swap(row.id, whole, text);
       if (next === whole) return;
       event.preventDefault();
-      const only = held.get(row.id)?.find((key) => mentioned(key.name) === next.trim());
+      const only = held.get(row.id)?.find((key) => mentioned(key.name) === next.trim() && !namesKey(text, key.name));
       const asked = (copy.head?.requests ?? []).filter((r) => asksSecret(r)?.fresh);
       if (only && asked.length === 1 && (!only.site || only.site === asksSecret(asked[0]!)!.site)) {
         changeKey(row.id, only.name, null);

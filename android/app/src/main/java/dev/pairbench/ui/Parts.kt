@@ -214,7 +214,10 @@ fun Field(
     var own by remember { mutableStateOf(TextFieldValue(value)) }
     // Two changes may come before this is drawn again.
     var last by remember(value) { mutableStateOf(value) }
-    Field(own.copy(text = value), {
+    val shown = own.copy(text = value)
+    // A selection that no longer fits must not come back with the next text.
+    SideEffect { if (shown.selection != own.selection || shown.composition != own.composition) own = shown }
+    Field(shown, {
         own = it
         if (it.text != last) {
             last = it.text

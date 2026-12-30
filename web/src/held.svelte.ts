@@ -45,14 +45,15 @@ export async function look(owner: string, text: string, project: string): Promis
 
 /** Puts the keys of a message into the vault. False if a name is taken and the person has to choose. */
 export async function store(owner: string, text: string, project: string): Promise<boolean> {
-  for (const { name, value, secret, replace } of heldIn(owner, text)) {
-    const kept = await askHost("add_secret", [name, { ...secret, value, projects: [project] }, !!replace]);
-    change(owner, name, { saved: kept, replace: false, taken: undefined });
-    if (kept) continue;
-    await look(owner, text, project);
-    return false;
+  const keys = heldIn(owner, text);
+  if (!keys.length) return true;
+  const taken = await askHost("add_secrets", keys.map(({ name, value, secret, replace }) => [name, { ...secret, value, projects: [project] }, !!replace]));
+  for (const { name } of keys) {
+    if (!taken.length) change(owner, name, { saved: true, replace: false, taken: undefined });
+    else if (taken.includes(name)) change(owner, name, { saved: false, replace: false });
   }
-  return true;
+  if (taken.length) await look(owner, text, project);
+  return !taken.length;
 }
 
 /** Leaves only the keys that a text names. */

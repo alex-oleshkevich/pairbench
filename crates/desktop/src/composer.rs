@@ -848,10 +848,14 @@ impl Composer {
         if !self.can_send(cx) || self.rewinding {
             return;
         }
-        if !self.keys.update(cx, |keys, cx| keys.take_stored(cx)) {
-            return self.stored(window, cx, move |this, window, cx| {
-                this.send(now, window, cx)
-            });
+        self.stored(window, cx, move |this, window, cx| {
+            this.send_stored(now, window, cx)
+        });
+    }
+
+    fn send_stored(&mut self, now: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_send(cx) {
+            return;
         }
         let prompt = self.prompt(cx);
         let Some(rewriting) = self.rewriting(cx) else {
@@ -954,11 +958,12 @@ impl Composer {
         if !self.deferrable(cx) || at <= debil_core::store::now() || self.rewinding {
             return;
         }
-        if !self.keys.update(cx, |keys, cx| keys.take_stored(cx)) {
-            return self.stored(window, cx, move |this, window, cx| {
-                this.defer(at, window, cx)
-            });
-        }
+        self.stored(window, cx, move |this, window, cx| {
+            this.defer_stored(at, window, cx)
+        });
+    }
+
+    fn defer_stored(&mut self, at: u64, window: &mut Window, cx: &mut Context<Self>) {
         let sent = self.input.read(cx).value();
         let prompt = self.prompt(cx);
         cx.spawn_in(window, async move |this, cx| {
@@ -1185,6 +1190,9 @@ impl Composer {
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) {
+        if !self.keys.read(cx).any(cx) {
+            return then(self, window, cx);
+        }
         let project = self.hub.read(cx).rows.get(&self.session);
         let project = project.map(|row| row.project.clone());
         self.rewinding = true;

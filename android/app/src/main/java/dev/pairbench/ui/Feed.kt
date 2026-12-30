@@ -627,7 +627,7 @@ private fun NewSecret(state: State, session: String, request: String, secret: Se
             attempt {
                 val site = listOfNotNull(secret.site.ifEmpty { null })
                 val saved = Secret(site, about?.header.orEmpty(), site.isEmpty(), listOf(project))
-                if (!state.api.add(secret.name, found?.value ?: value, saved, replace = false)) error(taken)
+                if (state.api.addSecrets(listOf(newSecret(secret.name, found?.value ?: value, saved))).isNotEmpty()) error(taken)
                 value = ""
                 state.link.to(session, Do.answer(request, Answer.allow()))
             }.onFailure {

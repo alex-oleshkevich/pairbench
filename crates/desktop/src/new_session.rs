@@ -178,7 +178,17 @@ impl NewSession {
             let own = self.hub.clone();
             self.connect = Some(cx.new(|cx| Connect::new(own, Kind::Worker, cx)));
         }
+        self.aim(cx);
         cx.notify();
+    }
+
+    /// What may be done about a name that is taken depends on the project.
+    fn aim(&self, cx: &mut Context<Self>) {
+        let dir = self.worker(cx).and_then(|worker| self.dir(&worker));
+        self.keys.update(cx, |keys, cx| {
+            keys.project = dir;
+            cx.notify();
+        });
     }
 
     fn worker(&self, cx: &App) -> Option<WorkerInfo> {
@@ -299,19 +309,28 @@ impl NewSession {
         }
         self.busy = true;
         self.error = None;
-        if !self.keys.update(cx, |keys, cx| keys.take_stored(cx)) {
-            let stored = self.keys.update(cx, |keys, cx| {
-                keys.project = Some(dir);
-                keys.store(cx)
-            });
-            when_done(stored, cx, |this, stored, cx| {
-                this.busy = false;
-                if stored {
-                    this.start(cx);
-                }
-            });
-            return cx.notify();
-        }
+        let stored = self.keys.update(cx, |keys, cx| {
+            keys.project = Some(dir.clone());
+            keys.any(cx).then(|| keys.store(cx))
+        });
+        let Some(stored) = stored else {
+            return self.create(text, &worker, dir, agent, cx);
+        };
+        when_done(stored, cx, move |this, stored, cx| match stored {
+            true => this.create(text, &worker, dir, agent, cx),
+            false => this.busy = false,
+        });
+        cx.notify();
+    }
+
+    fn create(
+        &mut self,
+        text: String,
+        worker: &WorkerInfo,
+        dir: PathBuf,
+        agent: String,
+        cx: &mut Context<Self>,
+    ) {
         let mut draft = Draft::read();
         draft.dir.clone_from(&dir);
         draft.worker.clone_from(&worker.name);
@@ -379,6 +398,7 @@ impl NewSession {
     ) {
         let _ = this.update(cx, |this, cx| {
             change(this, cx);
+            this.aim(cx);
             cx.notify();
         });
     }

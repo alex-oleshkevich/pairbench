@@ -34,7 +34,7 @@ test("text that is almost a key is read in time", () => {
 });
 
 test("a name is told from a longer one", () => {
-  assert.equal(names("@secret:KEY_2", "KEY"), false);
+  assert.equal(names("@secret:KEY_2 @secret:KEY-2", "KEY"), false);
   assert.equal(renamed("@secret:KEY @secret:KEY_2", "KEY", "$&"), "$& @secret:KEY_2");
   assert.equal(free("KEY", (name) => name !== "KEY_3"), "KEY_3");
 });

@@ -19,7 +19,7 @@ export const mentioned = (name: string) => `@secret:${name}`;
 /** Whether the text names this secret and not one whose name goes on. */
 export const names = (text: string, name: string) => renamed(text, name, "") !== text;
 
-export const renamed = (text: string, name: string, by: string) => text.replace(new RegExp(`@secret:${name}(?![A-Za-z0-9_])`, "g"), () => by);
+export const renamed = (text: string, name: string, by: string) => text.replace(new RegExp(`@secret:${name}(?![A-Za-z0-9_-])`, "g"), () => by);
 
 export const free = (name: string, taken: (name: string) => boolean) => {
   let next = name;

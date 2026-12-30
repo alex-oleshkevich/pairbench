@@ -802,7 +802,7 @@ async fn a_pasted_secret_takes_nothing_from_another_project() {
     };
     let add = |name: &str, value: &str, project: &str, replace: bool| {
         let secret = serde_json::json!({ "value": value, "give": true, "projects": [project] });
-        serde_json::json!({ "add_secret": [name, secret, replace] })
+        serde_json::json!({ "add_secrets": [[name, secret, replace]] })
     };
     for turn in 0..20 {
         let name = format!("KEY_{turn}");
@@ -811,7 +811,8 @@ async fn a_pasted_secret_takes_nothing_from_another_project() {
             add(&name, "two", "/b", false),
         );
         let (one, two) = tokio::join!(ask(one), ask(two));
-        assert!(one == true && two == false || one == false && two == true);
+        let (one, two) = (one == serde_json::json!([]), two == serde_json::json!([]));
+        assert!(one != two);
     }
     for (value, project, replace, kept) in [
         ("one", "/a", false, true),
@@ -823,12 +824,25 @@ async fn a_pasted_secret_takes_nothing_from_another_project() {
         ("two", "/a", false, true),
     ] {
         let said = ask(add("KEY", value, project, replace)).await;
-        assert_eq!(said, kept, "{value} {project} {replace}");
+        assert_eq!(
+            said == serde_json::json!([]),
+            kept,
+            "{value} {project} {replace}"
+        );
     }
     let shared = serde_json::json!({ "value": "all", "sites": ["old.host"], "header": "", "give": false, "projects": [] });
     ask(serde_json::json!({ "set_secret": ["SHARED", shared] })).await;
-    assert_eq!(ask(add("SHARED", "all", "/a", false)).await, true);
-    assert_eq!(ask(add("SHARED", "new", "/a", true)).await, false);
+    let same = ask(add("SHARED", "all", "/a", false)).await;
+    assert_eq!(same, serde_json::json!([]));
+    let other = ask(add("SHARED", "new", "/a", true)).await;
+    assert_eq!(other, serde_json::json!(["SHARED"]));
+
+    let mut both = add("FREE", "one", "/a", false);
+    let second = add("KEY", "three", "/a", false)["add_secrets"][0].clone();
+    both["add_secrets"].as_array_mut().unwrap().push(second);
+    assert_eq!(ask(both).await, serde_json::json!(["KEY"]));
+    let free = serde_json::json!({ "same_secret": ["FREE", "one"] });
+    assert_eq!(ask(free).await, false, "a key was kept without its message");
 }
 
 #[tokio::test(flavor = "multi_thread")]
