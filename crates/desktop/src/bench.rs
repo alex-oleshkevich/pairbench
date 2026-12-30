@@ -81,6 +81,10 @@ impl Talk {
         }
     }
 
+    pub fn typing(&self, cx: &App) -> FocusHandle {
+        self.composer.focus_handle(cx)
+    }
+
     pub fn view(&self) -> Div {
         v_flex()
             .track_focus(&self.focus)

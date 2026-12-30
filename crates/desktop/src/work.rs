@@ -197,7 +197,14 @@ impl Work {
 
     pub fn want(&mut self, want: Want, window: &mut Window, cx: &mut Context<Self>) {
         match want {
-            Want::Tab(tab) => self.turn(tab, window, cx),
+            Want::Tab(tab) => {
+                self.turn(tab, window, cx);
+                if let Some(talk) = self.side_chat().filter(|_| tab == Tab::Side) {
+                    let place = talk.typing(cx);
+                    // The palette gives the focus back when it closes.
+                    window.defer(cx, move |window, cx| place.focus(window, cx));
+                }
+            }
             Want::File { path, line } => {
                 self.turn(Tab::Files, window, cx);
                 if let Some(files) = self.files.clone() {
@@ -287,7 +294,7 @@ impl Render for Work {
                                             .aria_selected(on)
                                             .when(on, |this| this.text_color(p.ink))
                                             .on_click(cx.listener(move |this, _, window, cx| {
-                                                this.turn(tab, window, cx)
+                                                this.want(Want::Tab(tab), window, cx)
                                             })),
                                     )
                                     .when(new, |this| {
