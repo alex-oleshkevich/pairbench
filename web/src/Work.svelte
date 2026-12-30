@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import Browser from "./Browser.svelte";
   import { panelOf } from "./PullData.svelte";
   import Device from "./Device.svelte";
@@ -38,6 +38,15 @@
 
   // A terminal that was opened stays, so that what it prints is heard of.
   let terminal = $state(false);
+  let terminals = $state<Terminal>();
+
+  async function choose(id: Tab) {
+    view.show(id);
+    if (id !== "terminal" || matchMedia("(pointer: coarse)").matches) return;
+    await tick();
+    terminals?.focus();
+  }
+
   $effect(() => {
     if (tab === "terminal") terminal = true;
   });
@@ -51,7 +60,7 @@
   <!-- svelte-ignore a11y_interactive_supports_focus -->
   <div class="tabs" role="tablist" onkeydown={arrows}>
     {#each tabs as [id, name] (id)}
-      <button role="tab" id="work-tab-{id}" aria-controls="work-panel" aria-selected={tab === id} tabindex={tab === id ? 0 : -1} onclick={() => view.show(id)}>{name}{#if view.news.has(id)}<i role="img" aria-label={t("Есть новое")} title={t("Есть новое")}></i>{/if}</button>
+      <button role="tab" id="work-tab-{id}" aria-controls="work-panel" aria-selected={tab === id} tabindex={tab === id ? 0 : -1} onclick={() => choose(id)}>{name}{#if view.news.has(id)}<i role="img" aria-label={t("Есть новое")} title={t("Есть новое")}></i>{/if}</button>
       {#if id === "side"}
         <button class="ib close" aria-label={t("Закрыть боковой чат")} title={t("Закрыть")} {@attach (button) => button.scrollIntoView({ block: "nearest" })} onclick={() => link.openBeside(null)}><Icon name="x" size={12} /></button>
       {/if}
@@ -59,7 +68,7 @@
   </div>
   <div class="view" id="work-panel" role="tabpanel" aria-labelledby="work-tab-{tab}">
   {#if terminal || tab === "terminal"}
-    <div class={["kept", { off: tab !== "terminal" }]}><Terminal {row} /></div>
+    <div class={["kept", { off: tab !== "terminal" }]}><Terminal {row} bind:this={terminals} /></div>
   {/if}
   {#if tab === "files"}
     {#key dir}<Files {row} {copy} {dir} />{/key}
