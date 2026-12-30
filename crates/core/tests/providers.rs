@@ -3592,10 +3592,10 @@ fn fake_codex(lines: Lines) {
                         );
                     }
                     "crew" => {
-                        let join = |thread: &str, name: &str| {
+                        let join = |thread: &str, name: &str, kind: &str| {
                             out(turn(
                                 "item/started",
-                                json!({ "item": { "type": "subAgentActivity", "id": name, "kind": "started",
+                                json!({ "item": { "type": "subAgentActivity", "id": name, "kind": kind,
                                     "agentThreadId": thread, "agentPath": format!("/root/{name}") } }),
                             ))
                         };
@@ -3603,10 +3603,10 @@ fn fake_codex(lines: Lines) {
                             out(json!({ "method": method, "params": { "threadId": thread,
                                 "turn": { "id": "x1", "status": status } } }))
                         };
-                        join("s1", "greeter");
+                        join("s1", "greeter", "started");
                         far("s1", "turn/started", "inProgress");
                         far("s2", "turn/started", "inProgress");
-                        join("s2", "greeter/poet");
+                        join("s2", "greeter/poet", "interacted");
                         out(turn(
                             "item/started",
                             json!({ "item": { "type": "collabAgentToolCall", "id": "w", "tool": "wait", "status": "inProgress" } }),

@@ -884,9 +884,6 @@ impl Codex {
 
     fn join(&mut self, item: &Value) {
         let thread = item["agentThreadId"].as_str().unwrap_or_default();
-        if item["kind"] != "started" {
-            return;
-        }
         let path = item["agentPath"].as_str().unwrap_or_default();
         let name = path.strip_prefix("/root/").unwrap_or(path);
         self.names.insert(thread.into(), name.into());
@@ -897,9 +894,13 @@ impl Codex {
             input: json!({ "model": item["model"] }),
             ..Tool::default()
         };
-        self.crew.insert(thread.into(), card);
-        self.tell_card(thread, ToolStatus::Running);
-        if self.agents.contains_key(thread) {
+        // A new process of Codex goes on with a subagent of the last one.
+        self.crew.entry(thread.into()).or_insert(card);
+        let runs = self.agents.contains_key(thread);
+        if runs || item["kind"] == "started" {
+            self.tell_card(thread, ToolStatus::Running);
+        }
+        if runs {
             self.tell_agents();
         }
     }
