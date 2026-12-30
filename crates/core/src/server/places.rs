@@ -301,6 +301,7 @@ impl Server {
                 base: old.base,
                 head: old.head,
                 model: old.model,
+                tuning: old.tuning,
                 limit: self.setup.spend_limit,
                 about: Some(text.clone()),
                 ..SessionMeta::default()

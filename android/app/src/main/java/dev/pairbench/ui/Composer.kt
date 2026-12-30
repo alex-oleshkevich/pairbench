@@ -547,7 +547,7 @@ private fun Agent(state: State, row: Row, head: Head, modifier: Modifier) {
         }
         fun think(effort: String?) {
             close()
-            if (switch != null) link.switchTo(row.id, next, switch.model, effort) else tune(meta.model, meta.tuning.copy(effort = effort))
+            if (switch != null) link.switchTo(row.id, next, model?.id, effort) else tune(meta.model, meta.tuning.copy(effort = effort))
         }
         if (!model?.efforts.isNullOrEmpty()) {
             Rule()
