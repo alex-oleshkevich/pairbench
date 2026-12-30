@@ -57,7 +57,7 @@
   {#each keys.filter((key) => key.taken) as key (key.name)}
     <p class="row note sm wa" role="status">
       <span class="grow">{canReplace(key, project) ? t("Секрет {0} уже есть, значение другое.", key.name) : t("Секрет {0} уже есть у других проектов.", key.name)}</span>
-      {#if canReplace(key, project)}<button onclick={() => change(owner, key.name, { replace: true, taken: undefined })}>{t("Заменить")}</button>{/if}
+      {#if canReplace(key, project)}<button onclick={() => (change(owner, key.name, { replace: true, taken: undefined }), write(text))}>{t("Заменить")}</button>{/if}
       <button onclick={() => rename(key)}>{t("Сохранить под другим именем")}</button>
     </p>
   {/each}

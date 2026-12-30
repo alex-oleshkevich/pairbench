@@ -600,10 +600,11 @@ impl Keys {
             .when(can, |row| {
                 let replace = quiet(SharedString::from(format!("replace-key-{name}")), cx);
                 row.child(replace.label(t("Заменить")).on_click(cx.listener(
-                    move |this, _, _, cx| {
+                    move |this, _, window, cx| {
                         this.change(&own, cx, |held| {
                             (held.replace, held.taken) = (true, None);
                         });
+                        this.input.update(cx, |input, cx| input.focus(window, cx));
                     },
                 )))
             })
