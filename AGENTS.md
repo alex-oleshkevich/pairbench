@@ -40,5 +40,5 @@ Third-party skills are pinned in `apm.yml`, ours live in `.apm/skills`. After a 
 
 - `cargo` on this machine is a queue with three places. Wait for yours, for an hour if need be, and collect changes into one build.
 - Formatting differs: `rustfmt --edition 2024` for `crates/pairbench`, the same with `--config max_width=100` for `crates/desktop`.
-- CI (`.github/workflows/ci.yml`, Linux and macOS) runs on every push and pull request. A branch push leaves a `pairbench-linux` build as an artifact for a week.
+- CI (`.github/workflows/ci.yml`) runs on every push and pull request, on Linux only. macOS runs only for a release tag. A branch push leaves a `pairbench-linux` build as an artifact for a week.
 - A release is a Denrei release of the app `Pairbench`, then the tag: version `0.2.0`, tag `v0.2.0`. CI builds, publishes and marks the release shipped. A tag with `-` is a pre-release, which is published and not recorded in Denrei. It publishes any such tag, whatever its branch, so tag only `master`, and only when asked.
