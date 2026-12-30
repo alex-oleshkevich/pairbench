@@ -199,8 +199,12 @@ impl Work {
         match want {
             Want::Tab(tab) => {
                 self.turn(tab, window, cx);
-                if let Some(talk) = self.side_chat().filter(|_| tab == Tab::Side) {
-                    let place = talk.typing(cx);
+                let place = match tab {
+                    Tab::Side => self.side_chat().map(|talk| talk.typing(cx)),
+                    Tab::Terminal => self.terminals.as_ref().map(|all| all.read(cx).typing()),
+                    _ => None,
+                };
+                if let Some(place) = place {
                     // The palette gives the focus back when it closes.
                     window.defer(cx, move |window, cx| {
                         if !window.has_active_dialog(cx) {
