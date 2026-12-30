@@ -283,7 +283,7 @@
     <string name="enter_pin">Enter the PIN on the new device, or open the link on it:</string>
     <string name="code_valid">The code works once, for %1$s more.</string>
     <string name="connect_title">Connect to the host</string>
-    <string name="connect_about">Take the host address and the PIN from Settings, then Devices, on a connected device, or from the pairbench pair command. You can paste the whole link.</string>
+    <string name="connect_about">Take the host address and the PIN from Settings, then Devices, on a connected device, or from the pairbench pair command. You can paste the whole link, or point the camera of the phone at the QR code.</string>
     <string name="host_address">Host address</string>
     <string name="host_hint">host.tail1a2b.ts.net</string>
     <string name="pin_hint">6 digits</string>

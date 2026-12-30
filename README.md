@@ -115,7 +115,7 @@ just desktop --host https://bench.example.com --code <PIN>
 cd android && ./gradlew assembleRelease
 ```
 
-APK: `android/app/build/outputs/apk/release/app-release.apk`. Он подписан отладочным ключом этой машины (`~/.android/debug.keystore`): сборку с другой машины поверх не поставить. В приложении вводят адрес хоста и PIN или вставляют ссылку.
+APK: `android/app/build/outputs/apk/release/app-release.apk`. Он подписан отладочным ключом этой машины (`~/.android/debug.keystore`): сборку с другой машины поверх не поставить. В приложении вводят адрес хоста и PIN или вставляют ссылку. Можно навести на QR камеру телефона: страница хоста предложит открыть приложение.
 
 ### Уведомления
 
