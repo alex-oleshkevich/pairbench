@@ -138,7 +138,7 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
     fun typed(value: TextFieldValue) {
         val next = state.keys.swap(row.id, context.keys(), field, value) ?: return change(value)
         val asked = head?.requests.orEmpty().filter { secretAsk(it.kind)?.fresh == true }.singleOrNull()
-        val only = state.keys.shown(row.id, next.text).singleOrNull()?.key?.takeIf { next.text.trim() == mention(it.name) }
+        val only = state.keys.shown(row.id, next.text).singleOrNull()?.key?.takeIf { next.text.trim() == mention(it.name) && !namesSecret(field.text, it.name) }
         if (asked != null && only != null && (only.site.isEmpty() || only.site == secretAsk(asked.kind)?.site)) {
             state.keys.forget(row.id, only.name)
             state.given = asked.id to only.value
@@ -296,13 +296,18 @@ fun Composer(state: State, row: Row, copy: Copy, modifier: Modifier = Modifier) 
     fun defer(second: Long) {
         val sent = field.text
         if (second * 1000 <= System.currentTimeMillis()) link.problem = past
-        if (sent.isBlank() || files.isNotEmpty() || rewriting != null || second * 1000 <= System.currentTimeMillis()) return
+        if (sending || sent.isBlank() || files.isNotEmpty() || rewriting != null || second * 1000 <= System.currentTimeMillis()) return
+        box.sending = true
         state.run {
-            if (!attempt { state.keys.store(row.id, sent, row.project) }.onFailure { link.problem = it.message }.getOrDefault(false)) return@run
-            val said = context(sent, emptyList())
-            if (state.later(row, second to if (said.isEmpty()) sent.trim() else "${sent.trim()}\n\n$said") && state.store.get(draft) == sent) {
-                state.store.put(draft, null)
-                link.reread(row.id)
+            try {
+                if (!attempt { state.keys.store(row.id, sent, row.project) }.onFailure { link.problem = it.message }.getOrDefault(false)) return@run
+                val said = context(sent, emptyList())
+                if (state.later(row, second to if (said.isEmpty()) sent.trim() else "${sent.trim()}\n\n$said") && state.store.get(draft) == sent) {
+                    state.store.put(draft, null)
+                    link.reread(row.id)
+                }
+            } finally {
+                box.sending = false
             }
         }
     }

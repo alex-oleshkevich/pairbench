@@ -269,6 +269,7 @@ pub struct Keys {
     hub: Entity<Hub>,
     input: Entity<TextareaState>,
     pub project: Option<PathBuf>,
+    storing: bool,
     error: Option<String>,
 }
 
@@ -287,6 +288,7 @@ impl Keys {
             hub,
             input,
             project: None,
+            storing: false,
             error: None,
         }
     }
@@ -294,6 +296,13 @@ impl Keys {
     fn all<'a>(&self, cx: &'a mut App) -> &'a mut Vec<Held> {
         let all = &mut cx.default_global::<AllHeld>().0;
         all.entry(self.owner.clone()).or_default()
+    }
+
+    /// What the person chooses for a key. Not while the message is on its way.
+    fn choose(&self, name: &str, cx: &mut App, change: impl FnOnce(&mut Held)) {
+        if !self.storing {
+            self.change(name, cx, change);
+        }
     }
 
     fn change(&self, name: &str, cx: &mut App, change: impl FnOnce(&mut Held)) {
@@ -415,9 +424,12 @@ impl Keys {
         });
         let what = json!({ "add_secrets": all.collect::<Vec<_>>() });
         let work = self.hub.read(cx).api.host::<Vec<String>, _>(what);
+        self.storing = true;
+        cx.notify();
         cx.spawn(async move |this, cx| {
             let said = work.await;
             let look = this.update(cx, |this, cx| {
+                this.storing = false;
                 let taken = match said {
                     Ok(taken) => taken,
                     Err(error) => {
@@ -464,6 +476,9 @@ impl Keys {
     }
 
     fn put(&self, name: &str, by: &str, window: &mut Window, cx: &mut App) {
+        if self.storing {
+            return;
+        }
         let text = renamed(&self.input.read(cx).value(), name, by);
         self.forget(name, cx);
         self.write(text, window, cx);
@@ -481,6 +496,9 @@ impl Keys {
                         return cx.notify();
                     }
                 };
+                if this.storing {
+                    return;
+                }
                 let all = this.all(cx);
                 let next = free(&name, |name| {
                     secrets.contains_key(name) || all.iter().any(|held| held.key.name == name)
@@ -529,7 +547,7 @@ impl Keys {
                     let (this, key) = (this.clone(), key.clone());
                     move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
                         let _ = this.update(cx, |this, cx| {
-                            this.change(&key.name, cx, |held| held.secret = how(&key, give))
+                            this.choose(&key.name, cx, |held| held.secret = how(&key, give))
                         });
                     }
                 };
@@ -605,7 +623,7 @@ impl Keys {
                 let replace = quiet(SharedString::from(format!("replace-key-{name}")), cx);
                 row.child(replace.label(t("Заменить")).on_click(cx.listener(
                     move |this, _, window, cx| {
-                        this.change(&own, cx, |held| {
+                        this.choose(&own, cx, |held| {
                             (held.replace, held.taken) = (true, None);
                         });
                         this.input.update(cx, |input, cx| input.focus(window, cx));

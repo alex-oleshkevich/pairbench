@@ -217,15 +217,20 @@
   }
 
   async function defer(second: number) {
-    if (!deferrable || !(second * 1000 > Date.now())) return;
+    if (!deferrable || sending || !(second * 1000 > Date.now())) return;
     const sent = text;
     const of = row;
-    if (!(await stored())) return;
-    const { context } = await prompt();
-    const done = await later(of, [second, context ? `${sent.trim()}\n\n${context}` : sent.trim()]);
-    if (done && text === sent) {
-      text = "";
-      keep();
+    sending = true;
+    try {
+      if (!(await stored())) return;
+      const { context } = await prompt();
+      const done = await later(of, [second, context ? `${sent.trim()}\n\n${context}` : sent.trim()]);
+      if (done && text === sent) {
+        text = "";
+        keep();
+      }
+    } finally {
+      sending = false;
     }
   }
 
@@ -571,7 +576,7 @@
       {/each}
     </div>
   {/if}
-  <KeyChips owner={row.id} {text} project={row.project} write={(next) => { text = next; keep(); box.focus(); }} />
+  <div class="still" inert={sending}><KeyChips owner={row.id} {text} project={row.project} write={(next) => { text = next; keep(); box.focus(); }} /></div>
   {#if dictation.on}
     <p class="said" aria-live="polite">{text} <span class="mu">{dictation.text}</span></p>
     <div class="row">
@@ -713,6 +718,7 @@
 </div>
 
 <style>
+  .still { display: contents; }
   .composer { container-type: inline-size; position: relative; width: calc(100% - 20px); max-width: 860px; margin: 0 auto 10px; padding: 8px 6px 6px 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; border: 1px solid var(--ln); border-radius: 7px; background: var(--sf); }
   .composer:focus-within { border-color: var(--ac); }
   textarea { width: 100%; padding: 0; border: 0; outline: 0; background: none; resize: none; field-sizing: content; max-height: 40vh; }

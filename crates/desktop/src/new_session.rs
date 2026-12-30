@@ -316,9 +316,14 @@ impl NewSession {
         let Some(stored) = stored else {
             return self.create(text, &worker, dir, agent, cx);
         };
-        when_done(stored, cx, move |this, stored, cx| match stored {
-            true => this.create(text, &worker, dir, agent, cx),
-            false => this.busy = false,
+        let own = cx.entity();
+        when_done(stored, cx, move |this, stored, cx| {
+            match stored {
+                true => this.create(text, &worker, dir, agent, cx),
+                false => this.busy = false,
+            }
+            // The session starts also when the person has left this page.
+            drop(own);
         });
         cx.notify();
     }

@@ -1154,6 +1154,10 @@ impl Composer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        // A field that is only read still tells of a paste.
+        if self.rewinding {
+            return true;
+        }
         let text = item.text().unwrap_or_default();
         let Some(text) = self.keys.update(cx, |keys, cx| keys.swap(&text, cx)) else {
             return false;
@@ -1200,6 +1204,7 @@ impl Composer {
             keys.project = project;
             keys.store(cx)
         });
+        let own = cx.entity();
         cx.spawn_in(window, async move |this, cx| {
             let stored = stored.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -1209,6 +1214,8 @@ impl Composer {
                 }
                 cx.notify();
             });
+            // The message goes also when the person has left this page.
+            drop(own);
         })
         .detach();
         cx.notify();
