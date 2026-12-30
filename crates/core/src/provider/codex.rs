@@ -626,7 +626,7 @@ impl Codex {
 
     /// Codex lets a command go on when its turn is stopped.
     fn end_shell(&mut self, id: &str) {
-        if let Some(shell) = self.shells.get_mut(id) {
+        if let Some(shell) = self.shells.get_mut(id).filter(|shell| !shell.stopped) {
             shell.stopped = true;
             let request = self.rpc.request(
                 "thread/backgroundTerminals/terminate",
@@ -888,7 +888,7 @@ impl Codex {
             return;
         }
         let path = item["agentPath"].as_str().unwrap_or_default();
-        let name = path.rsplit('/').next().unwrap_or_default();
+        let name = path.strip_prefix("/root/").unwrap_or(path);
         self.names.insert(thread.into(), name.into());
         let card = Tool {
             name: "Subagent".into(),

@@ -883,7 +883,7 @@ fn codex_shows_a_subagent_until_it_ends() {
         .collect();
     let (first, second) = (
         |status| ("s1", "greeter", status),
-        |status| ("s2", "poet", status),
+        |status| ("s2", "greeter/poet", status),
     );
     let (running, done) = (ToolStatus::Running, ToolStatus::Done);
     assert_eq!(
@@ -899,7 +899,7 @@ fn codex_shows_a_subagent_until_it_ends() {
     let named = run.seen.iter().any(|e| match e {
         Event::Tasks { tasks } => {
             let titles: Vec<_> = tasks.iter().map(|task| &*task.title).collect();
-            titles == ["greeter", "poet"]
+            titles == ["greeter", "greeter/poet"]
         }
         _ => false,
     });
@@ -3606,7 +3606,7 @@ fn fake_codex(lines: Lines) {
                         join("s1", "greeter");
                         far("s1", "turn/started", "inProgress");
                         far("s2", "turn/started", "inProgress");
-                        join("s2", "poet");
+                        join("s2", "greeter/poet");
                         out(turn(
                             "item/started",
                             json!({ "item": { "type": "collabAgentToolCall", "id": "w", "tool": "wait", "status": "inProgress" } }),
