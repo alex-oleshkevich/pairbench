@@ -43,7 +43,7 @@
     ctrl = false;
   }
 
-  /** What is typed before the first answer would be lost, so the focus waits for it. */
+  /** What is typed without a link would be lost, so the focus waits for it. */
   export function focus() {
     if (ready) term.focus();
     else asked = document.activeElement;
@@ -148,6 +148,7 @@
     }
 
     function drop() {
+      ready = false;
       clearTimeout(silence);
       socket?.close();
       socket = null;
@@ -213,6 +214,7 @@
           term.write("\x1bc", () => (replaying = true));
           draw(decoded(said.again), () => {
             replaying = false;
+            if (own !== socket) return;
             ready = true;
             if (asked && asked === document.activeElement) term.focus();
             asked = null;
