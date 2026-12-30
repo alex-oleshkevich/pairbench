@@ -848,7 +848,7 @@ impl Composer {
         if !self.can_send(cx) || self.rewinding {
             return;
         }
-        if self.keys.read(cx).is_waiting(cx) {
+        if !self.keys.update(cx, |keys, cx| keys.take_stored(cx)) {
             return self.stored(window, cx, move |this, window, cx| {
                 this.send(now, window, cx)
             });
@@ -954,7 +954,7 @@ impl Composer {
         if !self.deferrable(cx) || at <= debil_core::store::now() || self.rewinding {
             return;
         }
-        if self.keys.read(cx).is_waiting(cx) {
+        if !self.keys.update(cx, |keys, cx| keys.take_stored(cx)) {
             return self.stored(window, cx, move |this, window, cx| {
                 this.defer(at, window, cx)
             });

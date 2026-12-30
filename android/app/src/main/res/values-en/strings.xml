@@ -511,7 +511,7 @@
     <string name="show_value">Show</string>
     <string name="hide_value">Hide</string>
     <string name="give_secret">Give to this session</string>
-    <string name="secret_taken">Other projects already have the secret %1$s. Add this project in the secret settings or deny the request.</string>
+    <string name="secret_taken">There is a secret %1$s already. Change it in the secret settings or deny the request.</string>
     <string name="projects">Projects</string>
     <string name="tools">MCP and skills</string>
     <string name="secrets">Secrets</string>

@@ -224,8 +224,7 @@ struct Held {
     secret: Secret,
     /// The vault had it already when it was pasted, or has it since.
     saved: bool,
-    /// The project it was put into the vault for.
-    stored: Option<PathBuf>,
+    stored: bool,
     /// It takes the place of the secret of this name when the message goes.
     replace: bool,
     /// The secret that has its name now.
@@ -239,7 +238,7 @@ impl Held {
             key,
             secret,
             saved: false,
-            stored: None,
+            stored: false,
             replace: false,
             taken: None,
         }
@@ -314,9 +313,13 @@ impl Keys {
             .collect()
     }
 
-    pub fn is_waiting(&self, cx: &App) -> bool {
-        let mut shown = self.shown(cx).into_iter();
-        shown.any(|held| held.stored.is_none() || held.stored != self.project)
+    /// Whether the vault has just taken every key of the message. The next try asks again.
+    pub fn take_stored(&self, cx: &mut App) -> bool {
+        let shown = self.shown(cx);
+        for held in self.all(cx) {
+            held.stored = false;
+        }
+        shown.iter().all(|held| held.stored)
     }
 
     /// The text with names in place of the keys. Nothing if there is no key in it.
@@ -422,7 +425,7 @@ impl Keys {
                 let _ = this.update(cx, |this, cx| {
                     this.change(&held.key.name, cx, |held| {
                         held.saved = matches!(kept, Ok(true));
-                        held.stored = held.saved.then(|| project.clone());
+                        held.stored = held.saved;
                         held.replace &= kept.is_err();
                         held.taken = None;
                     });

@@ -524,7 +524,7 @@
     <string name="show_value">Показать</string>
     <string name="hide_value">Скрыть</string>
     <string name="give_secret">Выдать этой сессии</string>
-    <string name="secret_taken">Секрет %1$s уже есть у других проектов. Добавьте этот проект в настройках секретов или отклоните запрос.</string>
+    <string name="secret_taken">Секрет %1$s уже есть. Измените его в настройках секретов или отклоните запрос.</string>
     <string name="projects">Проекты</string>
     <string name="tools">MCP и скиллы</string>
     <string name="secrets">Секреты</string>

@@ -299,10 +299,11 @@ impl NewSession {
         }
         self.busy = true;
         self.error = None;
-        self.keys
-            .update(cx, |keys, _| keys.project = Some(dir.clone()));
-        if self.keys.read(cx).is_waiting(cx) {
-            let stored = self.keys.update(cx, |keys, cx| keys.store(cx));
+        if !self.keys.update(cx, |keys, cx| keys.take_stored(cx)) {
+            let stored = self.keys.update(cx, |keys, cx| {
+                keys.project = Some(dir);
+                keys.store(cx)
+            });
             when_done(stored, cx, |this, stored, cx| {
                 this.busy = false;
                 if stored {

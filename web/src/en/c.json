@@ -1,5 +1,5 @@
 {
-  "Секрет {0} уже есть у других проектов. Добавьте этот проект в настройках секретов или отклоните запрос.": "Other projects already have the secret {0}. Add this project in the secret settings or deny the request.",
+  "Секрет {0} уже есть. Измените его в настройках секретов или отклоните запрос.": "There is a secret {0} already. Change it in the secret settings or deny the request.",
   "Агент ждёт ответа": "The agent is waiting for an answer",
   "Хост подставит его в запросы к": "The host will add it to requests to",
   ". Агент значение не увидит.": ". The agent will not see the value.",
